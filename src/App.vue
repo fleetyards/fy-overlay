@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type Fuse from "fuse.js";
 import { compareGroup, loadDataset, type Channel, type Dataset, type Item } from "./lib/data";
 import { buildIndex, search } from "./lib/search";
-import { faMagnifyingGlass, faRightLeft, faThumbtack, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faKeyboard, faMagnifyingGlass, faRightLeft, faThumbtack, faXmark } from "@fortawesome/free-solid-svg-icons";
 import logo from "./assets/logo.png";
 import FaIcon from "./components/FaIcon.vue";
 import ItemCard from "./components/ItemCard.vue";
@@ -27,6 +27,66 @@ const sameTypeOnly = ref(true);
 const keepOpen = ref(readPref("keepOpen", "false") === "true");
 const recent = shallowRef<Item[]>([]);
 const input = ref<HTMLInputElement | null>(null);
+
+// ---- Overlay hotkey -------------------------------------------------------
+// Handled by a keyboard hook in Rust (src-tauri/src/hotkey.rs). Rebinding:
+// click the footer button, press the new key; Esc cancels.
+interface Hotkey {
+  vk: number;
+  ctrl: boolean;
+  shift: boolean;
+  alt: boolean;
+  label: string;
+}
+const hotkey = ref<Hotkey | null>(null);
+const capturing = ref(false);
+const MODIFIER_CODES = /^(Control|Shift|Alt|Meta)(Left|Right)$/;
+
+function keyLabel(e: KeyboardEvent): string {
+  const key = e.code
+    .replace(/^Key/, "")
+    .replace(/^Digit/, "")
+    .replace(/^Numpad/, "Num ")
+    .replace(/^Arrow/, "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2");
+  return [e.ctrlKey && "Ctrl", e.shiftKey && "Shift", e.altKey && "Alt", key].filter(Boolean).join(" + ");
+}
+
+function startCapture() {
+  capturing.value = true;
+  invoke("capture_hotkey", { active: true });
+}
+
+function stopCapture() {
+  capturing.value = false;
+  invoke("capture_hotkey", { active: false });
+}
+
+async function onCaptureKey(e: KeyboardEvent) {
+  if (!capturing.value) {
+    // The Rust hook normally takes the hotkey before the page sees it; if the
+    // page gets it anyway, the overlay has focus, so close it here.
+    const k = hotkey.value;
+    if (k && e.keyCode === k.vk && e.ctrlKey === k.ctrl && e.shiftKey === k.shift && e.altKey === k.alt) {
+      e.preventDefault();
+      e.stopPropagation();
+      hide();
+    }
+    return;
+  }
+  e.preventDefault();
+  e.stopPropagation();
+  if (MODIFIER_CODES.test(e.code)) return;
+  if (e.code === "Escape") return stopCapture();
+  const next = { vk: e.keyCode, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey, label: keyLabel(e) };
+  try {
+    hotkey.value = await invoke<Hotkey>("set_hotkey", { hotkey: next });
+  } finally {
+    stopCapture();
+  }
+}
+
+const hotkeyHasModifier = computed(() => !!hotkey.value && (hotkey.value.ctrl || hotkey.value.shift || hotkey.value.alt));
 
 function readPref(key: string, fallback: string): string {
   try {
@@ -93,6 +153,7 @@ function hide() {
 }
 
 function onKey(e: KeyboardEvent) {
+  if (capturing.value) return;
   const list = results.value;
   if (e.key === "ArrowDown") {
     cursor.value = Math.min(list.length - 1, cursor.value + 1);
@@ -128,7 +189,7 @@ const shell = ref<HTMLElement | null>(null);
 const header = ref<HTMLElement | null>(null);
 const drawerOpen = ref(false);
 const barHeight = ref(87);
-const expanded = computed(() => !!query.value.trim() || !!selected.value || !!pinnedA.value || (!!error.value && !dataset.value));
+const expanded = computed(() => capturing.value || !!query.value.trim() || !!selected.value || !!pinnedA.value || (!!error.value && !dataset.value));
 let resizeSeq = 0;
 
 async function setHeight(height: number) {
@@ -173,6 +234,9 @@ watch(
 );
 
 onMounted(async () => {
+  window.addEventListener("keydown", onCaptureKey, true);
+  hotkey.value = await invoke<Hotkey>("get_hotkey");
+  await listen("capture-hotkey", startCapture);
   await listen("overlay-shown", () => {
     input.value?.focus();
     input.value?.select();
@@ -255,7 +319,10 @@ const generated = computed(() => {
             <div v-else class="empty">
               <div class="empty__icon"><FaIcon :icon="faMagnifyingGlass" /></div>
               <div><kbd>↑</kbd><kbd>↓</kbd> select · <kbd>Enter</kbd> open · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> compare · <kbd>Esc</kbd> hide</div>
-              <div><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> opens the overlay in game</div>
+              <div v-if="hotkey">
+                <template v-for="(part, i) in hotkey.label.split(' + ')" :key="i"><template v-if="i">+</template><kbd>{{ part }}</kbd></template>
+                opens the overlay in game
+              </div>
             </div>
           </section>
         </main>
@@ -264,6 +331,17 @@ const generated = computed(() => {
           <span>{{ generated }}</span>
           <span v-if="dataset?.warning" class="footer__warn" :title="dataset.warning">Offline: using cached data</span>
           <span class="spacer" />
+          <button
+            class="btn btn--xs"
+            :class="{ active: capturing }"
+            :title="capturing ? 'Press the new key, Esc cancels' : 'Change the key that opens the overlay'"
+            @click="capturing ? stopCapture() : startCapture()"
+          >
+            <FaIcon :icon="faKeyboard" /> {{ capturing ? "Press a key…" : hotkey?.label ?? "Hotkey" }}
+          </button>
+          <span v-if="hotkeyHasModifier && !capturing" class="footer__warn" title="Ctrl, Shift and Alt are bound in Star Citizen; holding one triggers its game action first">
+            modifier is bound in game
+          </span>
           <span>Data by Fleetyards</span>
         </footer>
       </div>

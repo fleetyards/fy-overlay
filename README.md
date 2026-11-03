@@ -2,7 +2,7 @@
 
 A Star Citizen overlay for quick lookups while playing:
 
-- Press **Ctrl+Shift+F** in game and type an item or ship name.
+- Press **Insert** in game and type an item or ship name. The key can be changed in the overlay's footer; prefer a key without Ctrl/Shift/Alt, as those are bound in game. Star Citizen must run in borderless windowed mode.
 - See its stats.
 - Compare two items side by side.
 
