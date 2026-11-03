@@ -3,7 +3,7 @@ name = "fy-overlay"
 version = "0.1.0"
 description = "Star Citizen item and ship search overlay powered by Fleetyards data"
 edition = "2021"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [lib]
 name = "fy_overlay_lib"

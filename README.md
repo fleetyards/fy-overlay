@@ -1,0 +1,26 @@
+# Fleetyards Overlay
+
+A Star Citizen overlay for quick lookups while playing:
+
+- Press **Ctrl+Shift+F** in game and type an item or ship name.
+- See its stats.
+- Compare two items side by side.
+
+Data comes from [Fleetyards](https://fleetyards.net). The overlay reads the LIVE and PTU exports and keeps a copy, so it also works offline.
+
+The overlay is a separate window. It never reads from or injects into the game. In game, use borderless windowed mode so the window can draw on top.
+
+## Development
+
+Requirements: Node 20+, Rust (stable), and the MSVC build tools on Windows.
+
+```
+npm install
+dev.bat          # vcvars + `tauri dev`
+```
+
+`FY_OVERLAY_DATA` overrides the data source: an https base URL, or a local folder in the export layout. The format is in [issue #1](https://github.com/fleetyards/fy-overlay/issues/1).
+
+## License
+
+[GPLv3](LICENSE), the same as Fleetyards. Bundled fonts and icons are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
