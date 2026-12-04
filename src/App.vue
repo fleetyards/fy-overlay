@@ -6,12 +6,13 @@ import { invoke } from "@tauri-apps/api/core";
 import type Fuse from "fuse.js";
 import { compareGroup, loadDataset, type Channel, type Dataset, type Item } from "./lib/data";
 import { buildIndex, search } from "./lib/search";
-import { faKeyboard, faMagnifyingGlass, faRightLeft, faThumbtack, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faArrowsRotate, faKeyboard, faMagnifyingGlass, faRightLeft, faThumbtack, faXmark } from "@fortawesome/free-solid-svg-icons";
 import logo from "./assets/logo.png";
 import FaIcon from "./components/FaIcon.vue";
 import ItemCard from "./components/ItemCard.vue";
 import ResultLabel from "./components/ResultLabel.vue";
 import CompareView from "./components/CompareView.vue";
+import SyncPanel from "./components/SyncPanel.vue";
 
 const channel = ref<Channel>(readPref("channel", "live") as Channel);
 const dataset = shallowRef<Dataset | null>(null);
@@ -27,6 +28,7 @@ const sameTypeOnly = ref(true);
 const keepOpen = ref(readPref("keepOpen", "false") === "true");
 const recent = shallowRef<Item[]>([]);
 const input = ref<HTMLInputElement | null>(null);
+const showSync = ref(false);
 
 // ---- Overlay hotkey -------------------------------------------------------
 // Handled by a keyboard hook in Rust (src-tauri/src/hotkey.rs). Rebinding:
@@ -169,8 +171,9 @@ function onKey(e: KeyboardEvent) {
     else open(item);
     e.preventDefault();
   } else if (e.key === "Escape") {
-    // Step back one level per press: query, open item, compare, then hide.
-    if (query.value) query.value = "";
+    // Step back one level per press: sync panel, query, open item, compare, then hide.
+    if (showSync.value) showSync.value = false;
+    else if (query.value) query.value = "";
     else if (selected.value) selected.value = null;
     else if (pinnedA.value) pinnedA.value = null;
     else hide();
@@ -189,7 +192,7 @@ const shell = ref<HTMLElement | null>(null);
 const header = ref<HTMLElement | null>(null);
 const drawerOpen = ref(false);
 const barHeight = ref(87);
-const expanded = computed(() => capturing.value || !!query.value.trim() || !!selected.value || !!pinnedA.value || (!!error.value && !dataset.value));
+const expanded = computed(() => capturing.value || showSync.value || !!query.value.trim() || !!selected.value || !!pinnedA.value || (!!error.value && !dataset.value));
 let resizeSeq = 0;
 
 async function setHeight(height: number) {
@@ -264,6 +267,7 @@ const generated = computed(() => {
         <input
           ref="input"
           v-model="query"
+          @input="showSync = false"
           :placeholder="pinnedA ? `Compare ${pinnedA.name} with…` : 'Search items and ships…'"
           spellcheck="false"
           autocomplete="off"
@@ -277,6 +281,9 @@ const generated = computed(() => {
         <button :class="{ on: channel === 'live' }" @click="setChannel('live')">LIVE</button>
         <button :class="{ on: channel === 'ptu' }" @click="setChannel('ptu')">PTU</button>
       </div>
+      <button class="btn btn--bare" :class="{ active: showSync }" title="Fleetyards sync" @click="showSync = !showSync">
+        <FaIcon :icon="faArrowsRotate" />
+      </button>
       <button class="btn btn--bare" :class="{ active: keepOpen }" title="Keep open when the game has focus" @click="keepOpen = !keepOpen">
         <FaIcon :icon="faThumbtack" />
       </button>
@@ -285,6 +292,8 @@ const generated = computed(() => {
 
     <div class="drawer" :class="{ open: drawerOpen }" :style="{ '--drawer-h': `${EXPANDED_HEIGHT - barHeight}px` }">
       <div class="drawer__inner">
+        <main v-if="showSync"><SyncPanel /></main>
+        <template v-else>
         <div v-if="pinnedA" class="compare-bar">
           <span class="compare-bar__text">Comparing with <b>{{ pinnedA.name }}</b></span>
           <label class="check"><input v-model="sameTypeOnly" type="checkbox" /> same type only</label>
@@ -326,6 +335,7 @@ const generated = computed(() => {
             </div>
           </section>
         </main>
+        </template>
 
         <footer>
           <span>{{ generated }}</span>

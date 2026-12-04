@@ -10,6 +10,16 @@ Data comes from [Fleetyards](https://fleetyards.net). The overlay reads the LIVE
 
 The overlay is a separate window. It never reads from or injects into the game. In game, use borderless windowed mode so the window can draw on top.
 
+## Game sync (preview)
+
+With a connected Fleetyards account, the overlay reads Star Citizen's local
+telemetry service (5.0+, enable it in the game console with
+`server.game.telemetry.enabled 1`). It logs your flights on your hangar ships
+and keeps track of where you left them. The aUEC balance and the tracked
+contract are opt-in. The button next to the pin opens the settings. The
+contract with Fleetyards is in [docs/game-sync.md](docs/game-sync.md); the
+Fleetyards side is [fleetyards/fleetyards#6631](https://github.com/fleetyards/fleetyards/issues/6631).
+
 ## Development
 
 Requirements: Node 20+, Rust (stable), and the MSVC build tools on Windows.

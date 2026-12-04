@@ -1,0 +1,257 @@
+//! Connects a Fleetyards account over OAuth (Authorization Code + PKCE, a
+//! public native client; RFC 8252). The browser comes back to a one-shot
+//! listener on localhost. The refresh token is kept in the Windows Credential
+//! Manager; the access token only in memory.
+
+use std::time::Duration;
+
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use chrono::{DateTime, Utc};
+use rand::RngCore;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+pub const SCOPES: &str = "public profile:read hangar:read hangar:write game:write";
+/// Fixed so it can be registered as the application's redirect URI. The host is
+/// `localhost` because Fleetyards only accepts plain http redirects for that host.
+const REDIRECT_PORT: u16 = 47615;
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
+const KEYRING_SERVICE: &str = "net.fleetyards.overlay";
+const KEYRING_USER: &str = "fleetyards-oauth";
+
+fn env_or(key: &str, default: &str) -> String {
+    std::env::var(key).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_string())
+}
+
+/// OAuth endpoints. Override with `FY_OVERLAY_AUTH` (e.g. a local Fleetyards).
+pub fn auth_base() -> String {
+    env_or("FY_OVERLAY_AUTH", "https://fleetyards.net/oauth")
+}
+
+/// API base. Override with `FY_OVERLAY_API`.
+pub fn api_base() -> String {
+    env_or("FY_OVERLAY_API", "https://api.fleetyards.net/v1")
+}
+
+/// The overlay's OAuth application on Fleetyards. Set at build time
+/// (`FY_OVERLAY_CLIENT_ID`) or, for development, at run time.
+pub fn client_id() -> Option<String> {
+    std::env::var("FY_OVERLAY_CLIENT_ID")
+        .ok()
+        .or_else(|| option_env!("FY_OVERLAY_CLIENT_ID").map(str::to_string))
+        .filter(|v| !v.is_empty())
+}
+
+fn redirect_uri() -> String {
+    format!("http://localhost:{REDIRECT_PORT}/callback")
+}
+
+pub fn user_agent() -> String {
+    format!("fy-overlay/{}", env!("CARGO_PKG_VERSION"))
+}
+
+#[derive(Deserialize)]
+struct TokenResponse {
+    access_token: String,
+    refresh_token: Option<String>,
+    expires_in: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct OAuthError {
+    error: String,
+    error_description: Option<String>,
+}
+
+pub struct Tokens {
+    pub access: String,
+    pub expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug)]
+pub enum AuthError {
+    /// The grant is gone (revoked, expired): the account has to be connected again.
+    Revoked(String),
+    Other(String),
+}
+
+impl std::fmt::Display for AuthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AuthError::Revoked(m) | AuthError::Other(m) => f.write_str(m),
+        }
+    }
+}
+
+fn random_b64(bytes: usize) -> String {
+    let mut buf = vec![0u8; bytes];
+    rand::thread_rng().fill_bytes(&mut buf);
+    URL_SAFE_NO_PAD.encode(buf)
+}
+
+fn keyring() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).map_err(|e| e.to_string())
+}
+
+pub fn stored_refresh_token() -> Option<String> {
+    keyring().ok()?.get_password().ok()
+}
+
+fn store_refresh_token(token: &str) -> Result<(), String> {
+    keyring()?.set_password(token).map_err(|e| format!("could not save the login: {e}"))
+}
+
+pub fn forget_refresh_token() {
+    if let Ok(k) = keyring() {
+        let _ = k.delete_credential();
+    }
+}
+
+async fn token_request(form: &[(&str, &str)]) -> Result<Tokens, AuthError> {
+    let res = reqwest::Client::new()
+        .post(format!("{}/token", auth_base()))
+        .header("User-Agent", user_agent())
+        .form(form)
+        .send()
+        .await
+        .map_err(|e| AuthError::Other(format!("Fleetyards is not reachable: {e}")))?;
+    let status = res.status();
+    let body = res.bytes().await.map_err(|e| AuthError::Other(e.to_string()))?;
+    if !status.is_success() {
+        let err = serde_json::from_slice::<OAuthError>(&body).ok();
+        let msg = err
+            .as_ref()
+            .map(|e| e.error_description.clone().unwrap_or_else(|| e.error.clone()))
+            .unwrap_or_else(|| format!("HTTP {status}"));
+        return Err(match err.map(|e| e.error) {
+            Some(code) if code == "invalid_grant" || code == "invalid_client" => AuthError::Revoked(msg),
+            _ => AuthError::Other(msg),
+        });
+    }
+    let t: TokenResponse = serde_json::from_slice(&body).map_err(|e| AuthError::Other(format!("bad token response: {e}")))?;
+    if let Some(r) = &t.refresh_token {
+        store_refresh_token(r).map_err(AuthError::Other)?;
+    }
+    Ok(Tokens {
+        access: t.access_token,
+        expires_at: Utc::now() + chrono::Duration::seconds(t.expires_in.unwrap_or(3600) - 60),
+    })
+}
+
+/// A new access token from the stored refresh token (refresh tokens rotate).
+pub async fn refresh() -> Result<Tokens, AuthError> {
+    let client_id = client_id().ok_or_else(|| AuthError::Other("no OAuth client id".into()))?;
+    let refresh = stored_refresh_token().ok_or_else(|| AuthError::Revoked("not connected".into()))?;
+    let r = token_request(&[("grant_type", "refresh_token"), ("refresh_token", &refresh), ("client_id", &client_id)]).await;
+    if matches!(r, Err(AuthError::Revoked(_))) {
+        forget_refresh_token();
+    }
+    r
+}
+
+/// Revokes the grant on Fleetyards (best effort) and forgets it here.
+pub async fn disconnect() {
+    if let (Some(client_id), Some(token)) = (client_id(), stored_refresh_token()) {
+        let _ = reqwest::Client::new()
+            .post(format!("{}/revoke", auth_base()))
+            .header("User-Agent", user_agent())
+            .form(&[("token", token.as_str()), ("client_id", client_id.as_str())])
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await;
+    }
+    forget_refresh_token();
+}
+
+/// Opens the consent page in the browser and waits for it to redirect back.
+pub async fn login(open_url: impl FnOnce(String) -> Result<(), String>) -> Result<Tokens, AuthError> {
+    let client_id = client_id().ok_or_else(|| {
+        AuthError::Other("This build has no Fleetyards OAuth client id yet (FY_OVERLAY_CLIENT_ID).".into())
+    })?;
+    // Browsers may resolve localhost to either address.
+    let v4 = TcpListener::bind(("127.0.0.1", REDIRECT_PORT)).await;
+    let v6 = TcpListener::bind(("::1", REDIRECT_PORT)).await;
+    if v4.is_err() && v6.is_err() {
+        return Err(AuthError::Other(format!("port {REDIRECT_PORT} is in use; is a login already open?")));
+    }
+
+    let verifier = random_b64(32);
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    let state = random_b64(16);
+    let mut url = reqwest::Url::parse(&format!("{}/authorize", auth_base())).map_err(|e| AuthError::Other(e.to_string()))?;
+    url.query_pairs_mut()
+        .append_pair("response_type", "code")
+        .append_pair("client_id", &client_id)
+        .append_pair("redirect_uri", &redirect_uri())
+        .append_pair("scope", SCOPES)
+        .append_pair("state", &state)
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256");
+    open_url(url.to_string()).map_err(AuthError::Other)?;
+
+    let code = tokio::time::timeout(LOGIN_TIMEOUT, wait_for_code(v4.ok(), v6.ok(), &state))
+        .await
+        .map_err(|_| AuthError::Other("the login timed out".into()))??;
+
+    token_request(&[
+        ("grant_type", "authorization_code"),
+        ("code", &code),
+        ("redirect_uri", &redirect_uri()),
+        ("client_id", &client_id),
+        ("code_verifier", &verifier),
+    ])
+    .await
+}
+
+async fn accept(l: &Option<TcpListener>) -> std::io::Result<TcpStream> {
+    match l {
+        Some(l) => l.accept().await.map(|(s, _)| s),
+        None => std::future::pending().await,
+    }
+}
+
+async fn wait_for_code(v4: Option<TcpListener>, v6: Option<TcpListener>, state: &str) -> Result<String, AuthError> {
+    loop {
+        let mut sock = tokio::select! {
+            s = accept(&v4) => s,
+            s = accept(&v6) => s,
+        }
+        .map_err(|e| AuthError::Other(e.to_string()))?;
+        let mut buf = vec![0u8; 8192];
+        let n = sock.read(&mut buf).await.unwrap_or(0);
+        let req = String::from_utf8_lossy(&buf[..n]);
+        let path = req.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("");
+        let Ok(url) = reqwest::Url::parse(&format!("http://localhost{path}")) else { continue };
+        if url.path() != "/callback" {
+            let _ = sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+            continue;
+        }
+        let q = |k: &str| url.query_pairs().find(|(key, _)| key == k).map(|(_, v)| v.into_owned());
+        let result = if q("state").as_deref() != Some(state) {
+            Err("The login answer did not match this request. Please try again.".to_string())
+        } else if let Some(err) = q("error") {
+            Err(q("error_description").unwrap_or(err))
+        } else {
+            q("code").ok_or_else(|| "Fleetyards sent no authorization code.".to_string())
+        };
+        let (title, text) = match &result {
+            Ok(_) => ("Connected", "The overlay is now connected to your Fleetyards account. You can close this tab."),
+            Err(e) => ("Not connected", e.as_str()),
+        };
+        let html = format!(
+            "<!doctype html><meta charset=utf-8><title>Fleetyards Overlay</title>\
+             <body style=\"font-family:system-ui;background:#0e1013;color:#e6e6e6;display:grid;place-items:center;height:90vh\">\
+             <div><h1>{title}</h1><p>{}</p></div>",
+            text.replace('<', "&lt;")
+        );
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
+            html.len()
+        );
+        let _ = sock.write_all(resp.as_bytes()).await;
+        return result.map_err(AuthError::Other);
+    }
+}

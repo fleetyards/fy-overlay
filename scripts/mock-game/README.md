@@ -1,0 +1,33 @@
+# Mock game (5.0 telemetry API)
+
+No 5.0 build currently opens the local telemetry API: the PTU stopped starting it
+in 5.0.202.35026, and it was still off in 5.0.203.46557. This server stands in for
+the game. It replays a recording made with the telemetry dashboard (● Record) and
+adds the 5.0-only fields:
+- header and game state;
+- player name;
+- location moving from Area18 to Baijini Point;
+- operator mode while seated;
+- a tracked contract;
+- one quantum jump while seated.
+
+```sh
+pip install grpcio protobuf
+python mock_game.py "%APPDATA%\net.fleetyards.overlay\telemetry-recordings\<file>.jsonl" --player <your RSI handle>
+```
+
+Then start the overlay against it, with the dashboard open:
+
+```bat
+set FY_OVERLAY_TELEMETRY=127.0.0.1:2942
+set FY_OVERLAY_DASHBOARD=1
+dev.bat
+```
+
+Replay at `--speed 1` when testing sessions: the overlay times sessions by the
+clock and drops any shorter than 60 s. When the recording ends, the mock sends
+`GAME_STATE_FRONT_END`, which ends the session. `--loop` replays it forever instead.
+
+Recordings contain your player name, location and balance. Keep them out of the repo.
+`*.proto.desc` come from StarCitizen.exe (PTU 5.0.203, 13340069). Refresh them with
+`scripts/telemetry-proto` when a new build changes the API.

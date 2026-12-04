@@ -1,5 +1,10 @@
+mod auth;
 mod data;
 mod hotkey;
+mod inspector;
+mod session;
+mod sync;
+mod telemetry;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -60,15 +65,34 @@ pub fn run() {
             set_pinned,
             hotkey::get_hotkey,
             hotkey::capture_hotkey,
-            hotkey::set_hotkey
+            hotkey::set_hotkey,
+            sync::sync_status,
+            sync::sync_connect,
+            sync::sync_disconnect,
+            sync::sync_set_settings,
+            sync::sync_now,
+            sync::sync_choose_vehicle,
+            sync::sync_add_vehicle,
+            sync::sync_dismiss,
+            inspector::telemetry_open_dashboard,
+            inspector::telemetry_snapshot,
+            inspector::telemetry_set_recording,
+            inspector::telemetry_open_recordings
         ])
         .setup(|app| {
             hotkey::install(app.handle());
+            inspector::start(app.handle());
+            sync::start(app.handle());
+            // FY_OVERLAY_DASHBOARD=1 opens the telemetry dashboard at start.
+            if std::env::var("FY_OVERLAY_DASHBOARD").is_ok_and(|v| v == "1") {
+                let _ = inspector::telemetry_open_dashboard(app.handle().clone());
+            }
 
             let show_item = MenuItem::with_id(app, "show", format!("Show ({})", hotkey::label()), true, None::<&str>)?;
             let hotkey_item = MenuItem::with_id(app, "hotkey", "Change hotkey…", true, None::<&str>)?;
+            let telemetry_item = MenuItem::with_id(app, "telemetry", "Telemetry dashboard", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &hotkey_item, &quit_item])?;
+            let menu = Menu::with_items(app, &[&show_item, &hotkey_item, &telemetry_item, &quit_item])?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("Fleetyards Overlay")
@@ -79,6 +103,9 @@ pub fn run() {
                     "hotkey" => {
                         show(app);
                         let _ = app.emit("capture-hotkey", ());
+                    }
+                    "telemetry" => {
+                        let _ = inspector::telemetry_open_dashboard(app.clone());
                     }
                     "quit" => app.exit(0),
                     _ => {}
@@ -98,6 +125,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| match event {
+            // The dashboard is an ordinary window: it closes for real and never auto-hides.
+            WindowEvent::Destroyed if window.label() == inspector::WINDOW => inspector::window_closed(),
+            _ if window.label() == inspector::WINDOW => {}
             WindowEvent::Focused(false) if !PINNED.load(Ordering::Relaxed) => {
                 let _ = window.hide();
             }

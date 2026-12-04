@@ -1,0 +1,737 @@
+//! Syncs the telemetry records to Fleetyards (docs/game-sync.md,
+//! fleetyards/fleetyards#6631).
+//!
+//! Records are only kept while an account is connected and sync is on. They
+//! wait in a queue on disk until Fleetyards accepts them, so nothing is lost
+//! while the game runs offline or the endpoint is down. Records from an
+//! in-game player other than the account's RSI handle are never uploaded.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::{mpsc, Mutex};
+use uuid::Uuid;
+
+use crate::auth::{self, AuthError, Tokens};
+use crate::session::{Contract, Output, Session, Wallet};
+use crate::telemetry::{self, Event, TelemetryStatus};
+
+/// Wallet and contract changes are batched to at most one upload per this.
+const SLOW_FLUSH: i64 = 15 * 60;
+const MAX_BATCH: usize = 50;
+const MAX_QUEUE: usize = 500;
+const ISSUE: &str = "https://github.com/fleetyards/fleetyards/issues/6631";
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    /// Flight sessions and where ships were left.
+    pub enabled: bool,
+    pub wallet: bool,
+    pub contract: bool,
+    /// Game class name → the hangar vehicle the user picked for it.
+    pub vehicle_choices: HashMap<String, String>,
+    /// Class names the user doesn't want suggested for the hangar.
+    pub dismissed: HashSet<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { enabled: true, wallet: false, contract: false, vehicle_choices: HashMap::new(), dismissed: HashSet::new() }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+enum ItemState {
+    Pending,
+    NeedsChoice,
+    NeedsHangar,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Item {
+    /// The in-game player the session belongs to; checked against the RSI handle, never sent.
+    player: String,
+    state: ItemState,
+    session: Session,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Candidate {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelRef {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub slug: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Choice {
+    pub class_name: String,
+    pub name: String,
+    pub candidates: Vec<Candidate>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+    pub class_name: String,
+    pub name: String,
+    pub model: ModelRef,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+struct Queue {
+    items: Vec<Item>,
+    wallet: Option<(String, Wallet)>,
+    /// `Some((player, None))`: the player stopped tracking a contract.
+    contract: Option<(String, Option<Contract>)>,
+    choices: Vec<Choice>,
+    suggestions: Vec<Suggestion>,
+    unmatched: Vec<String>,
+    last_slow_flush: Option<DateTime<Utc>>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    pub username: String,
+    pub rsi_handle: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Me {
+    username: String,
+    #[serde(alias = "rsi_handle", rename = "rsiHandle")]
+    rsi_handle: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct LastSync {
+    pub at: DateTime<Utc>,
+    pub ok: bool,
+    pub message: String,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub client_configured: bool,
+    pub linked: bool,
+    pub connecting: bool,
+    pub account: Option<Account>,
+    pub settings: Settings,
+    pub telemetry: TelemetryStatus,
+    pub player: String,
+    pub queued: usize,
+    pub blocked: Option<String>,
+    pub last_sync: Option<LastSync>,
+    pub choices: Vec<Choice>,
+    pub suggestions: Vec<Suggestion>,
+    pub unmatched: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ClientInfo {
+    name: &'static str,
+    version: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Upload<'a> {
+    client: ClientInfo,
+    sessions: Vec<&'a Session>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wallet: Option<&'a Wallet>,
+    /// Absent: unchanged. `null`: no contract tracked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    contract: Option<Option<&'a Contract>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionResult {
+    session_id: Uuid,
+    status: String,
+    #[serde(default)]
+    candidates: Vec<Candidate>,
+    model: Option<ModelRef>,
+}
+
+#[derive(Deserialize)]
+struct UploadResponse {
+    #[serde(default)]
+    results: Vec<SessionResult>,
+}
+
+struct Inner {
+    app: AppHandle,
+    settings: Settings,
+    queue: Queue,
+    tokens: Option<Tokens>,
+    linked: bool,
+    connecting: bool,
+    account: Option<Account>,
+    telemetry: TelemetryStatus,
+    player: String,
+    blocked: Option<String>,
+    last_sync: Option<LastSync>,
+    next_attempt: DateTime<Utc>,
+    backoff: i64,
+}
+
+pub struct SyncState(Arc<Mutex<Inner>>);
+
+fn file(app: &AppHandle, config: bool, name: &str) -> Option<PathBuf> {
+    let dir = if config { app.path().app_config_dir() } else { app.path().app_data_dir() }.ok()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir.join(name))
+}
+
+fn load<T: for<'de> Deserialize<'de> + Default>(path: Option<PathBuf>) -> T {
+    path.and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn same_player(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
+
+impl Inner {
+    fn save_settings(&self) {
+        if let Some(p) = file(&self.app, true, "sync.json") {
+            let _ = std::fs::write(p, serde_json::to_vec_pretty(&self.settings).unwrap());
+        }
+    }
+
+    fn save_queue(&self) {
+        if let Some(p) = file(&self.app, false, "sync-queue.json") {
+            let _ = std::fs::write(p, serde_json::to_vec(&self.queue).unwrap());
+        }
+    }
+
+    fn status(&self) -> Status {
+        Status {
+            client_configured: auth::client_id().is_some(),
+            linked: self.linked,
+            connecting: self.connecting,
+            account: self.account.clone(),
+            settings: self.settings.clone(),
+            telemetry: self.telemetry.clone(),
+            player: self.player.clone(),
+            queued: self.queue.items.len(),
+            blocked: self.blocked.clone(),
+            last_sync: self.last_sync.clone(),
+            choices: self.queue.choices.clone(),
+            suggestions: self.queue.suggestions.clone(),
+            unmatched: self.queue.unmatched.clone(),
+        }
+    }
+
+    fn emit(&self) {
+        let _ = self.app.emit("sync-status", self.status());
+    }
+
+    fn collecting(&self) -> bool {
+        self.linked && self.settings.enabled
+    }
+
+    fn take_records(&mut self, records: Vec<Output>) {
+        if !self.collecting() {
+            return;
+        }
+        let player = self.player.clone();
+        for r in records {
+            match r {
+                Output::Session(mut s) => {
+                    s.vehicle_id = self.settings.vehicle_choices.get(&s.class_name).cloned();
+                    self.queue.items.push(Item { player: player.clone(), state: ItemState::Pending, session: s });
+                    self.next_attempt = Utc::now();
+                }
+                Output::Wallet(w) if self.settings.wallet => self.queue.wallet = Some((player.clone(), w)),
+                Output::Contract { contract, .. } if self.settings.contract => self.queue.contract = Some((player.clone(), contract)),
+                _ => {}
+            }
+        }
+        if self.queue.items.len() > MAX_QUEUE {
+            let drop = self.queue.items.len() - MAX_QUEUE;
+            self.queue.items.drain(..drop);
+        }
+        self.save_queue();
+    }
+
+    async fn access_token(&mut self) -> Result<String, String> {
+        if let Some(t) = &self.tokens {
+            if t.expires_at > Utc::now() {
+                return Ok(t.access.clone());
+            }
+        }
+        match auth::refresh().await {
+            Ok(t) => {
+                let access = t.access.clone();
+                self.tokens = Some(t);
+                Ok(access)
+            }
+            Err(AuthError::Revoked(m)) => {
+                self.unlink();
+                Err(format!("The Fleetyards login has ended ({m}). Please connect again."))
+            }
+            Err(AuthError::Other(m)) => Err(m),
+        }
+    }
+
+    fn unlink(&mut self) {
+        self.linked = false;
+        self.tokens = None;
+        self.account = None;
+        self.queue = Queue::default();
+        self.save_queue();
+    }
+
+    fn http(&self) -> reqwest::Client {
+        reqwest::Client::builder()
+            .user_agent(auth::user_agent())
+            .timeout(Duration::from_secs(20))
+            .build()
+            .unwrap()
+    }
+
+    async fn load_account(&mut self) -> Result<(), String> {
+        let token = self.access_token().await?;
+        let res = self
+            .http()
+            .get(format!("{}/users/me", auth::api_base()))
+            .bearer_auth(token)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !res.status().is_success() {
+            return Err(format!("Fleetyards: HTTP {}", res.status()));
+        }
+        let me: Me = res.json().await.map_err(|e| e.to_string())?;
+        self.account = Some(Account { username: me.username, rsi_handle: me.rsi_handle.filter(|h| !h.is_empty()) });
+        Ok(())
+    }
+
+    /// Why nothing can be uploaded right now, if anything stops it.
+    fn upload_blocker(&self) -> Option<String> {
+        if !self.linked || !self.settings.enabled {
+            return None;
+        }
+        let account = self.account.as_ref()?;
+        let Some(handle) = &account.rsi_handle else {
+            return Some("Add your RSI handle to your Fleetyards profile; the overlay only syncs that player's game data.".into());
+        };
+        if !self.player.is_empty() && !same_player(&self.player, handle) {
+            return Some(format!(
+                "In game as {}, but the Fleetyards account's RSI handle is {handle}. Nothing from this player is synced.",
+                self.player
+            ));
+        }
+        None
+    }
+
+    async fn flush(&mut self, force: bool) {
+        if !self.collecting() {
+            return;
+        }
+        let now = Utc::now();
+        if !force && now < self.next_attempt {
+            return;
+        }
+        if self.account.is_none() {
+            if let Err(e) = self.load_account().await {
+                return self.failed(now, e);
+            }
+        }
+        self.blocked = self.upload_blocker();
+        let Some(handle) = self.account.as_ref().and_then(|a| a.rsi_handle.clone()) else { return };
+
+        // Records from another player (a shared PC) are dropped, not held back.
+        let mine = |p: &str| p.is_empty() || same_player(p, &handle);
+        self.queue.items.retain(|i| mine(&i.player));
+        if self.queue.wallet.as_ref().is_some_and(|(p, _)| !mine(p)) {
+            self.queue.wallet = None;
+        }
+        if self.queue.contract.as_ref().is_some_and(|(p, _)| !mine(p)) {
+            self.queue.contract = None;
+        }
+
+        let slow_due = force || self.queue.last_slow_flush.is_none_or(|t| (now - t).num_seconds() >= SLOW_FLUSH);
+        let pending: Vec<&Session> =
+            self.queue.items.iter().filter(|i| i.state == ItemState::Pending).map(|i| &i.session).take(MAX_BATCH).collect();
+        let wallet = self.queue.wallet.as_ref().filter(|_| slow_due && self.settings.wallet).map(|(_, w)| w);
+        let contract = self.queue.contract.as_ref().filter(|_| slow_due && self.settings.contract).map(|(_, c)| c.as_ref());
+        if pending.is_empty() && wallet.is_none() && contract.is_none() {
+            self.save_queue();
+            return;
+        }
+        let body = serde_json::to_vec(&Upload {
+            client: ClientInfo { name: "fy-overlay", version: env!("CARGO_PKG_VERSION") },
+            sessions: pending,
+            wallet,
+            contract,
+        })
+        .unwrap();
+        let sent_wallet = wallet.is_some();
+        let sent_contract = contract.is_some();
+
+        let token = match self.access_token().await {
+            Ok(t) => t,
+            Err(e) => return self.failed(now, e),
+        };
+        let res = self
+            .http()
+            .post(format!("{}/hangar/game-sync", auth::api_base()))
+            .bearer_auth(token)
+            .header("Content-Type", "application/json")
+            .body(body)
+            .send()
+            .await;
+        let res = match res {
+            Ok(r) => r,
+            Err(e) => return self.failed(now, format!("Fleetyards is not reachable: {e}")),
+        };
+        let status = res.status();
+        match status.as_u16() {
+            200..=299 => {}
+            401 => {
+                self.tokens = None;
+                return self.failed(now, "Fleetyards refused the login; retrying with a fresh token.".into());
+            }
+            403 => {
+                return self.failed(now, "The login lacks the game sync permission. Disconnect and connect again.".into())
+            }
+            404 => return self.failed(now, format!("Fleetyards doesn't offer game sync yet ({ISSUE}). Records stay queued.")),
+            _ => {
+                let text = res.text().await.unwrap_or_default();
+                return self.failed(now, format!("Fleetyards: HTTP {status} {}", text.chars().take(200).collect::<String>()));
+            }
+        }
+        let parsed: UploadResponse = match res.json().await {
+            Ok(r) => r,
+            Err(e) => return self.failed(now, format!("unexpected answer from Fleetyards: {e}")),
+        };
+
+        let mut logged = 0;
+        for r in parsed.results {
+            logged += self.apply(r) as usize;
+        }
+        if sent_wallet {
+            self.queue.wallet = None;
+        }
+        if sent_contract {
+            self.queue.contract = None;
+        }
+        if sent_wallet || sent_contract {
+            self.queue.last_slow_flush = Some(now);
+        }
+        self.backoff = 0;
+        let more = self.queue.items.iter().any(|i| i.state == ItemState::Pending);
+        self.next_attempt = if more { now } else { now + chrono::Duration::seconds(SLOW_FLUSH) };
+        self.last_sync = Some(LastSync {
+            at: now,
+            ok: true,
+            message: format!("{logged} flight{} logged", if logged == 1 { "" } else { "s" }),
+        });
+        self.save_queue();
+    }
+
+    /// Returns whether the session was logged.
+    fn apply(&mut self, r: SessionResult) -> bool {
+        let Some(idx) = self.queue.items.iter().position(|i| i.session.id == r.session_id) else { return false };
+        let class = self.queue.items[idx].session.class_name.clone();
+        let name = self.queue.items[idx].session.name.clone();
+        match r.status.as_str() {
+            "logged" => {
+                self.queue.items.remove(idx);
+                return true;
+            }
+            "ambiguous" => {
+                self.queue.items[idx].state = ItemState::NeedsChoice;
+                if !self.queue.choices.iter().any(|c| c.class_name == class) {
+                    self.queue.choices.push(Choice { class_name: class, name, candidates: r.candidates });
+                }
+            }
+            "notInHangar" => {
+                // A remembered vehicle that is gone from the hangar.
+                self.settings.vehicle_choices.remove(&class);
+                self.queue.items[idx].session.vehicle_id = None;
+                match r.model {
+                    Some(model) if !self.settings.dismissed.contains(&class) => {
+                        self.queue.items[idx].state = ItemState::NeedsHangar;
+                        if !self.queue.suggestions.iter().any(|s| s.class_name == class) {
+                            self.queue.suggestions.push(Suggestion { class_name: class, name, model });
+                        }
+                    }
+                    _ => {
+                        self.queue.items.remove(idx);
+                    }
+                }
+                self.save_settings();
+            }
+            "unmatched" => {
+                self.queue.items.remove(idx);
+                if !self.queue.unmatched.contains(&class) {
+                    self.queue.unmatched.push(class);
+                    if self.queue.unmatched.len() > 50 {
+                        self.queue.unmatched.remove(0);
+                    }
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
+    fn failed(&mut self, now: DateTime<Utc>, message: String) {
+        self.backoff = (self.backoff * 2).clamp(300, 3600);
+        self.next_attempt = now + chrono::Duration::seconds(self.backoff);
+        self.last_sync = Some(LastSync { at: now, ok: false, message });
+        self.save_queue();
+    }
+
+    /// Sessions waiting on `class` go out again with `vehicle_id`.
+    fn release(&mut self, class: &str, vehicle_id: Option<&str>) {
+        for i in self.queue.items.iter_mut().filter(|i| i.session.class_name == class && i.state != ItemState::Pending) {
+            i.state = ItemState::Pending;
+            i.session.vehicle_id = vehicle_id.map(str::to_string);
+        }
+        self.next_attempt = Utc::now();
+    }
+}
+
+pub fn start(app: &AppHandle) {
+    let settings: Settings = load(file(app, true, "sync.json"));
+    let queue: Queue = load(file(app, false, "sync-queue.json"));
+    let linked = auth::stored_refresh_token().is_some();
+    let inner = Arc::new(Mutex::new(Inner {
+        app: app.clone(),
+        settings,
+        queue,
+        tokens: None,
+        linked,
+        connecting: false,
+        account: None,
+        telemetry: TelemetryStatus { state: "no-game".into(), ..Default::default() },
+        player: String::new(),
+        blocked: None,
+        last_sync: None,
+        next_attempt: Utc::now(),
+        backoff: 0,
+    }));
+    app.manage(SyncState(inner.clone()));
+
+    let (tx, mut rx) = mpsc::channel::<Event>(64);
+    tauri::async_runtime::spawn(telemetry::run(tx));
+    tauri::async_runtime::spawn(async move {
+        {
+            let mut s = inner.lock().await;
+            if s.linked {
+                if let Err(e) = s.load_account().await {
+                    s.last_sync = Some(LastSync { at: Utc::now(), ok: false, message: e });
+                }
+                s.blocked = s.upload_blocker();
+            }
+            s.emit();
+        }
+        let mut tick = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            tokio::select! {
+                ev = rx.recv() => {
+                    let Some(ev) = ev else { break };
+                    let mut s = inner.lock().await;
+                    match ev {
+                        Event::Status(t) => s.telemetry = t,
+                        Event::Player(p) => {
+                            s.player = p;
+                            s.blocked = s.upload_blocker();
+                        }
+                        Event::Records(r) => {
+                            s.take_records(r);
+                            s.flush(false).await;
+                        }
+                    }
+                    s.emit();
+                }
+                _ = tick.tick() => {
+                    let mut s = inner.lock().await;
+                    s.flush(false).await;
+                    s.emit();
+                }
+            }
+        }
+    });
+}
+
+type Cmd<T> = Result<T, String>;
+
+#[tauri::command]
+pub async fn sync_status(state: tauri::State<'_, SyncState>) -> Cmd<Status> {
+    Ok(state.0.lock().await.status())
+}
+
+#[tauri::command]
+pub async fn sync_connect(app: AppHandle, state: tauri::State<'_, SyncState>) -> Cmd<Status> {
+    {
+        let mut s = state.0.lock().await;
+        if s.connecting {
+            return Err("A login is already open in the browser.".into());
+        }
+        s.connecting = true;
+        s.emit();
+    }
+    // Not holding the lock while the browser is open.
+    let result = auth::login(|url| {
+        use tauri_plugin_opener::OpenerExt;
+        app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+    })
+    .await;
+    let mut s = state.0.lock().await;
+    s.connecting = false;
+    let out = match result {
+        Ok(tokens) => {
+            s.tokens = Some(tokens);
+            s.linked = true;
+            let r = s.load_account().await;
+            s.blocked = s.upload_blocker();
+            r
+        }
+        Err(e) => Err(e.to_string()),
+    };
+    s.emit();
+    out.map(|_| s.status())
+}
+
+#[tauri::command]
+pub async fn sync_disconnect(state: tauri::State<'_, SyncState>) -> Cmd<Status> {
+    auth::disconnect().await;
+    let mut s = state.0.lock().await;
+    s.unlink();
+    s.blocked = None;
+    s.last_sync = None;
+    s.emit();
+    Ok(s.status())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Toggles {
+    enabled: bool,
+    wallet: bool,
+    contract: bool,
+}
+
+#[tauri::command]
+pub async fn sync_set_settings(state: tauri::State<'_, SyncState>, toggles: Toggles) -> Cmd<Status> {
+    let mut s = state.0.lock().await;
+    s.settings.enabled = toggles.enabled;
+    s.settings.wallet = toggles.wallet;
+    s.settings.contract = toggles.contract;
+    // Switching something off also drops what was waiting for it.
+    if !toggles.enabled {
+        s.queue.items.clear();
+        s.queue.choices.clear();
+        s.queue.suggestions.clear();
+    }
+    if !toggles.wallet {
+        s.queue.wallet = None;
+    }
+    if !toggles.contract {
+        s.queue.contract = None;
+    }
+    s.blocked = s.upload_blocker();
+    s.save_settings();
+    s.save_queue();
+    s.emit();
+    Ok(s.status())
+}
+
+#[tauri::command]
+pub async fn sync_now(state: tauri::State<'_, SyncState>) -> Cmd<Status> {
+    let mut s = state.0.lock().await;
+    s.flush(true).await;
+    s.emit();
+    Ok(s.status())
+}
+
+#[tauri::command]
+pub async fn sync_choose_vehicle(state: tauri::State<'_, SyncState>, class_name: String, vehicle_id: String) -> Cmd<Status> {
+    let mut s = state.0.lock().await;
+    s.settings.vehicle_choices.insert(class_name.clone(), vehicle_id.clone());
+    s.queue.choices.retain(|c| c.class_name != class_name);
+    s.release(&class_name, Some(&vehicle_id));
+    s.save_settings();
+    s.flush(true).await;
+    s.emit();
+    Ok(s.status())
+}
+
+#[derive(Deserialize)]
+struct Created {
+    id: String,
+}
+
+#[tauri::command]
+pub async fn sync_add_vehicle(state: tauri::State<'_, SyncState>, class_name: String) -> Cmd<Status> {
+    let mut s = state.0.lock().await;
+    let model = s
+        .queue
+        .suggestions
+        .iter()
+        .find(|x| x.class_name == class_name)
+        .map(|x| x.model.clone())
+        .ok_or("That suggestion is gone.")?;
+    let token = s.access_token().await?;
+    let res = s
+        .http()
+        .post(format!("{}/vehicles", auth::api_base()))
+        .bearer_auth(token)
+        .json(&serde_json::json!({ "modelId": model.id, "boughtVia": "ingame", "wanted": false }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        return Err(format!("Fleetyards could not add {}: HTTP {}", model.name, res.status()));
+    }
+    let created: Created = res.json().await.map_err(|e| e.to_string())?;
+    s.settings.vehicle_choices.insert(class_name.clone(), created.id.clone());
+    s.queue.suggestions.retain(|x| x.class_name != class_name);
+    s.release(&class_name, Some(&created.id));
+    s.save_settings();
+    s.flush(true).await;
+    s.emit();
+    Ok(s.status())
+}
+
+#[tauri::command]
+pub async fn sync_dismiss(state: tauri::State<'_, SyncState>, class_name: String) -> Cmd<Status> {
+    let mut s = state.0.lock().await;
+    s.settings.dismissed.insert(class_name.clone());
+    s.queue.suggestions.retain(|x| x.class_name != class_name);
+    s.queue.choices.retain(|x| x.class_name != class_name);
+    s.queue.items.retain(|i| !(i.session.class_name == class_name && i.state != ItemState::Pending));
+    s.save_settings();
+    s.save_queue();
+    s.emit();
+    Ok(s.status())
+}
