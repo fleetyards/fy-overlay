@@ -14,7 +14,15 @@ interface SyncStatus {
   connecting: boolean;
   account: { username: string; rsiHandle: string | null } | null;
   settings: { enabled: boolean; wallet: boolean; contract: boolean };
-  telemetry: { state: string; detail: string | null; port: number | null; gameVersion: string | null; channel: string | null; ship: string | null };
+  telemetry: {
+    state: string;
+    detail: string | null;
+    port: number | null;
+    gameVersion: string | null;
+    channel: string | null;
+    ship: string | null;
+    passphraseSource: "env" | "pasted" | "user.cfg" | "profile" | null;
+  };
   player: string;
   queued: number;
   blocked: string | null;
@@ -55,12 +63,39 @@ const game = computed(() => {
       return { ok: true, text: `Reading telemetry${build ? ` · ${build}` : ""}${t.ship ? ` · flying ${t.ship}` : ""}` };
     case "not-enabled":
       return { ok: false, text: `Star Citizen is running${build ? ` (${build})` : ""}, but telemetry is off.` };
+    case "passphrase":
+      return { ok: false, text: `Star Citizen is running${build ? ` (${build})` : ""}, but ${t.detail ?? "the telemetry passphrase is missing"}.` };
     case "error":
       return { ok: false, text: `Telemetry stopped: ${t.detail ?? "unknown error"}` };
     default:
       return { ok: false, text: "Star Citizen is not running." };
   }
 });
+
+// The game's telemetry passphrase (Options → Game Telemetry), pasted by the player.
+const showPassphrase = ref(false);
+const passphrase = ref("");
+const passphraseError = ref<string | null>(null);
+const SOURCES: Record<string, string> = {
+  env: "from FY_OVERLAY_TELEMETRY_PASSPHRASE",
+  pasted: "pasted here",
+  "user.cfg": "from user.cfg",
+  profile: "read from the game's profile",
+};
+const passphraseSource = computed(() => {
+  const s = status.value?.telemetry.passphraseSource;
+  return s ? SOURCES[s] : null;
+});
+async function savePassphrase(value: string | null) {
+  passphraseError.value = null;
+  try {
+    await invoke("telemetry_set_passphrase", { passphrase: value });
+    passphrase.value = "";
+    showPassphrase.value = false;
+  } catch (e) {
+    passphraseError.value = String(e);
+  }
+}
 
 const lastSync = computed(() => {
   const l = status.value?.lastSync;
@@ -105,9 +140,22 @@ onUnmounted(() => unlisten?.());
       <div class="label">Game</div>
       <p><FaIcon :icon="game.ok ? faCircleCheck : faCircleExclamation" :class="game.ok ? 'ok' : 'dim'" /> {{ game.text }}</p>
       <button class="btn btn--xs" @click="invoke('telemetry_open_dashboard')">Telemetry dashboard</button>
+      <button class="btn btn--xs" @click="showPassphrase = !showPassphrase">Passphrase…</button>
       <p v-if="status.telemetry.state === 'not-enabled'" class="sub">
         Open the in-game console and enter <code>server.game.telemetry.enabled 1</code>.
       </p>
+      <form v-if="showPassphrase || status.telemetry.state === 'passphrase'" class="pass" @submit.prevent="savePassphrase(passphrase)">
+        <p class="sub">
+          In game: Options → Game Telemetry → Passphrase. Copy it and paste it here.
+          <template v-if="passphraseSource"> Current passphrase: {{ passphraseSource }}.</template>
+        </p>
+        <div class="pass__row">
+          <input v-model="passphrase" class="pass__input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the passphrase" />
+          <button class="btn btn--xs" type="submit" :disabled="!passphrase.trim()">Save</button>
+          <button v-if="status.telemetry.passphraseSource === 'pasted'" class="btn btn--xs" type="button" @click="savePassphrase(null)">Forget</button>
+        </div>
+        <p v-if="passphraseError" class="warn">{{ passphraseError }}</p>
+      </form>
     </div>
 
     <div class="sync__block">
@@ -189,6 +237,29 @@ onUnmounted(() => unlisten?.());
 }
 .sync__block p {
   margin: 0;
+}
+.pass {
+  margin-top: 6px;
+}
+.pass__row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.pass__input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 0.8125rem;
+  padding: 3px 8px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-edge);
+  background: rgb(0 0 0 / 0.5);
+  color: var(--color-lifted);
+}
+.pass__input:focus {
+  outline: none;
+  border-color: var(--color-primary);
 }
 .sync__row {
   display: flex;

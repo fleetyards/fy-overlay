@@ -10,13 +10,26 @@ This file is the exact contract the overlay implements.
 | File | What it does |
 |---|---|
 | `src-tauri/proto/` | The game's `sc.game.telemetry.v1` service, rebuilt from `StarCitizen.exe` (`scripts/telemetry-proto`). |
-| `src-tauri/src/telemetry.rs` | Finds `StarCitizen.exe` and connects to `127.0.0.1:2942`, the 5.0 port. If that fails, it tries the other ports the game listens on. It reads the game version from `<channel>/build_manifest.id`. `FY_OVERLAY_TELEMETRY=host:port` skips the process lookup. |
-| `src-tauri/src/inspector.rs`, `src/TelemetryDashboard.vue` | The telemetry dashboard (tray → Telemetry dashboard): every section live, the event log, the sync records, ● Record to JSON Lines. |
-| `scripts/mock-game/` | A stand-in for the 5.0 API, serving a recording with the 5.0-only fields added, for testing while no 5.0 build opens the API. |
+| `src-tauri/src/telemetry.rs` | Finds `StarCitizen.exe` and tries the ports it listens on: first `grpc.client.server.port` from the channel's `user.cfg`, then 2942 (the 5.0 default), then the others. Sends the passphrase 5.0.205+ asks for (see below). It reads the game version from `<channel>/build_manifest.id`. `FY_OVERLAY_TELEMETRY=host:port` skips the process lookup. |
+| `src-tauri/src/inspector.rs`, `src/TelemetryDashboard.vue` | The telemetry dashboard (tray → Telemetry dashboard): every section live, the event log, the sync records, **Record** to JSON Lines. |
+| `src-tauri/src/vitals.rs`, `src/VitalsHud.vue` | The vitals HUD. Only reads the telemetry; nothing from it is uploaded. |
+| `scripts/mock-game/` | A stand-in for the 5.0 API, serving a recording with the 5.0-only fields added, for testing without the game. |
 | `src-tauri/src/session.rs` | Turns frames into records: flight sessions, aUEC balance, tracked contract. Everything else in a frame is dropped. Unit tests run with `cargo test`. |
 | `src-tauri/src/auth.rs` | OAuth Authorization Code + PKCE. Refresh token in the Windows Credential Manager, access token only in memory. |
 | `src-tauri/src/sync.rs` | Disk-backed queue, uploads, the RSI handle check, handling the per-session results. |
-| `src/components/SyncPanel.vue` | Connect/disconnect, the three toggles, status, "which ship" choices, add-to-hangar suggestions. |
+| `src/components/SyncPanel.vue` | Connect/disconnect, the three toggles, status, "which ship" choices, add-to-hangar suggestions, the telemetry passphrase. |
+
+## Telemetry passphrase
+
+Since 5.0.205 the game only answers requests with
+`authorization: Bearer <passphrase>`. The overlay uses the first one it finds:
+
+1. `FY_OVERLAY_TELEMETRY_PASSPHRASE`, for development;
+2. the one pasted under Fleetyards sync → **Passphrase…**, kept in the Windows Credential Manager;
+3. `server.game.telemetry.passphrase` in the channel's `user.cfg`;
+4. the one the game generated (Options → Game Telemetry), from the profile's `attributes.xml`.
+
+It is read again on every connection attempt, and only sent to the local game.
 
 ## Session rules
 
@@ -41,17 +54,21 @@ This file is the exact contract the overlay implements.
 
 ## OAuth client
 
-Fleetyards needs to register an OAuth application for the overlay:
+The overlay is a first-party OAuth application on Fleetyards, defined in
+`app/models/oauth/application.rb` (`OVERLAY_*`):
 
 - **Confidential:** no, a public client. It uses PKCE `S256`, and there is no secret.
-- **Redirect URI:** `http://localhost:47615/callback`. Fleetyards'
-  `force_ssl_in_redirect_uri` already allows plain http for `localhost`.
-- **Scopes:** `public profile:read hangar:read hangar:write game:write`.
-  `game:write` is new.
+- **Redirect URI:** registered as `http://127.0.0.1/callback`. The overlay listens
+  on a free port and sends `http://127.0.0.1:<port>/callback`; Fleetyards ignores
+  the port of a loopback IP redirect (RFC 8252, 7.3).
+- **Scopes:** `public profile:read hangar:read game:write game:wallet game:contract`.
+  Asking for a scope the application doesn't have is refused. "Add as in-game
+  ship" also needs `hangar:write`, which the overlay can ask for once
+  fleetyards/fleetyards#6815 is released
+  ([#2](https://github.com/fleetyards/fy-overlay/issues/2)).
 - **Endpoints used:** `GET /oauth/authorize`, `POST /oauth/token` (authorization_code, refresh_token), `POST /oauth/revoke`.
 
-The client ID is compiled in with `FY_OVERLAY_CLIENT_ID`, or set in the
-environment for development. `FY_OVERLAY_AUTH` and `FY_OVERLAY_API` point the
+The client ID is built in. `FY_OVERLAY_CLIENT_ID`, at build or run time, replaces it. `FY_OVERLAY_AUTH` and `FY_OVERLAY_API` point the
 overlay at a local Fleetyards.
 
 ## Upload: `POST /v1/hangar/game-sync`

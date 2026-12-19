@@ -5,10 +5,11 @@ mod inspector;
 mod session;
 mod sync;
 mod telemetry;
+mod vitals;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::Wry;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
@@ -44,6 +45,17 @@ pub(crate) fn toggle(app: &AppHandle) {
 /// The tray's "Show" entry names the current hotkey.
 struct ShowItem(MenuItem<Wry>);
 
+/// The tray's vitals HUD entries: shown, and move/lock.
+struct VitalsItems(CheckMenuItem<Wry>, MenuItem<Wry>);
+
+pub(crate) fn update_tray_vitals(app: &AppHandle) {
+    if let Some(items) = app.try_state::<VitalsItems>() {
+        let _ = items.0.set_checked(vitals::shown());
+        let _ = items.1.set_enabled(vitals::visible());
+        let _ = items.1.set_text(if vitals::locked() { "Move vitals HUD" } else { "Lock vitals HUD" });
+    }
+}
+
 pub(crate) fn update_tray_label(app: &AppHandle) {
     if let Some(item) = app.try_state::<ShowItem>() {
         let _ = item.0.set_text(format!("Show ({})", hotkey::label()));
@@ -77,12 +89,17 @@ pub fn run() {
             inspector::telemetry_open_dashboard,
             inspector::telemetry_snapshot,
             inspector::telemetry_set_recording,
-            inspector::telemetry_open_recordings
+            inspector::telemetry_open_recordings,
+            telemetry::telemetry_set_passphrase,
+            vitals::vitals_snapshot,
+            vitals::vitals_locked,
+            vitals::vitals_lock
         ])
         .setup(|app| {
             hotkey::install(app.handle());
             inspector::start(app.handle());
             sync::start(app.handle());
+            vitals::start(app.handle());
             // FY_OVERLAY_DASHBOARD=1 opens the telemetry dashboard at start.
             if std::env::var("FY_OVERLAY_DASHBOARD").is_ok_and(|v| v == "1") {
                 let _ = inspector::telemetry_open_dashboard(app.handle().clone());
@@ -91,8 +108,13 @@ pub fn run() {
             let show_item = MenuItem::with_id(app, "show", format!("Show ({})", hotkey::label()), true, None::<&str>)?;
             let hotkey_item = MenuItem::with_id(app, "hotkey", "Change hotkey…", true, None::<&str>)?;
             let telemetry_item = MenuItem::with_id(app, "telemetry", "Telemetry dashboard", true, None::<&str>)?;
+            let vitals_item = CheckMenuItem::with_id(app, "vitals", "Vitals HUD", true, vitals::shown(), None::<&str>)?;
+            let vitals_move_item = MenuItem::with_id(app, "vitals-move", "Move vitals HUD", false, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &hotkey_item, &telemetry_item, &quit_item])?;
+            let menu = Menu::with_items(
+                app,
+                &[&show_item, &hotkey_item, &vitals_item, &vitals_move_item, &telemetry_item, &quit_item],
+            )?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("Fleetyards Overlay")
@@ -107,6 +129,11 @@ pub fn run() {
                     "telemetry" => {
                         let _ = inspector::telemetry_open_dashboard(app.clone());
                     }
+                    "vitals" => {
+                        vitals::set_shown(app, !vitals::shown());
+                        update_tray_vitals(app);
+                    }
+                    "vitals-move" => vitals::set_locked(app, !vitals::locked()),
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -122,12 +149,16 @@ pub fn run() {
                 })
                 .build(app)?;
             app.manage(ShowItem(show_item));
+            app.manage(VitalsItems(vitals_item, vitals_move_item));
+            update_tray_vitals(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| match event {
             // The dashboard is an ordinary window: it closes for real and never auto-hides.
             WindowEvent::Destroyed if window.label() == inspector::WINDOW => inspector::window_closed(),
             _ if window.label() == inspector::WINDOW => {}
+            // The vitals HUD never takes focus and stays up until turned off in the tray.
+            _ if window.label() == vitals::WINDOW => {}
             WindowEvent::Focused(false) if !PINNED.load(Ordering::Relaxed) => {
                 let _ = window.hide();
             }

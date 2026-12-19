@@ -10,7 +10,12 @@ the 5.0-only fields, so the overlay can be tested end to end:
 - a tracked contract;
 - one scripted quantum jump while seated.
 
-    python mock_game.py <recording.jsonl> [--port 2942] [--speed 4] [--player NAME] [--loop]
+With --combat it also plays a 100 s injury cycle over the replay, for the
+vitals HUD: damage, downed, revived, dead, respawn, then low oxygen; while
+seated, hull and shields take damage (0-1, as 5.0.205 sends them) and the
+"hit" annunciator blinks like the game's. A death ends the flight session.
+
+    python mock_game.py <recording.jsonl> [--port 2942] [--speed 4] [--player NAME] [--loop] [--combat]
 
 Then start the overlay with FY_OVERLAY_TELEMETRY=127.0.0.1:2942 (see README.md).
 The descriptors (*.proto.desc) come from StarCitizen.exe, PTU 5.0.203 (13340069).
@@ -107,9 +112,59 @@ def upgrade(frames, player):
     return out
 
 
+COMBAT_CYCLE = 100.0  # seconds
+# (time, event) within the cycle.
+COMBAT_EVENTS = [(35.0, "GAME_EVENT_TYPE_ACTOR_DOWNED"), (66.0, "GAME_EVENT_TYPE_ACTOR_DEAD"),
+                 (76.0, "GAME_EVENT_TYPE_ACTOR_RESPAWN")]
+
+
+def lerp(t, t0, t1, a, b):
+    k = min(1.0, max(0.0, (t - t0) / (t1 - t0)))
+    return a + (b - a) * k
+
+
+def combat(fr, t, prev_t):
+    """Overlays the injury cycle on one frame; t and prev_t are seconds into the cycle."""
+    fr = json.loads(json.dumps(fr))
+    if t < 20:
+        hp, stress = 100.0, 0
+    elif t < 35:
+        hp, stress = lerp(t, 20, 35, 100, 35), lerp(t, 20, 35, 0, 70)
+    elif t < 50:
+        hp, stress = lerp(t, 35, 50, 12, 8), 80
+    elif t < 60:
+        hp, stress = lerp(t, 50, 60, 45, 60), lerp(t, 50, 60, 50, 25)
+    elif t < 66:
+        hp, stress = lerp(t, 60, 66, 60, 0), 90
+    elif t < 76:
+        hp, stress = 0.0, 0
+    else:
+        hp, stress = 100.0, lerp(t, 76, 100, 20, 0)
+    actor = fr.setdefault("actor", {})
+    vit = actor.setdefault("vitals", {})
+    vit["health"] = {"current": round(hp, 1), "max": 100.0}
+    vit["heart_rate"] = 0.0 if 66 <= t < 76 else vit.get("heart_rate", 65.0) + stress
+    env = actor.setdefault("environment", {})
+    if 82 <= t < 97:
+        env["breathable_atmosphere"] = False
+        vit["oxygen"] = {"current": round(lerp(t, 82, 97, 1.0, 0.25), 3), "max": 1.0}
+    events = [{"type": e} for at, e in COMBAT_EVENTS if prev_t < at <= t]
+    if events:
+        fr.setdefault("events", {}).setdefault("events", []).extend(events)
+    if "vehicle" in fr:
+        st = fr["vehicle"].setdefault("state", {})
+        st["health"] = round(lerp(t, 20, 35, 1.0, 0.55) if t < 76 else 1.0, 3)
+        shield = lerp(t, 20, 30, 1.0, 0.15) if t < 40 else lerp(t, 40, 76, 0.15, 1.0)
+        st["shields"] = {"level": round(shield, 3), "faces": [round(shield, 3)] * 4}
+        # The real light blinks between nominal and major flashing while hits land.
+        hit = 20 <= t < 35 and int(t * 2) % 2 == 0
+        st.setdefault("annunciators", {})["hit"] = "ANNUNCIATOR_STATE_MAJOR_FLASHING" if hit else "ANNUNCIATOR_STATE_NOMINAL"
+    return fr
+
+
 class Service:
-    def __init__(self, frames, speed, loop):
-        self.frames, self.speed, self.loop = frames, speed, loop
+    def __init__(self, frames, speed, loop, combat=False):
+        self.frames, self.speed, self.loop, self.combat = frames, speed, loop, combat
         self.Resp = M("TelemetryStreamResponse")
 
     def stream(self, request, context):
@@ -121,6 +176,9 @@ class Service:
                 if not context.is_active():
                     break
                 seq += 1
+                if self.combat:
+                    t = seq / 16 % COMBAT_CYCLE
+                    fr = combat(fr, t, (seq - 1) / 16 % COMBAT_CYCLE if seq > 1 else -1)
                 fr = dict(fr, header={"sequence": seq, "game_time_unix_ms": int(time.time() * 1000)})
                 yield json_format.ParseDict(fr, self.Resp(), ignore_unknown_fields=True)
                 time.sleep(interval)
@@ -150,10 +208,11 @@ def main():
     ap.add_argument("--speed", type=float, default=1.0, help="replay speed factor")
     ap.add_argument("--player", default="MockPilot", help="in-game name; use your RSI handle to test the handle check")
     ap.add_argument("--loop", action="store_true")
+    ap.add_argument("--combat", action="store_true", help="play an injury cycle for the vitals HUD")
     args = ap.parse_args()
 
     frames = upgrade(load(args.recording), args.player)
-    svc = Service(frames, args.speed, args.loop)
+    svc = Service(frames, args.speed, args.loop, args.combat)
     ser = lambda m: m.SerializeToString()
     handlers = grpc.method_handlers_generic_handler(SVC, {
         "TelemetryStream": grpc.unary_stream_rpc_method_handler(
@@ -168,7 +227,8 @@ def main():
     server.add_insecure_port(f"127.0.0.1:{args.port}")
     server.start()
     seated = sum("vehicle" in f for f in frames)
-    print(f"mock 5.0 telemetry on 127.0.0.1:{args.port}: {len(frames)} frames ({seated} seated), speed x{args.speed}", flush=True)
+    print(f"mock 5.0 telemetry on 127.0.0.1:{args.port}: {len(frames)} frames ({seated} seated), speed x{args.speed}"
+          f"{', combat cycle' if args.combat else ''}", flush=True)
     server.wait_for_termination()
 
 

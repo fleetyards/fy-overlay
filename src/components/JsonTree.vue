@@ -36,25 +36,36 @@ const kind = (v: unknown) => (v === null ? "null" : typeof v === "boolean" ? (v 
 </template>
 
 <style scoped>
+/* Fleetyards metric rows: dim key, bright tabular value, faint dividers. */
 .jt {
-  font: 12px/1.45 ui-monospace, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.45;
   min-width: 0;
+  font-variant-numeric: tabular-nums;
 }
 .jt .jt {
-  padding-left: 12px;
-  border-left: 1px solid var(--color-edge-faint);
   grid-column: 1 / -1;
+  margin: 2px 0 4px;
+  padding-left: 12px;
+  border-left: 2px solid var(--color-edge-faint);
 }
 .jt__row {
   display: grid;
-  grid-template-columns: minmax(120px, max-content) 1fr;
-  column-gap: 12px;
+  grid-template-columns: minmax(130px, max-content) 1fr;
+  column-gap: 14px;
+  padding: 3px 0;
+  border-bottom: 1px solid rgb(122 130 136 / 0.09);
+}
+.jt__row:last-child {
+  border-bottom: 0;
 }
 .jt__key {
   color: var(--color-text-dim);
 }
 .jt__val {
   color: var(--color-lifted);
+  font-weight: 600;
+  text-align: right;
   overflow-wrap: anywhere;
 }
 .jt__val--true {
@@ -63,9 +74,7 @@ const kind = (v: unknown) => (v === null ? "null" : typeof v === "boolean" ? (v 
 .jt__val--false,
 .jt__val--null {
   color: var(--color-gray-light);
-}
-.jt__val--number {
-  color: var(--color-primary-tint);
+  font-weight: 400;
 }
 .jt__empty {
   color: var(--color-gray-light);

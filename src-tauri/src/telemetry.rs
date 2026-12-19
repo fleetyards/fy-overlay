@@ -25,13 +25,15 @@ type Client = pb::game_telemetry_service_client::GameTelemetryServiceClient<Chan
 #[derive(Serialize, Clone, Default, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TelemetryStatus {
-    /// "no-game", "not-enabled", "connected" or "error".
+    /// "no-game", "not-enabled", "passphrase", "connected" or "error".
     pub state: String,
     pub detail: Option<String>,
     pub port: Option<u16>,
     pub game_version: Option<String>,
     pub channel: Option<String>,
     pub ship: Option<String>,
+    /// Where the passphrase came from: "env", "pasted", "user.cfg" or "profile".
+    pub passphrase_source: Option<String>,
 }
 
 pub enum Event {
@@ -46,6 +48,7 @@ pub async fn run(tx: mpsc::Sender<Event>) {
     let mut last = TelemetryStatus::default();
     let mut status = |s: TelemetryStatus, tx: &mpsc::Sender<Event>| {
         crate::inspector::status(&s);
+        crate::vitals::status(&s);
         if s != last {
             last = s.clone();
             let _ = tx.try_send(Event::Status(s));
@@ -68,64 +71,180 @@ pub async fn run(tx: mpsc::Sender<Event>) {
             Some(_) => Build { version: "mock".into(), channel: "mock".into() },
             None => read_build(&game.exe),
         };
+        let cfg = match &fixed {
+            Some(_) => GameConfig::default(),
+            None => read_config(&game.exe),
+        };
+        let found = passphrase(&cfg);
+        let pass = found.as_ref().map(|(p, _)| p.clone());
         let base = TelemetryStatus {
+            passphrase_source: found.map(|(_, src)| src.to_string()),
             game_version: Some(build.version.clone()).filter(|v| !v.is_empty()),
             channel: Some(build.channel.clone()).filter(|v| !v.is_empty()),
             ..Default::default()
         };
-        let Some((port, client)) = find_service(game.pid, fixed.as_deref()).await else {
-            status(TelemetryStatus { state: "not-enabled".into(), ..base }, &tx);
-            tokio::time::sleep(Duration::from_secs(15)).await;
-            continue;
+        let (port, client) = match find_service(game.pid, fixed.as_deref(), cfg.port, pass.as_deref()).await {
+            Found::Service(port, client) => (port, client),
+            Found::Locked(port) => {
+                let detail = if pass.is_some() { "the game refused the passphrase" } else { "no passphrase found" };
+                status(TelemetryStatus { state: "passphrase".into(), detail: Some(detail.into()), port: Some(port), ..base }, &tx);
+                wait(Duration::from_secs(10)).await;
+                continue;
+            }
+            Found::Nothing => {
+                status(TelemetryStatus { state: "not-enabled".into(), ..base }, &tx);
+                wait(Duration::from_secs(15)).await;
+                continue;
+            }
         };
         status(TelemetryStatus { state: "connected".into(), port: Some(port), ..base.clone() }, &tx);
-        let err = stream(client, build, port, &base, &tx).await;
+        let err = stream(client, pass.as_deref(), build, port, &base, &tx).await;
         status(TelemetryStatus { state: "error".into(), detail: Some(err), port: Some(port), ..base }, &tx);
         tokio::time::sleep(Duration::from_secs(5)).await;
     }
 }
 
-/// The port 5.0 serves telemetry on (`<GameTelemetry> Local services server is running on 127.0.0.1:2942`).
+/// The port 5.0 serves telemetry on (`<GameTelemetry> Local services server is running on 127.0.0.1:2942`)
+/// unless `grpc.client.server.port` in user.cfg moves it.
 const DEFAULT_PORT: u16 = 2942;
 
-async fn find_service(pid: u32, fixed: Option<&str>) -> Option<(u16, Client)> {
-    let candidates: Vec<(String, u16)> = match fixed {
-        Some(addr) => {
-            let (host, port) = addr.rsplit_once(':')?;
-            vec![(host.to_string(), port.parse().ok()?)]
+/// What the overlay needs from `<install>/<CHANNEL>/user.cfg`.
+#[derive(Default, Debug)]
+struct GameConfig {
+    /// `grpc.client.server.port`
+    port: Option<u16>,
+    /// `server.game.telemetry.passphrase`
+    passphrase: Option<String>,
+    /// The channel folder, for the profile's passphrase.
+    root: Option<PathBuf>,
+}
+
+fn read_config(exe: &Path) -> GameConfig {
+    let Some(root) = exe.parent().and_then(Path::parent) else { return GameConfig::default() };
+    let mut cfg = GameConfig { root: Some(root.to_path_buf()), ..Default::default() };
+    let Ok(text) = std::fs::read_to_string(root.join("user.cfg")) else { return cfg };
+    for line in text.lines() {
+        let line = line.split([';']).next().unwrap_or("").trim();
+        let Some((key, value)) = line.split_once('=') else { continue };
+        let value = value.trim().trim_matches('"');
+        match key.trim().to_ascii_lowercase().as_str() {
+            "grpc.client.server.port" => cfg.port = value.parse().ok(),
+            "server.game.telemetry.passphrase" if !value.is_empty() => cfg.passphrase = Some(value.to_string()),
+            _ => {}
         }
+    }
+    cfg
+}
+
+/// Wakes the connection loop early, e.g. after a passphrase was pasted.
+static RETRY: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+async fn wait(d: Duration) {
+    tokio::select! {
+        _ = tokio::time::sleep(d) => {}
+        _ = RETRY.notified() => {}
+    }
+}
+
+fn pasted_entry() -> Option<keyring::Entry> {
+    keyring::Entry::new("net.fleetyards.overlay", "telemetry-passphrase").ok()
+}
+
+/// Saves (or with `None`, forgets) a passphrase pasted from the game's
+/// Options → Game Telemetry, then reconnects.
+#[tauri::command]
+pub fn telemetry_set_passphrase(passphrase: Option<String>) -> Result<(), String> {
+    let entry = pasted_entry().ok_or("the Windows Credential Manager is not available")?;
+    match passphrase.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()) {
+        Some(p) => entry.set_password(&p).map_err(|e| format!("could not save the passphrase: {e}"))?,
+        None => {
+            let _ = entry.delete_credential();
+        }
+    }
+    RETRY.notify_one();
+    Ok(())
+}
+
+/// The passphrase the game wants as `authorization: Bearer …` (5.0.205+), and
+/// where it came from: FY_OVERLAY_TELEMETRY_PASSPHRASE, then one pasted in the
+/// overlay, then user.cfg, then the one the game made and shows in Options →
+/// Game Telemetry (saved in the profile's attributes.xml). Read again on every
+/// connection attempt, so "Regenerate" in game is picked up.
+fn passphrase(cfg: &GameConfig) -> Option<(String, &'static str)> {
+    if let Some(p) = std::env::var("FY_OVERLAY_TELEMETRY_PASSPHRASE").ok().filter(|v| !v.is_empty()) {
+        return Some((p, "env"));
+    }
+    if let Some(p) = pasted_entry().and_then(|e| e.get_password().ok()).filter(|p| !p.is_empty()) {
+        return Some((p, "pasted"));
+    }
+    if let Some(p) = &cfg.passphrase {
+        return Some((p.clone(), "user.cfg"));
+    }
+    let file = cfg.root.as_ref()?.join("user/client/0/Profiles/default/attributes.xml");
+    let xml = std::fs::read_to_string(file).ok()?;
+    let at = xml.find(r#"name="GameTelemetryPassphrase""#)?;
+    let tag = &xml[at..at + xml[at..].find('>')?];
+    let v = tag.split_once(r#"value=""#)?.1.split('"').next()?;
+    (!v.is_empty()).then(|| (v.to_string(), "profile"))
+}
+
+/// A request carrying the passphrase, if there is one.
+fn request<T>(msg: T, pass: Option<&str>) -> tonic::Request<T> {
+    let mut r = tonic::Request::new(msg);
+    if let Some(v) = pass.and_then(|p| format!("Bearer {p}").parse().ok()) {
+        r.metadata_mut().insert("authorization", v);
+    }
+    r
+}
+
+enum Found {
+    Service(u16, Client),
+    /// The service answered but wants a (different) passphrase.
+    Locked(u16),
+    Nothing,
+}
+
+async fn find_service(pid: u32, fixed: Option<&str>, cfg_port: Option<u16>, pass: Option<&str>) -> Found {
+    let candidates: Vec<(String, u16)> = match fixed {
+        Some(addr) => match addr.rsplit_once(':').and_then(|(h, p)| Some((h.to_string(), p.parse().ok()?))) {
+            Some(c) => vec![c],
+            None => return Found::Nothing,
+        },
         None => {
             let ports = sys::listening_ports(pid);
-            // The known port first; other ports only if the game moves it.
-            let mut c: Vec<_> = ports.iter().filter(|(_, p)| *p == DEFAULT_PORT).cloned().collect();
-            c.extend(ports.into_iter().filter(|(_, p)| *p != DEFAULT_PORT));
+            // user.cfg's port, then the default; other ports only if the game moves it.
+            let rank = |p: u16| if Some(p) == cfg_port { 0 } else if p == DEFAULT_PORT { 1 } else { 2 };
+            let mut c = ports;
+            c.sort_by_key(|(_, p)| rank(*p));
             c
         }
     };
+    let mut locked = None;
     for (host, port) in candidates {
         let Ok(ep) = Endpoint::from_shared(format!("http://{host}:{port}")) else { continue };
         // No request timeout on the endpoint: it would also end the open-ended stream.
         let ep = ep.connect_timeout(Duration::from_secs(2));
         let Ok(channel) = ep.connect().await else { continue };
         let mut client = Client::new(channel);
-        let probe = client.list_triggerable_actions(pb::ListTriggerableActionsRequest {});
+        let probe = client.list_triggerable_actions(request(pb::ListTriggerableActionsRequest {}, pass));
         let Ok(answer) = tokio::time::timeout(Duration::from_secs(3), probe).await else { continue };
         match answer {
             Ok(list) => {
                 crate::inspector::actions(list.get_ref());
-                return Some((port, client));
+                return Found::Service(port, client);
             }
             // 4.10 LIVE has the stream but not the action RPCs: still the right port.
-            Err(s) if s.code() == tonic::Code::Unimplemented => return Some((port, client)),
+            Err(s) if s.code() == tonic::Code::Unimplemented => return Found::Service(port, client),
+            Err(s) if s.code() == tonic::Code::Unauthenticated => locked = Some(port),
             Err(_) => {}
         }
     }
-    None
+    locked.map_or(Found::Nothing, Found::Locked)
 }
 
 /// Feeds the stream into a tracker until it ends; returns why it ended.
-async fn stream(mut client: Client, build: Build, port: u16, base: &TelemetryStatus, tx: &mpsc::Sender<Event>) -> String {
-    let mut stream = match client.telemetry_stream(pb::TelemetryStreamRequest {}).await {
+async fn stream(mut client: Client, pass: Option<&str>, build: Build, port: u16, base: &TelemetryStatus, tx: &mpsc::Sender<Event>) -> String {
+    let mut stream = match client.telemetry_stream(request(pb::TelemetryStreamRequest {}, pass)).await {
         Ok(r) => r.into_inner(),
         Err(e) => return e.message().to_string(),
     };
@@ -138,6 +257,7 @@ async fn stream(mut client: Client, build: Build, port: u16, base: &TelemetrySta
             msg = stream.message() => match msg {
                 Ok(Some(frame)) => {
                     crate::inspector::frame(&frame);
+                    crate::vitals::frame(&frame);
                     let out = tracker.on_frame(Utc::now(), &frame);
                     if !out.is_empty() {
                         crate::inspector::records(&out);

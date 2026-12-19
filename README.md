@@ -20,6 +20,21 @@ contract are opt-in. The button next to the pin opens the settings. The
 contract with Fleetyards is in [docs/game-sync.md](docs/game-sync.md); the
 Fleetyards side is [fleetyards/fleetyards#6631](https://github.com/fleetyards/fleetyards/issues/6631).
 
+## Vitals HUD (preview)
+
+Tray → **Vitals HUD** shows a small panel over the game with your health,
+oxygen (when it matters), food and water, heart rate and body temperature, and
+whether you are downed or dead, with a timer. While you sit in a ship it also
+shows the hull and shields, and "Under fire" while it is being hit. The panel
+only shows while Star Citizen is running. It sits in the bottom left corner of the screen
+until you move it. It reads the same telemetry as the game sync and
+needs no Fleetyards account. Clicks go through it to the game; tray → **Move
+vitals HUD** unlocks it so you can drag it, and **Lock** puts it back.
+
+The game has no event for being revived or hit: the HUD treats a clear rise in
+health while downed as revived, and shows "Under fire" until 5 seconds after the
+ship's hit light was last on.
+
 ## Development
 
 Requirements: Node 20+, Rust (stable), and the MSVC build tools on Windows.

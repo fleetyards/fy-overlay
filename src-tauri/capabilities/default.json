@@ -4,7 +4,8 @@
   "description": "Permissions for the overlay window",
   "windows": [
     "main",
-    "telemetry"
+    "telemetry",
+    "vitals"
   ],
   "permissions": [
     "core:default",
