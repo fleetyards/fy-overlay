@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.0](https://github.com/fleetyards/fy-overlay/compare/v0.1.0...v0.2.0) (2026-12-19)
+
+
+### Features
+
+* **squads:** ask for the squad and hangar permissions at login ([#11](https://github.com/fleetyards/fy-overlay/issues/11)) ([98fb2bf](https://github.com/fleetyards/fy-overlay/commit/98fb2bf6df86a050ac0c608525bf6cf808e356ae))
+* start the overlay with Windows ([#14](https://github.com/fleetyards/fy-overlay/issues/14)) ([0f7ce6d](https://github.com/fleetyards/fy-overlay/commit/0f7ce6dbc7ef255a646dc64a093c363b97ff58ba))
+
+
+### Bug Fixes
+
+* opening the telemetry dashboard no longer freezes the overlay ([#10](https://github.com/fleetyards/fy-overlay/issues/10)) ([a19708a](https://github.com/fleetyards/fy-overlay/commit/a19708a7ec04bbd857ee39c43ff51f258cd53ed2))
+* the hotkey reacts to every press ([#13](https://github.com/fleetyards/fy-overlay/issues/13)) ([31c315c](https://github.com/fleetyards/fy-overlay/commit/31c315c18d83e2fd356b0ae37a2ad5c428fe0006))
+
 ## 0.1.0 (2026-12-19)
 
 
