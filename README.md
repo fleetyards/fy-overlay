@@ -1,6 +1,6 @@
 # Fleetyards Overlay
 
-A Star Citizen overlay for quick lookups while playing:
+An unofficial Star Citizen overlay for quick lookups while playing:
 
 - Press **Insert** in game and type an item or ship name. The key can be changed in the overlay's footer; prefer a key without Ctrl/Shift/Alt, as those are bound in game. Star Citizen must run in borderless windowed mode.
 - See its stats.
@@ -78,6 +78,18 @@ that is done, the previous release stays the latest one.
 It reads the commit messages on `main`, so they follow
 [Conventional Commits](https://www.conventionalcommits.org): `feat(squads): …` raises the
 minor version, `fix(hud): …` the patch version. Other messages start no release.
+
+## Disclaimer
+
+<img src="docs/images/community-logo.png" alt="Made by the Community" width="100" align="left">
+
+This is an unofficial Star Citizen fan project, not affiliated with the Cloud Imperium group of companies.
+
+All content in this project not authored by its host or users are property of their respective owners.
+
+Star Citizen®, Squadron 42®, Roberts Space Industries®, and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC. All rights reserved.
+
+<br clear="left">
 
 ## License
 
