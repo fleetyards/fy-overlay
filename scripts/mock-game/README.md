@@ -1,8 +1,8 @@
 # Mock game (5.0 telemetry API)
 
-No 5.0 build currently opens the local telemetry API: the PTU stopped starting it
-in 5.0.202.35026, and it was still off in 5.0.203.46557. This server stands in for
-the game. It replays a recording made with the telemetry dashboard (● Record) and
+Stands in for the game, to test the overlay without it. The PTU opens the local
+telemetry API again as of 5.0.205, after it was off in 5.0.202 and 5.0.203. The
+mock asks for no passphrase, unlike the game. It replays a recording made with the telemetry dashboard (**Record**) and
 adds the 5.0-only fields:
 - header and game state;
 - player name;
@@ -23,6 +23,11 @@ set FY_OVERLAY_TELEMETRY=127.0.0.1:2942
 set FY_OVERLAY_DASHBOARD=1
 dev.bat
 ```
+
+`--combat` adds a 100 s injury cycle for the vitals HUD: damage, downed,
+revived, dead, respawn, then low oxygen. While you're seated, hull and shields
+take damage too, and the hit light blinks. A death ends the flight session, so leave it out when testing
+sessions.
 
 Replay at `--speed 1` when testing sessions: the overlay times sessions by the
 clock and drops any shorter than 60 s. When the recording ends, the mock sends

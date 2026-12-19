@@ -1,6 +1,6 @@
 //! Connects a Fleetyards account over OAuth (Authorization Code + PKCE, a
 //! public native client; RFC 8252). The browser comes back to a one-shot
-//! listener on localhost. The refresh token is kept in the Windows Credential
+//! listener on 127.0.0.1. The refresh token is kept in the Windows Credential
 //! Manager; the access token only in memory.
 
 use std::time::Duration;
@@ -12,12 +12,13 @@ use rand::RngCore;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 
-pub const SCOPES: &str = "public profile:read hangar:read hangar:write game:write";
-/// Fixed so it can be registered as the application's redirect URI. The host is
-/// `localhost` because Fleetyards only accepts plain http redirects for that host.
-const REDIRECT_PORT: u16 = 47615;
+/// The scopes of the overlay's application on Fleetyards
+/// (`Oauth::Application::OVERLAY_SCOPES`); asking for more is refused.
+pub const SCOPES: &str = "public profile:read hangar:read game:write game:wallet game:contract";
+/// The overlay's application on Fleetyards (`Oauth::Application::OVERLAY_UID`).
+const OVERLAY_CLIENT_ID: &str = "M1uN7pWvW7FYuJ8itlU5scf7vX28nPbY8EDfIyJGC7g";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 const KEYRING_SERVICE: &str = "net.fleetyards.overlay";
 const KEYRING_USER: &str = "fleetyards-oauth";
@@ -36,17 +37,21 @@ pub fn api_base() -> String {
     env_or("FY_OVERLAY_API", "https://api.fleetyards.net/v1")
 }
 
-/// The overlay's OAuth application on Fleetyards. Set at build time
-/// (`FY_OVERLAY_CLIENT_ID`) or, for development, at run time.
+/// The overlay's OAuth application on Fleetyards. `FY_OVERLAY_CLIENT_ID`
+/// (build or run time) points it at another application, e.g. on a local Fleetyards.
 pub fn client_id() -> Option<String> {
     std::env::var("FY_OVERLAY_CLIENT_ID")
         .ok()
         .or_else(|| option_env!("FY_OVERLAY_CLIENT_ID").map(str::to_string))
         .filter(|v| !v.is_empty())
+        .or_else(|| Some(OVERLAY_CLIENT_ID.to_string()))
 }
 
-fn redirect_uri() -> String {
-    format!("http://localhost:{REDIRECT_PORT}/callback")
+/// The registered redirect is `http://127.0.0.1/callback`. Fleetyards (Doorkeeper)
+/// ignores the port of a loopback IP redirect (RFC 8252, 7.3), so the listener
+/// takes whatever port is free.
+fn redirect_uri(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/callback")
 }
 
 pub fn user_agent() -> String {
@@ -171,12 +176,11 @@ pub async fn login(open_url: impl FnOnce(String) -> Result<(), String>) -> Resul
     let client_id = client_id().ok_or_else(|| {
         AuthError::Other("This build has no Fleetyards OAuth client id yet (FY_OVERLAY_CLIENT_ID).".into())
     })?;
-    // Browsers may resolve localhost to either address.
-    let v4 = TcpListener::bind(("127.0.0.1", REDIRECT_PORT)).await;
-    let v6 = TcpListener::bind(("::1", REDIRECT_PORT)).await;
-    if v4.is_err() && v6.is_err() {
-        return Err(AuthError::Other(format!("port {REDIRECT_PORT} is in use; is a login already open?")));
-    }
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .map_err(|e| AuthError::Other(format!("could not open the login callback: {e}")))?;
+    let port = listener.local_addr().map_err(|e| AuthError::Other(e.to_string()))?.port();
+    let redirect = redirect_uri(port);
 
     let verifier = random_b64(32);
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
@@ -185,46 +189,35 @@ pub async fn login(open_url: impl FnOnce(String) -> Result<(), String>) -> Resul
     url.query_pairs_mut()
         .append_pair("response_type", "code")
         .append_pair("client_id", &client_id)
-        .append_pair("redirect_uri", &redirect_uri())
+        .append_pair("redirect_uri", &redirect)
         .append_pair("scope", SCOPES)
         .append_pair("state", &state)
         .append_pair("code_challenge", &challenge)
         .append_pair("code_challenge_method", "S256");
     open_url(url.to_string()).map_err(AuthError::Other)?;
 
-    let code = tokio::time::timeout(LOGIN_TIMEOUT, wait_for_code(v4.ok(), v6.ok(), &state))
+    let code = tokio::time::timeout(LOGIN_TIMEOUT, wait_for_code(listener, &state))
         .await
         .map_err(|_| AuthError::Other("the login timed out".into()))??;
 
     token_request(&[
         ("grant_type", "authorization_code"),
         ("code", &code),
-        ("redirect_uri", &redirect_uri()),
+        ("redirect_uri", &redirect),
         ("client_id", &client_id),
         ("code_verifier", &verifier),
     ])
     .await
 }
 
-async fn accept(l: &Option<TcpListener>) -> std::io::Result<TcpStream> {
-    match l {
-        Some(l) => l.accept().await.map(|(s, _)| s),
-        None => std::future::pending().await,
-    }
-}
-
-async fn wait_for_code(v4: Option<TcpListener>, v6: Option<TcpListener>, state: &str) -> Result<String, AuthError> {
+async fn wait_for_code(listener: TcpListener, state: &str) -> Result<String, AuthError> {
     loop {
-        let mut sock = tokio::select! {
-            s = accept(&v4) => s,
-            s = accept(&v6) => s,
-        }
-        .map_err(|e| AuthError::Other(e.to_string()))?;
+        let (mut sock, _) = listener.accept().await.map_err(|e| AuthError::Other(e.to_string()))?;
         let mut buf = vec![0u8; 8192];
         let n = sock.read(&mut buf).await.unwrap_or(0);
         let req = String::from_utf8_lossy(&buf[..n]);
         let path = req.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("");
-        let Ok(url) = reqwest::Url::parse(&format!("http://localhost{path}")) else { continue };
+        let Ok(url) = reqwest::Url::parse(&format!("http://127.0.0.1{path}")) else { continue };
         if url.path() != "/callback" {
             let _ = sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
             continue;
