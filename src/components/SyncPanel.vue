@@ -30,6 +30,7 @@ interface SyncStatus {
   choices: { className: string; name: string; candidates: Candidate[] }[];
   suggestions: { className: string; name: string; model: { id: string; name: string; slug: string } }[];
   unmatched: string[];
+  rejected: { name: string; startedAt: string }[];
 }
 
 const status = ref<SyncStatus | null>(null);
@@ -200,6 +201,11 @@ onUnmounted(() => unlisten?.());
         <button class="btn btn--xs" :disabled="busy" @click="call('sync_add_vehicle', { className: s.className })">Add as in-game ship</button>
         <button class="btn btn--xs btn--bare" :disabled="busy" @click="call('sync_dismiss', { className: s.className })">Don't ask again</button>
       </div>
+    </div>
+
+    <div v-if="status.rejected.length" class="sync__block">
+      <p class="warn">Fleetyards could not store these flights, so they won't be sent again:</p>
+      <p v-for="r in status.rejected" :key="r.startedAt" class="sub">{{ r.name }} · {{ new Date(r.startedAt).toLocaleString() }}</p>
     </div>
 
     <div v-if="status.unmatched.length" class="sync__block">

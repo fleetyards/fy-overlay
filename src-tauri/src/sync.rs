@@ -25,6 +25,9 @@ use crate::telemetry::{self, Event, TelemetryStatus};
 const SLOW_FLUSH: i64 = 15 * 60;
 const MAX_BATCH: usize = 50;
 const MAX_QUEUE: usize = 500;
+const MAX_REJECTED: usize = 10;
+/// How long the panel shows a refused flight.
+const REJECTED_DAYS: i64 = 7;
 const ISSUE: &str = "https://github.com/fleetyards/fleetyards/issues/6631";
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -94,6 +97,16 @@ pub struct Suggestion {
     pub model: ModelRef,
 }
 
+/// A flight Fleetyards answered as `invalid`; only kept to tell the user.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Rejected {
+    pub name: String,
+    pub started_at: DateTime<Utc>,
+    /// When Fleetyards refused it.
+    pub at: DateTime<Utc>,
+}
+
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 struct Queue {
@@ -104,7 +117,69 @@ struct Queue {
     choices: Vec<Choice>,
     suggestions: Vec<Suggestion>,
     unmatched: Vec<String>,
+    rejected: Vec<Rejected>,
     last_slow_flush: Option<DateTime<Utc>>,
+}
+
+impl Queue {
+    fn pending(&self) -> usize {
+        self.items.iter().filter(|i| i.state == ItemState::Pending).count()
+    }
+
+    /// Returns whether the session was logged.
+    fn apply(&mut self, settings: &mut Settings, r: SessionResult, now: DateTime<Utc>) -> bool {
+        let Some(idx) = self.items.iter().position(|i| i.session.id == r.session_id) else { return false };
+        let class = self.items[idx].session.class_name.clone();
+        let name = self.items[idx].session.name.clone();
+        match r.status.as_str() {
+            "logged" => {
+                self.items.remove(idx);
+                return true;
+            }
+            "ambiguous" => {
+                self.items[idx].state = ItemState::NeedsChoice;
+                if !self.choices.iter().any(|c| c.class_name == class) {
+                    self.choices.push(Choice { class_name: class, name, candidates: r.candidates });
+                }
+            }
+            "notInHangar" => {
+                // A remembered vehicle that is gone from the hangar.
+                settings.vehicle_choices.remove(&class);
+                self.items[idx].session.vehicle_id = None;
+                match r.model {
+                    Some(model) if !settings.dismissed.contains(&class) => {
+                        self.items[idx].state = ItemState::NeedsHangar;
+                        if !self.suggestions.iter().any(|s| s.class_name == class) {
+                            self.suggestions.push(Suggestion { class_name: class, name, model });
+                        }
+                    }
+                    _ => {
+                        self.items.remove(idx);
+                    }
+                }
+            }
+            "unmatched" => {
+                self.items.remove(idx);
+                if !self.unmatched.contains(&class) {
+                    self.unmatched.push(class);
+                    if self.unmatched.len() > 50 {
+                        self.unmatched.remove(0);
+                    }
+                }
+            }
+            // Fleetyards can't store it, and resending it unchanged gives the same answer.
+            "invalid" => {
+                let session = self.items.remove(idx).session;
+                eprintln!("[sync] Fleetyards refused a flight: {}", serde_json::to_string(&session).unwrap_or_default());
+                self.rejected.push(Rejected { name, started_at: session.started_at, at: now });
+                if self.rejected.len() > MAX_REJECTED {
+                    self.rejected.remove(0);
+                }
+            }
+            other => eprintln!("[sync] unknown status {other:?} for flight {}", r.session_id),
+        }
+        false
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -145,6 +220,7 @@ pub struct Status {
     pub choices: Vec<Choice>,
     pub suggestions: Vec<Suggestion>,
     pub unmatched: Vec<String>,
+    pub rejected: Vec<Rejected>,
 }
 
 #[derive(Serialize)]
@@ -244,6 +320,13 @@ impl Inner {
             choices: self.queue.choices.clone(),
             suggestions: self.queue.suggestions.clone(),
             unmatched: self.queue.unmatched.clone(),
+            rejected: self
+                .queue
+                .rejected
+                .iter()
+                .filter(|r| (Utc::now() - r.at).num_days() < REJECTED_DAYS)
+                .cloned()
+                .collect(),
         }
     }
 
@@ -432,10 +515,12 @@ impl Inner {
             Err(e) => return self.failed(now, format!("unexpected answer from Fleetyards: {e}")),
         };
 
+        let before = self.queue.pending();
         let mut logged = 0;
         for r in parsed.results {
-            logged += self.apply(r) as usize;
+            logged += self.queue.apply(&mut self.settings, r, now) as usize;
         }
+        self.save_settings();
         if sent_wallet {
             self.queue.wallet = None;
         }
@@ -446,61 +531,16 @@ impl Inner {
             self.queue.last_slow_flush = Some(now);
         }
         self.backoff = 0;
-        let more = self.queue.items.iter().any(|i| i.state == ItemState::Pending);
-        self.next_attempt = if more { now } else { now + chrono::Duration::seconds(SLOW_FLUSH) };
+        // More than one batch goes out right away. Flights that got no usable
+        // answer wait, or they would be sent again every minute.
+        let pending = self.queue.pending();
+        self.next_attempt = if pending > 0 && pending < before { now } else { now + chrono::Duration::seconds(SLOW_FLUSH) };
         self.last_sync = Some(LastSync {
             at: now,
             ok: true,
             message: format!("{logged} flight{} logged", if logged == 1 { "" } else { "s" }),
         });
         self.save_queue();
-    }
-
-    /// Returns whether the session was logged.
-    fn apply(&mut self, r: SessionResult) -> bool {
-        let Some(idx) = self.queue.items.iter().position(|i| i.session.id == r.session_id) else { return false };
-        let class = self.queue.items[idx].session.class_name.clone();
-        let name = self.queue.items[idx].session.name.clone();
-        match r.status.as_str() {
-            "logged" => {
-                self.queue.items.remove(idx);
-                return true;
-            }
-            "ambiguous" => {
-                self.queue.items[idx].state = ItemState::NeedsChoice;
-                if !self.queue.choices.iter().any(|c| c.class_name == class) {
-                    self.queue.choices.push(Choice { class_name: class, name, candidates: r.candidates });
-                }
-            }
-            "notInHangar" => {
-                // A remembered vehicle that is gone from the hangar.
-                self.settings.vehicle_choices.remove(&class);
-                self.queue.items[idx].session.vehicle_id = None;
-                match r.model {
-                    Some(model) if !self.settings.dismissed.contains(&class) => {
-                        self.queue.items[idx].state = ItemState::NeedsHangar;
-                        if !self.queue.suggestions.iter().any(|s| s.class_name == class) {
-                            self.queue.suggestions.push(Suggestion { class_name: class, name, model });
-                        }
-                    }
-                    _ => {
-                        self.queue.items.remove(idx);
-                    }
-                }
-                self.save_settings();
-            }
-            "unmatched" => {
-                self.queue.items.remove(idx);
-                if !self.queue.unmatched.contains(&class) {
-                    self.queue.unmatched.push(class);
-                    if self.queue.unmatched.len() > 50 {
-                        self.queue.unmatched.remove(0);
-                    }
-                }
-            }
-            _ => {}
-        }
-        false
     }
 
     fn failed(&mut self, now: DateTime<Utc>, message: String) {
@@ -734,4 +774,71 @@ pub async fn sync_dismiss(state: tauri::State<'_, SyncState>, class_name: String
     s.save_queue();
     s.emit();
     Ok(s.status())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn queue() -> (Queue, Uuid) {
+        let id = Uuid::new_v4();
+        let session = Session {
+            id,
+            class_name: "ANVL_Asgard".into(),
+            name: "Anvil Asgard".into(),
+            manufacturer: String::new(),
+            vehicle_type: "spaceship".into(),
+            crew_role: "pilot".into(),
+            game_version: "5.0.205".into(),
+            channel: "ptu".into(),
+            started_at: Utc::now(),
+            ended_at: Utc::now(),
+            start_location: None,
+            end_location: None,
+            quantum_jumps: Vec::new(),
+            vehicle_id: None,
+        };
+        let items = vec![Item { player: "Pilot".into(), state: ItemState::Pending, session }];
+        (Queue { items, ..Default::default() }, id)
+    }
+
+    /// Answers in the shape Fleetyards sends (`results` of fleetyards/fleetyards#6827).
+    fn answer(q: &mut Queue, id: Uuid, rest: &str) -> bool {
+        let json = format!(r#"{{"sessions":[],"results":[{{"sessionId":"{id}","vehicleId":null,"logEntryId":null,{rest}}}]}}"#);
+        let mut parsed: UploadResponse = serde_json::from_str(&json).unwrap();
+        q.apply(&mut Settings::default(), parsed.results.remove(0), Utc::now())
+    }
+
+    #[test]
+    fn logged_leaves_the_queue() {
+        let (mut q, id) = queue();
+        assert!(answer(&mut q, id, r#""status":"logged","candidates":[]"#));
+        assert!(q.items.is_empty() && q.rejected.is_empty());
+    }
+
+    #[test]
+    fn invalid_leaves_the_queue_and_is_shown() {
+        let (mut q, id) = queue();
+        assert!(!answer(&mut q, id, r#""status":"invalid","candidates":[]"#));
+        assert!(q.items.is_empty());
+        assert_eq!(q.rejected.len(), 1);
+        assert_eq!(q.rejected[0].name, "Anvil Asgard");
+    }
+
+    #[test]
+    fn an_unknown_status_keeps_the_flight() {
+        let (mut q, id) = queue();
+        assert!(!answer(&mut q, id, r#""status":"somethingNew","candidates":[]"#));
+        assert_eq!(q.pending(), 1);
+    }
+
+    #[test]
+    fn ambiguous_and_not_in_hangar_wait_for_the_user() {
+        let (mut q, id) = queue();
+        answer(&mut q, id, r#""status":"ambiguous","candidates":[{"id":"a","name":"Asgard (1)"},{"id":"b","name":"Asgard (2)"}]"#);
+        assert_eq!((q.pending(), q.items.len(), q.choices[0].candidates.len()), (0, 1, 2));
+        let (mut q, id) = queue();
+        answer(&mut q, id, r#""status":"notInHangar","candidates":[],"model":{"id":"m","name":"Asgard","slug":"asgard"}"#);
+        assert_eq!((q.pending(), q.items.len(), q.suggestions.len()), (0, 1, 1));
+    }
 }

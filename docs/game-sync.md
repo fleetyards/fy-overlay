@@ -119,7 +119,8 @@ overlay sends those at most every 15 minutes.
     { "sessionId": "…", "status": "logged", "vehicleId": "…", "logEntryId": "…" },
     { "sessionId": "…", "status": "ambiguous", "candidates": [{ "id": "…", "name": "Gladius \"Valkyrie\"" }] },
     { "sessionId": "…", "status": "notInHangar", "model": { "id": "…", "name": "Gladius", "slug": "gladius" } },
-    { "sessionId": "…", "status": "unmatched" }
+    { "sessionId": "…", "status": "unmatched" },
+    { "sessionId": "…", "status": "invalid" }
   ]
 }
 ```
@@ -135,6 +136,12 @@ What the overlay does with each:
   the session with the new vehicle's ID. "Don't ask again" drops it. A
   remembered `vehicleId` that is no longer in the hangar also comes back as `notInHangar`.
 - **`unmatched`:** drops the session and lists the class name as not known to Fleetyards yet.
+- **`invalid`:** Fleetyards can't store the session, and resending it won't help.
+  Drops it, logs it, and shows the flight in the sync panel for 7 days.
+- **Anything else, or no answer for a session:** keeps it and tries again after 15 minutes.
+
+Fleetyards takes and answers this format as of fleetyards/fleetyards#6827.
+Before that it refuses uploads with a 400, and the sessions stay queued.
 
 ### Other answers
 
