@@ -126,8 +126,8 @@ onUnmounted(() => {
       <p v-if="waiting" class="panel__idle">{{ waiting }}</p>
       <div v-else class="panel__body">
         <div class="stats">
-          <span v-if="v?.heartRate" class="stat" :class="{ 'stat--warn': v.heartRate > 130 }" title="Heart rate">
-            <FaIcon :icon="faHeartPulse" /> {{ Math.round(v.heartRate) }} <span class="unit">bpm</span>
+          <span v-if="v && v.heartRate !== null" class="stat" :class="{ 'stat--warn': v.heartRate > 130 }" title="Heart rate">
+            <FaIcon :icon="faHeartPulse" /> <span class="stat__pulse">{{ Math.round(v.heartRate) || "–" }}</span> <span class="unit">bpm</span>
           </span>
           <span v-if="temperature !== null" class="stat" :class="{ 'stat--warn': tempWarn }" title="Body temperature">
             <FaIcon :icon="faTemperatureHalf" /> {{ temperature.toFixed(1) }} <span class="unit">°C</span>
@@ -318,6 +318,8 @@ html.hud #app {
   white-space: nowrap;
 }
 .stat .fa-icon { color: var(--color-gray-light); font-size: 11px; }
+/* Room for three digits, so the readings after it keep their place. */
+.stat__pulse { min-width: 3ch; text-align: right; }
 .stat--dim { font-weight: 400; color: var(--color-text); }
 .stat--warn, .stat--warn .fa-icon { color: var(--color-warning); font-weight: 700; }
 .unit { font-size: 10px; font-weight: 400; color: var(--color-text-dim); }
@@ -391,7 +393,8 @@ html.hud #app {
 .ship__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fire {
   flex: none;
-  margin-left: auto;
+  /* Taller than the ship name: must not move the panel when it appears. */
+  margin: -3px 0 -3px auto;
   display: inline-flex;
   align-items: center;
   gap: 5px;
