@@ -280,6 +280,14 @@ struct Inner {
 
 pub struct SyncState(Arc<Mutex<Inner>>);
 
+/// A login is waiting for the browser.
+pub(crate) async fn connecting(app: &AppHandle) -> bool {
+    match app.try_state::<SyncState>() {
+        Some(state) => state.0.lock().await.connecting,
+        None => false,
+    }
+}
+
 pub(crate) fn file(app: &AppHandle, config: bool, name: &str) -> Option<PathBuf> {
     let mut dir = if config { app.path().app_config_dir() } else { app.path().app_data_dir() }.ok()?;
     if let Some(p) = auth::profile() {

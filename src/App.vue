@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type Fuse from "fuse.js";
 import { compareGroup, loadDataset, type Channel, type Dataset, type Item } from "./lib/data";
 import { buildIndex, search } from "./lib/search";
-import { faArrowsRotate, faKeyboard, faMagnifyingGlass, faRightLeft, faThumbtack, faUserGroup, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faArrowsRotate, faDownload, faKeyboard, faMagnifyingGlass, faRightLeft, faThumbtack, faUserGroup, faXmark } from "@fortawesome/free-solid-svg-icons";
 import logo from "./assets/logo.png";
 import FaIcon from "./components/FaIcon.vue";
 import ItemCard from "./components/ItemCard.vue";
@@ -89,6 +89,16 @@ async function onCaptureKey(e: KeyboardEvent) {
     stopCapture();
   }
 }
+
+// ---- Updates ---------------------------------------------------------------
+// Downloaded and installed by src-tauri/src/update.rs; the button only skips
+// the wait for the game to close. Mirrors update::Status.
+interface UpdateStatus {
+  state: "off" | "idle" | "checking" | "downloading" | "ready" | "installing";
+  version: string | null;
+  error: string | null;
+}
+const update = ref<UpdateStatus | null>(null);
 
 const hotkeyHasModifier = computed(() => !!hotkey.value && (hotkey.value.ctrl || hotkey.value.shift || hotkey.value.alt));
 
@@ -246,6 +256,8 @@ onMounted(async () => {
     input.value?.focus();
     input.value?.select();
   });
+  await listen<UpdateStatus>("update-status", (e) => (update.value = e.payload));
+  update.value = await invoke<UpdateStatus>("update_status");
   input.value?.focus();
   // Shell border (2px top + bottom) plus the header.
   barHeight.value = (header.value?.offsetHeight ?? 83) + 4;
@@ -347,6 +359,15 @@ const generated = computed(() => {
           <span>{{ generated }}</span>
           <span v-if="dataset?.warning" class="footer__warn" :title="dataset.warning">Offline: using cached data</span>
           <span class="spacer" />
+          <button
+            v-if="update?.state === 'ready' || update?.state === 'installing'"
+            class="btn btn--xs active"
+            :disabled="update.state === 'installing'"
+            :title="update.error ?? 'Restarts the overlay. Otherwise it updates by itself once Star Citizen is closed.'"
+            @click="invoke('update_install')"
+          >
+            <FaIcon :icon="faDownload" /> {{ update.state === "installing" ? "Updating…" : `Update to ${update.version}` }}
+          </button>
           <button
             class="btn btn--xs"
             :class="{ active: capturing }"
