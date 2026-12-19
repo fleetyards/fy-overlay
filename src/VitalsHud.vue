@@ -19,6 +19,7 @@ import {
   faUtensils,
 } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./components/FaIcon.vue";
+import { shipLabel } from "./lib/ship";
 
 interface Gauge { current: number; max: number }
 interface Vitals {
@@ -74,12 +75,7 @@ const elapsed = computed(() => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 });
 
-// "ANVL_Carrack" → "Carrack"; variants keep their suffix ("MISC_Prospector_Mining" → "Prospector Mining").
-const shipName = computed(() => {
-  const c = v.value?.ship?.className ?? "";
-  const parts = c.split("_");
-  return (parts.length > 1 && /^[A-Z0-9]{3,5}$/.test(parts[0]) ? parts.slice(1) : parts).join(" ");
-});
+const shipName = computed(() => shipLabel(v.value?.ship?.className ?? ""));
 
 // The hit light blinks while hits land: hold the warning 5 s after the last one.
 const underFire = computed(() => {

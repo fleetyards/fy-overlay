@@ -37,6 +37,40 @@ pub fn api_base() -> String {
     env_or("FY_OVERLAY_API", "https://api.fleetyards.net/v1")
 }
 
+/// The live channel's WebSocket. Override with `FY_OVERLAY_CABLE`.
+pub fn cable_url() -> String {
+    env_or("FY_OVERLAY_CABLE", "wss://fleetyards.net/cable")
+}
+
+/// The site the overlay logs in to, e.g. `https://fleetyards.net`: the
+/// `Origin` the live channel expects.
+pub fn site() -> String {
+    reqwest::Url::parse(&auth_base()).map(|u| u.origin().ascii_serialization()).unwrap_or_default()
+}
+
+/// The scopes a login asks for. `FY_OVERLAY_SCOPES` overrides them, e.g. to
+/// add `game:live` while only a local Fleetyards knows it.
+pub fn scopes() -> String {
+    env_or("FY_OVERLAY_SCOPES", SCOPES)
+}
+
+/// Which login, queue and sync settings to use; `None` is the normal one.
+/// Another server always gets its own ("dev"), so testing can't touch the real
+/// login or the flights waiting for it. `FY_OVERLAY_PROFILE` names one, e.g.
+/// for a second player on the same computer.
+pub fn profile() -> Option<String> {
+    let set = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let name: String = set("FY_OVERLAY_PROFILE")
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .collect();
+    if !name.is_empty() {
+        return Some(name);
+    }
+    (set("FY_OVERLAY_AUTH").is_some() || set("FY_OVERLAY_API").is_some()).then(|| "dev".to_string())
+}
+
 /// The overlay's OAuth application on Fleetyards. `FY_OVERLAY_CLIENT_ID`
 /// (build or run time) points it at another application, e.g. on a local Fleetyards.
 pub fn client_id() -> Option<String> {
@@ -63,6 +97,7 @@ struct TokenResponse {
     access_token: String,
     refresh_token: Option<String>,
     expires_in: Option<i64>,
+    scope: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -74,6 +109,8 @@ struct OAuthError {
 pub struct Tokens {
     pub access: String,
     pub expires_at: DateTime<Utc>,
+    /// The scopes Fleetyards granted; an older login may lack some.
+    pub scopes: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -98,7 +135,11 @@ fn random_b64(bytes: usize) -> String {
 }
 
 fn keyring() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).map_err(|e| e.to_string())
+    let user = match profile() {
+        Some(p) => format!("{KEYRING_USER}-{p}"),
+        None => KEYRING_USER.to_string(),
+    };
+    keyring::Entry::new(KEYRING_SERVICE, &user).map_err(|e| e.to_string())
 }
 
 pub fn stored_refresh_token() -> Option<String> {
@@ -143,6 +184,7 @@ async fn token_request(form: &[(&str, &str)]) -> Result<Tokens, AuthError> {
     Ok(Tokens {
         access: t.access_token,
         expires_at: Utc::now() + chrono::Duration::seconds(t.expires_in.unwrap_or(3600) - 60),
+        scopes: t.scope.unwrap_or_default().split_whitespace().map(str::to_string).collect(),
     })
 }
 
@@ -190,7 +232,7 @@ pub async fn login(open_url: impl FnOnce(String) -> Result<(), String>) -> Resul
         .append_pair("response_type", "code")
         .append_pair("client_id", &client_id)
         .append_pair("redirect_uri", &redirect)
-        .append_pair("scope", SCOPES)
+        .append_pair("scope", &scopes())
         .append_pair("state", &state)
         .append_pair("code_challenge", &challenge)
         .append_pair("code_challenge_method", "S256");

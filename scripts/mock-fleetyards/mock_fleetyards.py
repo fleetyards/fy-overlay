@@ -1,0 +1,336 @@
+"""Stands in for Fleetyards' login, squad API and live squad channel.
+
+Follows fleetyards/fleetyards#6816 and #6819: /oauth, /v1/users/me, /v1/squads
+and SquadStatusChannel on /cable, so squads can be tested without a local
+Fleetyards. See README.md.
+
+    python mock_fleetyards.py [--port 8270] [--bots 3] [--token-ttl 7200]
+
+Any refresh token "user:<name>" logs in as that player. --bots adds players who
+join every squad and send a status once a second. POST /test/<action> (leave,
+revoke, drop, down, up) plays what happens outside the overlay.
+"""
+
+import argparse
+import asyncio
+import json
+import math
+import random
+import time
+import uuid
+from datetime import datetime, timezone
+from urllib.parse import urlencode
+
+from aiohttp import WSMsgType, web
+
+ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+STATUS_TTL = 15
+FIELDS = ("condition", "since", "health", "oxygen", "heartRate", "breathable", "ship", "location")
+
+users = {}  # id -> {id, username}
+tokens = {}  # access token -> {user, scopes, expires}
+codes = {}  # authorization code -> scopes
+squads = {}  # code -> {created_by, created_at, members: [id], statuses: {id: (status, at, monotonic)}}
+sockets = []
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def user_for(name):
+    uid = str(uuid.uuid5(uuid.NAMESPACE_DNS, name))
+    return users.setdefault(uid, {"id": uid, "username": name})
+
+
+def log(*what):
+    print(time.strftime("%H:%M:%S"), *what, flush=True)
+
+
+# --- Login -----------------------------------------------------------------
+
+async def authorize(req):
+    code = uuid.uuid4().hex
+    codes[code] = req.query.get("scope", "")
+    raise web.HTTPFound(req.query["redirect_uri"] + "?" + urlencode({"code": code, "state": req.query["state"]}))
+
+
+async def token(req):
+    form = await req.post()
+    if form["grant_type"] == "authorization_code":
+        scopes, name = codes.pop(form["code"], ""), args.player
+    else:
+        # "user:<name>" or, with an explicit list of scopes, "user:<name>:<scopes>"
+        parts = form["refresh_token"].split(":", 2)
+        if parts[0] != "user":
+            return web.json_response({"error": "invalid_grant", "error_description": "mock: unknown refresh token"}, status=400)
+        name, scopes = parts[1], parts[2] if len(parts) > 2 else args.scopes
+    access = uuid.uuid4().hex
+    tokens[access] = {"user": user_for(name), "scopes": scopes.split(), "expires": time.monotonic() + args.token_ttl}
+    log("token for", name, "·", scopes)
+    return web.json_response({
+        "access_token": access, "token_type": "Bearer", "expires_in": args.token_ttl,
+        "refresh_token": f"user:{name}:{scopes}", "scope": scopes,
+    })
+
+
+def bearer(req):
+    kind, _, value = req.headers.get("Authorization", "").partition(" ")
+    t = tokens.get(value) if kind == "Bearer" else None
+    return t if t and t["expires"] > time.monotonic() else None
+
+
+def auth(req, scope=None):
+    t = bearer(req)
+    if not t:
+        raise web.HTTPUnauthorized()
+    if scope and scope not in t["scopes"]:
+        raise web.HTTPForbidden()
+    return t["user"]
+
+
+async def me(req):
+    u = auth(req)
+    return web.json_response({**u, "rsiHandle": u["username"]})
+
+
+async def revoke(_req):
+    return web.json_response({})
+
+
+# --- Squads ----------------------------------------------------------------
+
+def current(uid):
+    return next((c for c, s in squads.items() if uid in s["members"]), None)
+
+
+def squad_json(code):
+    s = squads[code]
+    members = []
+    for uid in sorted(s["members"], key=lambda i: users[i]["username"]):
+        status, at, t = s["statuses"].get(uid, (None, None, 0))
+        fresh = time.monotonic() - t < STATUS_TTL
+        members.append({"user": users[uid], "status": status if fresh else None, "at": at if fresh else None})
+    return {"code": code, "createdById": s["created_by"], "createdAt": s["created_at"], "expiresAt": None, "members": members}
+
+
+async def broadcast(code, message):
+    for s in list(sockets):
+        if s["code"] == code:
+            await s["ws"].send_json({"identifier": s["identifier"], "message": message})
+            # Like the real channel: somebody's own "left" ends their stream.
+            if message["type"] == "left" and message["user"]["id"] == s["token"]["user"]["id"]:
+                s["code"] = None
+
+
+async def add(code, uid):
+    if uid not in squads[code]["members"]:
+        squads[code]["members"].append(uid)
+        await broadcast(code, {"type": "joined", "user": users[uid]})
+
+
+async def remove(code, uid):
+    s = squads.get(code)
+    if s and uid in s["members"]:
+        s["members"].remove(uid)
+        s["statuses"].pop(uid, None)
+        await broadcast(code, {"type": "left", "user": users[uid]})
+        if not [m for m in s["members"] if m not in bots]:
+            del squads[code]
+        log(users[uid]["username"], "left", code)
+
+
+async def create(req):
+    u = auth(req, "game:live")
+    old = current(u["id"])
+    code = "".join(random.choices(ALPHABET, k=6))
+    squads[code] = {"created_by": u["id"], "created_at": now(), "members": [], "statuses": {}}
+    if old:
+        await remove(old, u["id"])
+    await add(code, u["id"])
+    for b in bots:
+        await add(code, b)
+    log(u["username"], "created", code)
+    return web.json_response(squad_json(code), status=201)
+
+
+async def get_current(req):
+    code = current(auth(req, "game:live")["id"])
+    return web.json_response(squad_json(code)) if code else web.Response(status=204)
+
+
+async def show(req):
+    u, code = auth(req, "game:live"), req.match_info["code"].upper()
+    if code not in squads or u["id"] not in squads[code]["members"]:
+        raise web.HTTPNotFound()
+    return web.json_response(squad_json(code))
+
+
+async def join(req):
+    u, code = auth(req, "game:live"), req.match_info["code"].upper()
+    if code not in squads:
+        raise web.HTTPNotFound()
+    old = current(u["id"])
+    if old and old != code:
+        await remove(old, u["id"])
+    await add(code, u["id"])
+    log(u["username"], "joined", code)
+    return web.json_response(squad_json(code), status=201)
+
+
+async def leave(req):
+    await remove(req.match_info["code"].upper(), auth(req, "game:live")["id"])
+    return web.Response(status=204)
+
+
+async def publish(code, uid, status):
+    status = {k: status.get(k) for k in FIELDS}
+    at = now()
+    squads[code]["statuses"][uid] = (status, at, time.monotonic())
+    await broadcast(code, {"type": "status", "user": users[uid], "status": status, "at": at})
+
+
+# --- The live channel ------------------------------------------------------
+
+async def cable(req):
+    # ActionCable refuses a connection without an allowed Origin with a 404.
+    if req.headers.get("Origin") != f"http://{req.host}":
+        log("cable refused: Origin", req.headers.get("Origin"))
+        raise web.HTTPNotFound()
+    ws = web.WebSocketResponse(protocols=("actioncable-v1-json",))
+    await ws.prepare(req)
+    t = bearer(req)
+    if not t:
+        log("cable refused: token")
+        await ws.send_json({"type": "disconnect", "reason": "unauthorized", "reconnect": False})
+        await ws.close()
+        return ws
+    s = {"ws": ws, "token": t, "code": None, "identifier": None}
+    sockets.append(s)
+    await ws.send_json({"type": "welcome"})
+    log("cable open for", t["user"]["username"])
+    try:
+        async for msg in ws:
+            if msg.type != WSMsgType.TEXT:
+                continue
+            cmd = json.loads(msg.data)
+            params = json.loads(cmd["identifier"])
+            uid = t["user"]["id"]
+            if cmd["command"] == "subscribe":
+                code = params.get("code")
+                ok = (params["channel"] == "SquadStatusChannel" and "game:live" in t["scopes"]
+                      and code in squads and uid in squads[code]["members"])
+                if ok:
+                    s["code"], s["identifier"] = code, cmd["identifier"]
+                await ws.send_json({"identifier": cmd["identifier"], "type": "confirm_subscription" if ok else "reject_subscription"})
+                log(t["user"]["username"], "subscribed to" if ok else "rejected for", code)
+            elif cmd["command"] == "message" and s["code"]:
+                data = json.loads(cmd["data"])
+                if data.get("action") == "publish":
+                    await publish(s["code"], uid, data["status"])
+    finally:
+        sockets.remove(s)
+        log("cable closed for", t["user"]["username"])
+    return ws
+
+
+async def ping(_app):
+    while True:
+        await asyncio.sleep(3)
+        for s in list(sockets):
+            if s["token"]["expires"] < time.monotonic():
+                await s["ws"].send_json({"type": "disconnect", "reason": "unauthorized", "reconnect": True})
+                await s["ws"].close()
+            elif not s["ws"].closed:
+                await s["ws"].send_json({"type": "ping", "message": int(time.time())})
+
+
+# --- Players who aren't there ----------------------------------------------
+
+bots = {}  # id -> forced condition or None
+
+
+def bot_status(i, forced):
+    t = time.time() + i * 40
+    if forced != "downed":
+        hp = 80 + 20 * math.sin(t / 9)
+        return {
+            "condition": "ok", "since": None, "health": {"current": round(hp, 1), "max": 100}, "oxygen": {"current": 1, "max": 1},
+            "heartRate": round(75 + 10 * math.sin(t / 5)), "breathable": True,
+            "ship": None if i % 3 == 2 else {
+                "className": ("ANVL_Carrack", "DRAK_Cutlass_Black")[i % 2], "hull": 0.9,
+                "shields": round(0.5 + 0.5 * math.sin(t / 7), 2), "underFire": math.sin(t / 7) < -0.3},
+            "location": {"id": "Nyx1", "displayName": "Nyx I"},
+        }
+    return {
+        "condition": "downed", "since": down_since, "health": {"current": 9, "max": 100}, "oxygen": {"current": 1, "max": 1},
+        "heartRate": 140, "breathable": True, "ship": None, "location": None,
+    }
+
+
+down_since = None
+
+
+async def play_bots(_app):
+    while True:
+        await asyncio.sleep(1)
+        for code in list(squads):
+            # The last bot never sends anything.
+            for i, uid in enumerate(list(bots)[:-1] if len(bots) > 1 else list(bots)):
+                if code in squads and uid in squads[code]["members"]:
+                    await publish(code, uid, bot_status(i, bots[uid]))
+
+
+async def test(req):
+    """leave: the player leaves on the website; revoke: every token ends;
+    drop: connections break; down/up: the first bot goes down or recovers."""
+    global down_since
+    action = req.match_info["action"]
+    if action == "leave":
+        for code in list(squads):
+            for uid in [m for m in squads[code]["members"] if m not in bots]:
+                await remove(code, uid)
+    elif action == "revoke":
+        tokens.clear()
+        for s in list(sockets):
+            await s["ws"].send_json({"type": "disconnect", "reason": "unauthorized", "reconnect": True})
+            await s["ws"].close()
+    elif action == "drop":
+        for s in list(sockets):
+            s["ws"]._req.transport.abort()
+    elif action in ("down", "up"):
+        down_since = now()
+        bots[next(iter(bots))] = "downed" if action == "down" else None
+    else:
+        raise web.HTTPNotFound()
+    log("test:", action)
+    return web.json_response({"squads": list(squads)})
+
+
+async def background(app):
+    tasks = [asyncio.create_task(f(app)) for f in (ping, play_bots)]
+    yield
+    for t in tasks:
+        t.cancel()
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=8270)
+    ap.add_argument("--player", default="MockPilot", help="who a browser login logs in as")
+    ap.add_argument("--scopes", default="public profile:read hangar:read game:write game:live", help="scopes of a bare refresh token")
+    ap.add_argument("--bots", type=int, default=3)
+    ap.add_argument("--token-ttl", type=int, default=7200, help="seconds an access token lasts")
+    args = ap.parse_args()
+    for name in ("mk_tracer", "Juno", "quiet_one", "Bex", "rho")[: args.bots]:
+        bots[user_for(name)["id"]] = None
+    app = web.Application()
+    app.add_routes([
+        web.get("/oauth/authorize", authorize), web.post("/oauth/token", token), web.post("/oauth/revoke", revoke),
+        web.get("/v1/users/me", me), web.get("/v1/squads/current", get_current), web.post("/v1/squads", create),
+        web.get("/v1/squads/{code}", show), web.post("/v1/squads/{code}/members", join),
+        web.delete("/v1/squads/{code}/members/me", leave), web.get("/cable", cable), web.post("/test/{action}", test),
+    ])
+    app.cleanup_ctx.append(background)
+    log(f"mock Fleetyards on http://localhost:{args.port}")
+    web.run_app(app, host="127.0.0.1", port=args.port, print=None)
