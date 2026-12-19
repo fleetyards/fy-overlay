@@ -190,7 +190,8 @@ pub fn window_closed() {
     with(|s| s.open = false);
 }
 
-#[tauri::command]
+/// Async on purpose: creating a window in a synchronous command freezes the app on Windows.
+#[tauri::command(async)]
 pub fn telemetry_open_dashboard(app: AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window(WINDOW) {
         let _ = w.unminimize();
