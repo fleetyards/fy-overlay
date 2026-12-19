@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/fleetyards/fy-overlay/compare/v0.2.0...v0.3.0) (2026-12-19)
+
+
+### Features
+
+* the overlay updates itself ([#15](https://github.com/fleetyards/fy-overlay/issues/15)) ([25d4913](https://github.com/fleetyards/fy-overlay/commit/25d4913d54756299a9bdc2bd7d5a50c502b58935))
+
 ## [0.2.0](https://github.com/fleetyards/fy-overlay/compare/v0.1.0...v0.2.0) (2026-12-19)
 
 
