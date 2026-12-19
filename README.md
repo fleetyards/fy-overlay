@@ -36,6 +36,11 @@ The game has no event for being revived or hit: the HUD treats a clear rise in
 health while downed as revived, and shows "Under fire" until 5 seconds after the
 ship's hit light was last on.
 
+## Start with Windows
+
+Tray → **Start with Windows** (off by default) starts the overlay in the tray when
+you sign in. Starting it again while it runs opens the running one.
+
 ## Squads (preview)
 
 The squad button in the top bar creates a squad or joins one by its 6-character
