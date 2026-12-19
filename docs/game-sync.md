@@ -65,7 +65,7 @@ The overlay is a first-party OAuth application on Fleetyards, defined in
 - **Scopes:** `public profile:read hangar:read hangar:write game:write game:wallet game:contract game:live`.
   Asking for a scope the application doesn't have is refused. `hangar:write` is
   for "Add as in-game ship", `game:live` for squads. Logins from 0.1.0 lack both;
-  the sync panel offers to update them, which is a second login without a
+  the sync page offers to update them, which is a second login without a
   disconnect, so the queue is kept.
 - **Endpoints used:** `GET /oauth/authorize`, `POST /oauth/token` (authorization_code, refresh_token), `POST /oauth/revoke`.
 
@@ -138,7 +138,7 @@ What the overlay does with each:
   remembered `vehicleId` that is no longer in the hangar also comes back as `notInHangar`.
 - **`unmatched`:** drops the session and lists the class name as not known to Fleetyards yet.
 - **`invalid`:** Fleetyards can't store the session, and resending it won't help.
-  Drops it, logs it, and shows the flight in the sync panel for 7 days.
+  Drops it, logs it, and shows the flight in the sync page for 7 days.
 - **Anything else, or no answer for a session:** keeps it and tries again after 15 minutes.
 
 Fleetyards takes and answers this format as of fleetyards/fleetyards#6827.

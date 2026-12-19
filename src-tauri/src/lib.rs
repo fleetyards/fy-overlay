@@ -9,10 +9,11 @@ mod sync;
 mod telemetry;
 mod update;
 mod vitals;
+mod window;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::menu::{CheckMenuItem, Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::Wry;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
@@ -45,7 +46,7 @@ pub(crate) fn toggle(app: &AppHandle) {
     }
 }
 
-/// The tray's "Show" entry names the current hotkey.
+/// The tray's "Item search" entry names the current hotkey.
 struct ShowItem(MenuItem<Wry>);
 
 /// The tray's vitals HUD entries: shown, and move/lock.
@@ -54,24 +55,32 @@ struct VitalsItems(CheckMenuItem<Wry>, MenuItem<Wry>);
 pub(crate) fn update_tray_vitals(app: &AppHandle) {
     if let Some(items) = app.try_state::<VitalsItems>() {
         let _ = items.0.set_checked(vitals::shown());
-        let _ = items.1.set_enabled(vitals::visible());
+        let _ = items.1.set_enabled(vitals::shown());
         let _ = items.1.set_text(if vitals::locked() { "Move vitals HUD" } else { "Lock vitals HUD" });
     }
+    window::changed(app);
 }
 
-/// The tray's update entry: looks for an update, or installs the one found.
-struct UpdateItem(MenuItem<Wry>);
+/// The tray's update entry, only there while an update is ready.
+struct UpdateItem {
+    menu: Menu<Wry>,
+    item: MenuItem<Wry>,
+    listed: AtomicBool,
+}
 
-pub(crate) fn update_tray_update(app: &AppHandle, text: &str, enabled: bool) {
-    if let Some(item) = app.try_state::<UpdateItem>() {
-        let _ = item.0.set_text(text);
-        let _ = item.0.set_enabled(enabled);
+pub(crate) fn update_tray_update(app: &AppHandle, ready: Option<&str>) {
+    let Some(update) = app.try_state::<UpdateItem>() else { return };
+    if let Some(version) = ready {
+        let _ = update.item.set_text(format!("Update to {version} now"));
+    }
+    if update.listed.swap(ready.is_some(), Ordering::Relaxed) != ready.is_some() {
+        let _ = if ready.is_some() { update.menu.prepend(&update.item) } else { update.menu.remove(&update.item) };
     }
 }
 
 pub(crate) fn update_tray_label(app: &AppHandle) {
     if let Some(item) = app.try_state::<ShowItem>() {
-        let _ = item.0.set_text(format!("Show ({})", hotkey::label()));
+        let _ = item.0.set_text(format!("Item search ({})", hotkey::label()));
     }
 }
 
@@ -93,6 +102,12 @@ fn hide_if_left(app: &AppHandle) {
     });
 }
 
+/// Shows the quick search over the game.
+#[tauri::command]
+fn search_open(app: AppHandle) {
+    show(&app);
+}
+
 #[tauri::command]
 fn set_pinned(pinned: bool) {
     PINNED.store(pinned, Ordering::Relaxed);
@@ -112,6 +127,7 @@ pub fn run() {
             data::load_data,
             data::data_source,
             set_pinned,
+            search_open,
             hotkey::get_hotkey,
             hotkey::capture_hotkey,
             hotkey::set_hotkey,
@@ -137,15 +153,22 @@ pub fn run() {
             telemetry::telemetry_set_passphrase,
             update::update_status,
             update::update_install,
+            update::update_check,
+            window::app_open,
+            window::app_settings,
+            window::app_set_startup,
+            window::app_set_hud,
+            window::app_move_hud,
             vitals::vitals_snapshot,
             vitals::vitals_locked,
             vitals::vitals_lock,
-            vitals::vitals_extend
+            vitals::vitals_fit,
+            vitals::vitals_from_top
         ])
         .setup(move |app| {
             only.listen(app.handle());
             if !startup::quiet() {
-                show(app.handle());
+                window::open(app.handle(), None);
             }
             hotkey::install(app.handle());
             inspector::start(app.handle());
@@ -157,18 +180,24 @@ pub fn run() {
                 let _ = inspector::telemetry_open_dashboard(app.handle().clone());
             }
 
-            let show_item = MenuItem::with_id(app, "show", format!("Show ({})", hotkey::label()), true, None::<&str>)?;
-            let hotkey_item = MenuItem::with_id(app, "hotkey", "Change hotkey…", true, None::<&str>)?;
+            let open_item = MenuItem::with_id(app, "open", "Open Fleetyards Overlay", true, None::<&str>)?;
+            let show_item = MenuItem::with_id(app, "show", format!("Item search ({})", hotkey::label()), true, None::<&str>)?;
             let telemetry_item = MenuItem::with_id(app, "telemetry", "Telemetry dashboard", true, None::<&str>)?;
             let vitals_item = CheckMenuItem::with_id(app, "vitals", "Vitals HUD", true, vitals::shown(), None::<&str>)?;
-            let vitals_move_item = MenuItem::with_id(app, "vitals-move", "Move vitals HUD", false, None::<&str>)?;
-            let startup_item =
-                CheckMenuItem::with_id(app, "startup", "Start with Windows", true, startup::enabled(), None::<&str>)?;
+            let vitals_move_item = MenuItem::with_id(app, "vitals-move", "Move vitals HUD", true, None::<&str>)?;
             let update_item = MenuItem::with_id(app, "update", "", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&show_item, &hotkey_item, &vitals_item, &vitals_move_item, &telemetry_item, &startup_item, &update_item, &quit_item],
+                &[
+                    &open_item,
+                    &show_item,
+                    &vitals_item,
+                    &vitals_move_item,
+                    &telemetry_item,
+                    &PredefinedMenuItem::separator(app)?,
+                    &quit_item,
+                ],
             )?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
@@ -177,11 +206,8 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "show" => show(app),
-                    "hotkey" => {
-                        show(app);
-                        let _ = app.emit("capture-hotkey", ());
-                    }
-                    // These two create a window. Tauri warns that doing so in an
+                    "open" => window::open(app, None),
+                    // These create a window. Tauri warns that doing so in an
                     // event handler can deadlock on Windows, so use a thread.
                     "telemetry" => {
                         let app = app.clone();
@@ -198,15 +224,11 @@ pub fn run() {
                             update_tray_vitals(&app);
                         });
                     }
-                    "startup" => {
-                        if let Err(e) = startup::set_enabled(!startup::enabled()) {
-                            eprintln!("[startup] {e}");
-                        }
-                        // The click has flipped the mark already; show what really is.
-                        let _ = startup_item.set_checked(startup::enabled());
+                    "vitals-move" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || vitals::set_locked(&app, !vitals::locked()));
                     }
-                    "update" => update::clicked(app),
-                    "vitals-move" => vitals::set_locked(app, !vitals::locked()),
+                    "update" => update::update_install(app.clone()),
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -217,23 +239,25 @@ pub fn run() {
                         ..
                     } = event
                     {
-                        show(tray.app_handle());
+                        window::open(tray.app_handle(), None);
                     }
                 })
                 .build(app)?;
             app.manage(ShowItem(show_item));
             app.manage(VitalsItems(vitals_item, vitals_move_item));
             update_tray_vitals(app.handle());
-            app.manage(UpdateItem(update_item));
+            app.manage(UpdateItem { menu, item: update_item, listed: AtomicBool::new(false) });
             update::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| match event {
             // The dashboard is an ordinary window: it closes for real and never auto-hides.
             WindowEvent::Destroyed if window.label() == inspector::WINDOW => inspector::window_closed(),
-            _ if window.label() == inspector::WINDOW => {}
-            // The vitals HUD never takes focus and stays up until turned off in the tray.
-            _ if window.label() == vitals::WINDOW => {}
+            // So does the main window; a hotkey being recorded there would stay paused.
+            WindowEvent::Destroyed if window.label() == window::WINDOW => hotkey::capture_hotkey(false),
+            WindowEvent::Moved(_) if window.label() == vitals::WINDOW => vitals::moved(window.app_handle()),
+            // Only the quick search hides by itself.
+            _ if window.label() != "main" => {}
             WindowEvent::Focused(false) if !PINNED.load(Ordering::Relaxed) => hide_if_left(window.app_handle()),
             WindowEvent::CloseRequested { api, .. } => {
                 // Closing only hides; the tray icon's Quit ends the app.

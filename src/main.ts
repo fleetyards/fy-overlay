@@ -1,10 +1,12 @@
 import { createApp } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import App from "./App.vue";
+import AppWindow from "./AppWindow.vue";
 import TelemetryDashboard from "./TelemetryDashboard.vue";
 import VitalsHud from "./VitalsHud.vue";
 import "./style.css";
 
-// One bundle, three windows: the overlay ("main"), the telemetry dashboard and the vitals HUD.
-const label = getCurrentWindow().label;
-createApp(label === "telemetry" ? TelemetryDashboard : label === "vitals" ? VitalsHud : App).mount("#app");
+// One bundle, four windows: the main window ("app"), the quick search over the
+// game ("main"), the vitals HUD and the telemetry dashboard.
+const WINDOWS: Record<string, object> = { app: AppWindow, telemetry: TelemetryDashboard, vitals: VitalsHud };
+createApp(WINDOWS[getCurrentWindow().label] ?? App).mount("#app");
