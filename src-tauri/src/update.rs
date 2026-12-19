@@ -1,8 +1,8 @@
 //! Keeps the installed overlay up to date with the latest GitHub release.
 //!
 //! An update is downloaded in the background and installed while nobody needs
-//! the overlay: Star Citizen is closed and the overlay out of sight. The tray
-//! and the footer offer to install it right away. The updater plugin only accepts
+//! the overlay: Star Citizen is closed and the overlay out of sight. A Windows
+//! notification, the main window and the tray offer to install it right away. The updater plugin only accepts
 //! installers signed with the project's key (`plugins.updater` in tauri.conf.json).
 
 use std::sync::{Arc, Mutex};
@@ -12,9 +12,10 @@ use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_winrt_notification::Toast;
 use tokio::sync::Notify;
 
-use crate::{inspector, startup, sync, telemetry};
+use crate::{inspector, startup, sync, telemetry, window};
 
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// After a failed check or download, e.g. without a connection yet.
@@ -43,6 +44,16 @@ pub struct Status {
     state: State,
     version: Option<String>,
     error: Option<String>,
+    /// The last look that reached GitHub.
+    checked: Option<DateTime<Utc>>,
+}
+
+impl Status {
+    fn becomes(&mut self, state: State, version: Option<String>) {
+        self.state = state;
+        self.version = version;
+        self.error = None;
+    }
 }
 
 #[derive(Default)]
@@ -61,9 +72,12 @@ struct Updates {
 /// The last update installed without asking. Should an installer ever fail to
 /// replace the overlay, this keeps it from restarting over and over.
 #[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Attempt {
     version: String,
     at: DateTime<Utc>,
+    /// The last version announced with a notification: one for each is enough.
+    notified: String,
 }
 
 impl Attempt {
@@ -79,18 +93,8 @@ fn set(app: &AppHandle, f: impl FnOnce(&mut Inner)) {
         f(&mut inner);
         inner.status.clone()
     };
-    let current = &app.package_info().version;
-    let version = status.version.as_deref().unwrap_or_default();
-    let (text, enabled) = match status.state {
-        State::Off => (format!("Version {current}"), false),
-        State::Idle if status.error.is_some() => ("Update failed, try again".to_string(), true),
-        State::Idle => (format!("Check for updates ({current})"), true),
-        State::Checking => ("Checking for updates…".to_string(), false),
-        State::Downloading => (format!("Downloading {version}…"), false),
-        State::Ready => (format!("Update to {version} now"), true),
-        State::Installing => (format!("Updating to {version}…"), false),
-    };
-    crate::update_tray_update(app, &text, enabled);
+    let ready = status.version.as_deref().filter(|_| status.state == State::Ready);
+    crate::update_tray_update(app, ready);
     let _ = app.emit("update-status", status);
 }
 
@@ -143,10 +147,11 @@ async fn fetch(app: &AppHandle) -> Result<(), String> {
     };
     // With an update waiting, look for a newer one without hiding the offer.
     if have.is_none() {
-        set(app, |i| i.status = Status { state: State::Checking, ..Default::default() });
+        set(app, |i| i.status.becomes(State::Checking, None));
     }
     let updater = app.updater_builder().timeout(TIMEOUT).build().map_err(|e| e.to_string())?;
     let found = updater.check().await.map_err(|e| e.to_string())?;
+    set(app, |i| i.status.checked = Some(Utc::now()));
     let Some(update) = found.filter(|u| have.as_ref() != Some(&u.version)) else {
         if have.is_none() {
             set(app, |i| i.status.state = State::Idle);
@@ -154,17 +159,65 @@ async fn fetch(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     };
     if have.is_none() {
-        set(app, |i| i.status = Status { state: State::Downloading, version: Some(update.version.clone()), error: None });
+        set(app, |i| i.status.becomes(State::Downloading, Some(update.version.clone())));
     }
     let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    let version = update.version.clone();
     set(app, |i| {
         // Not while the older one is being installed.
         if i.status.state != State::Installing {
-            i.status = Status { state: State::Ready, version: Some(update.version.clone()), error: None };
+            i.status.becomes(State::Ready, Some(update.version.clone()));
             i.ready = Some((update, Arc::new(bytes)));
         }
     });
+    announce(app, &version);
     Ok(())
+}
+
+fn note_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    sync::file(app, false, "update.json")
+}
+
+/// Whether the note is safely on disk.
+fn save_note(app: &AppHandle, note: &Attempt) -> bool {
+    note_file(app).zip(serde_json::to_vec(note).ok()).is_some_and(|(p, json)| std::fs::write(p, json).is_ok())
+}
+
+/// A Windows notification, once per version. Windows holds it back while a game
+/// fills the screen and keeps it in the notification center.
+fn announce(app: &AppHandle, version: &str) {
+    let mut note: Attempt = sync::load(note_file(app));
+    if note.notified == version {
+        return;
+    }
+    let when = if telemetry::game_running() {
+        "It installs by itself after you close Star Citizen."
+    } else {
+        "It installs by itself while you aren't using the overlay."
+    };
+    let handle = app.clone();
+    // The installer puts a shortcut with this ID into the start menu, which
+    // gives the notification its name and icon.
+    let shown = Toast::new(&app.config().identifier)
+        .title(&format!("Fleetyards Overlay {version} is ready"))
+        .text1(when)
+        .add_button("Update now", "install")
+        .add_button("What's new", "notes")
+        .on_activated(move |action| {
+            match action.as_deref() {
+                Some("install") => update_install(handle.clone()),
+                _ => window::open(&handle, Some("updates")),
+            }
+            Ok(())
+        })
+        .show();
+    match shown {
+        Ok(()) => {
+            note.notified = version.to_string();
+            save_note(app, &note);
+        }
+        Err(e) => eprintln!("[update] notification: {e}"),
+    }
 }
 
 async fn install_when_idle(app: AppHandle) {
@@ -185,13 +238,12 @@ async fn install_when_idle(app: AppHandle) {
             continue;
         }
         idle = 0;
-        let path = || sync::file(&app, false, "update.json");
-        if sync::load::<Attempt>(path()).blocks(&version, Utc::now()) {
+        let note: Attempt = sync::load(note_file(&app));
+        if note.blocks(&version, Utc::now()) {
             continue;
         }
         // Without this note a failing installer could loop, so no note, no update.
-        let noted = path().zip(serde_json::to_vec(&Attempt { version, at: Utc::now() }).ok());
-        if noted.is_some_and(|(p, json)| std::fs::write(p, json).is_ok()) {
+        if save_note(&app, &Attempt { version, at: Utc::now(), ..note }) {
             install(&app, true);
         }
     }
@@ -199,7 +251,7 @@ async fn install_when_idle(app: AppHandle) {
 
 async fn in_use(app: &AppHandle) -> bool {
     let visible = app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(true));
-    visible || inspector::busy() || sync::connecting(app).await || telemetry::game_running()
+    visible || window::in_use(app) || inspector::busy() || sync::connecting(app).await || telemetry::game_running()
 }
 
 /// Ends the overlay and starts the installer, which starts the new version.
@@ -241,15 +293,10 @@ fn run_installer(app: &AppHandle, update: &Update, bytes: &[u8], quiet: bool) ->
     update.install(bytes).map_err(|e| e.to_string())
 }
 
-/// The tray entry: installs a downloaded update, otherwise looks for one.
-pub fn clicked(app: &AppHandle) {
-    let updates = app.state::<Updates>();
-    let ready = updates.inner.lock().unwrap().status.state == State::Ready;
-    if ready {
-        update_install(app.clone());
-    } else {
-        updates.wake.notify_one();
-    }
+/// Looks for an update now.
+#[tauri::command]
+pub fn update_check(app: AppHandle) {
+    app.state::<Updates>().wake.notify_one();
 }
 
 #[tauri::command]
@@ -270,10 +317,16 @@ mod tests {
     #[test]
     fn retries_the_same_version_only_after_a_day() {
         let now = Utc::now();
-        let tried = Attempt { version: "0.3.0".into(), at: now - TimeDelta::hours(2) };
+        let tried = Attempt { version: "0.3.0".into(), at: now - TimeDelta::hours(2), ..Default::default() };
         assert!(tried.blocks("0.3.0", now));
         assert!(!tried.blocks("0.3.1", now));
         assert!(!tried.blocks("0.3.0", now + TimeDelta::days(1)));
         assert!(!Attempt::default().blocks("0.3.0", now));
+    }
+
+    #[test]
+    fn reads_the_note_of_an_older_overlay() {
+        let note: Attempt = serde_json::from_str(r#"{"version":"0.4.0","at":"2026-12-19T20:00:00Z"}"#).unwrap();
+        assert_eq!((note.version.as_str(), note.notified.as_str()), ("0.4.0", ""));
     }
 }

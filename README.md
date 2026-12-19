@@ -1,12 +1,15 @@
 # Fleetyards Overlay
 
-An unofficial Star Citizen overlay for quick lookups while playing:
+Connects Star Citizen to your [Fleetyards](https://fleetyards.net) hangar and your squad:
 
-- Press **Insert** in game and type an item or ship name. The key can be changed in the overlay's footer; prefer a key without Ctrl/Shift/Alt, as those are bound in game. Star Citizen must run in borderless windowed mode.
-- See its stats.
-- Compare two items side by side.
+- **Sync:** your flights land in the log of your hangar ships by themselves, and Fleetyards knows where you left each ship.
+- **Squads:** see how everyone is doing while you play: health, ship, hull, shields, who is downed and who is under fire.
+- **Vitals HUD:** the same for yourself, on top of the game.
+- **Quick search:** look up items and ships in game, and compare two side by side.
 
-Data comes from [Fleetyards](https://fleetyards.net). The overlay reads the LIVE and PTU exports and keeps a copy, so it also works offline.
+![The squad page](docs/images/squad.png)
+
+An unofficial fan project, for Windows.
 
 The overlay is a separate window. It never reads the game's memory and never injects into it: live data comes from
 the local telemetry service Star Citizen offers itself, and only once you enable it. In game, use borderless windowed mode so the window can draw on top.
@@ -17,42 +20,55 @@ With a connected Fleetyards account, the overlay reads Star Citizen's local
 telemetry service (5.0+, enable it in the game console with
 `server.game.telemetry.enabled 1`). It logs your flights on your hangar ships
 and keeps track of where you left them. The aUEC balance and the tracked
-contract are opt-in. The button next to the pin opens the settings. The
+contract are opt-in. Everything is on the **Fleetyards sync** page. The
 contract with Fleetyards is in [docs/game-sync.md](docs/game-sync.md); the
 Fleetyards side is [fleetyards/fleetyards#6631](https://github.com/fleetyards/fleetyards/issues/6631).
 
+## Squads (preview)
+
+The **Squad** page creates a squad or joins one by its 6-character
+code, and shows the members' live status: condition, health, ship, hull, shields
+and "Under fire". The vitals HUD shows them in game, and the squad button in the
+quick search opens the same list. A squad joined on the website shows up too.
+
+In a squad, the others see your own status by itself while you play. Switch it off in
+the list of members and it stays off for that squad, also after a restart. Where you are is
+a separate switch, off until you turn it on. If you connected your account with
+0.1.0, choose **Update permissions** on the sync page once. For testing,
+[scripts/mock-fleetyards](scripts/mock-fleetyards/README.md) stands in for Fleetyards.
+
 ## Vitals HUD (preview)
 
-Tray → **Vitals HUD** shows a small panel over the game with your health,
-oxygen (when it matters), food and water, heart rate and body temperature, and
-whether you are downed or dead, with a timer. While you sit in a ship it also
-shows the hull and shields, and "Under fire" while it is being hit. The panel
-only shows while Star Citizen is running. It sits in the bottom left corner of the screen
-until you move it. It reads the same telemetry as the game sync and
-needs no Fleetyards account. Clicks go through it to the game; tray → **Move
-vitals HUD** unlocks it so you can drag it, and **Lock** puts it back.
+<img src="docs/images/hud.png" alt="The HUD with four squad members, the ship's hull and shields, and the player's health and oxygen" width="280" align="right">
+
+The HUD shows your health and oxygen, heart rate, body temperature, food and
+water, and your ship's hull and shields while you sit in one. Above that is a line
+for each squad member who shares their status. Blue bars mean all is well. Orange and
+red mean something is wrong, also on the bars at the frame's top and bottom edge, and "Downed",
+"Under fire", missing air and radiation only appear when they apply.
+
+Switch it on under **Vitals HUD** or in the tray. It shows while Star Citizen is
+running, in the bottom left corner until you choose **Move**, which also works
+without the game. In the upper half of the screen it grows downwards. Clicks go
+through it. It reads the same telemetry as the game sync and needs no Fleetyards account.
 
 The game has no event for being revived or hit: the HUD treats a clear rise in
 health while downed as revived, and shows "Under fire" until 5 seconds after the
 ship's hit light was last on.
 
+## Quick search
+
+Press **Insert** in game and type an item or ship name. You see its stats and can
+compare two side by side. The data comes from Fleetyards' LIVE and PTU exports; the
+overlay keeps a copy, so the search also works offline. The key can be changed under
+**Quick search**; prefer one without Ctrl/Shift/Alt, as those are bound in game.
+
+![The quick search comparing two ship guns](docs/images/search.png)
+
 ## Start with Windows
 
-Tray → **Start with Windows** (off by default) starts the overlay in the tray when
-you sign in. Starting it again while it runs opens the running one.
-
-## Squads (preview)
-
-The squad button in the top bar creates a squad or joins one by its 6-character
-code, and shows the members' live status: condition, health, ship, hull, shields
-and "Under fire". The vitals HUD shows a card for each member who shares
-their status, and a blue icon while you share yours. A squad joined on the website shows up too.
-
-In a squad, the others see your own status by itself while you play. Switch it off in
-the squad panel and it stays off for that squad, also after a restart. Where you are is
-a separate switch, off until you turn it on. If you connected your account with
-0.1.0, choose **Update permissions** in the sync panel once. For testing,
-[scripts/mock-fleetyards](scripts/mock-fleetyards/README.md) stands in for Fleetyards.
+**General** → **Start with Windows** (off by default) starts the overlay in the tray when
+you sign in. Starting it again while it runs opens its window.
 
 ## Install (beta, Windows)
 
@@ -65,8 +81,8 @@ overlay, use Windows' **Settings → Apps → Installed apps**.
 
 From 0.3.0 on, the overlay updates itself. It looks for a new release when it
 starts and every six hours, downloads it, and installs it once Star Citizen is
-closed and the overlay is out of sight. To update right away, use the button at
-the bottom of the overlay or the entry in the tray menu. Updates that aren't
+closed and the overlay is out of sight. A Windows notification tells you when one is
+ready, and **Update now** there, on the **Updates** page or in the tray menu doesn't wait. Updates that aren't
 signed with the project's key are refused.
 
 Report bugs in the [issues](https://github.com/fleetyards/fy-overlay/issues).
@@ -119,15 +135,15 @@ The overlay has no analytics and no ads. This is all it sends over the internet:
 - **With a connected Fleetyards account:** your flights: the ship, your role on
   board, the times, the places you started, jumped to and left the ship, the game version and
   whether it was LIVE or PTU. This starts once you connect, and you can switch it
-  off in the sync panel. Your aUEC balance and your tracked contract are only sent if you switch
+  off on the sync page. Your aUEC balance and your tracked contract are only sent if you switch
   them on. A ship is only added to your hangar when you click the button.
 - **While you play in a squad:** your condition, health, oxygen,
   heart rate and ship (with hull, shields and whether it is under fire) to the squad's members, through Fleetyards. You can
-  switch that off in the squad panel. Where you are is only sent if you switch it on.
+  switch that off on the squad page. Where you are is only sent if you switch it on.
 
 Your in-game name is never sent. The login and a pasted telemetry passphrase are kept in the
 Windows Credential Manager, and the passphrase only goes to the game on your computer. Telemetry
-recordings stay on your computer. **Disconnect** in the sync panel ends the
+recordings stay on your computer. **Disconnect** on the sync page ends the
 login and deletes flights that are still waiting.
 
 What Fleetyards does with the data is in its

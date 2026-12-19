@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { faBurst, faCheck, faCopy, faPlus, faRightFromBracket, faRightToBracket } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
+import SettingRow from "./SettingRow.vue";
 import { memberView, type SquadStatus } from "../lib/squad";
 
 const emit = defineEmits<{ openSync: [] }>();
@@ -53,15 +54,8 @@ const shareHint = computed(() => {
   if (!s.game) return "On: your squad sees your status once you're in game.";
   if (!s.playing) return "On, but the game isn't sending your status right now.";
   if (s.link !== "live") return "On, waiting for the connection.";
-  return "Your squad sees your status.";
+  return "Your squad sees your condition, health, oxygen, pulse, ship, hull and shields.";
 });
-
-// A checkbox flips by itself; put it back if the switch didn't take.
-async function toggle(cmd: string, e: Event, value: () => boolean) {
-  const box = e.target as HTMLInputElement;
-  await call(cmd, { on: box.checked });
-  box.checked = value();
-}
 
 const link = computed(() => {
   if (status.value?.link === "live") return { tone: "success", text: "Live" };
@@ -88,14 +82,12 @@ onUnmounted(() => {
 
 <template>
   <section v-if="status" class="squad">
-    <h2 class="squad__title">Squad</h2>
-
     <div v-if="status.access === 'unlinked'" class="squad__block">
       <p class="sub">Connect your Fleetyards account to create a squad or join one.</p>
       <button class="btn btn--xs" @click="emit('openSync')">Open Fleetyards sync</button>
     </div>
     <div v-else-if="status.access === 'no-scope'" class="squad__block">
-      <p class="sub">Squads need a new permission. Update it in the Fleetyards sync panel; your browser opens once to confirm.</p>
+      <p class="sub">Squads need a new permission. Update it on the Fleetyards sync page; your browser opens once to confirm.</p>
       <button class="btn btn--xs" @click="emit('openSync')">Open Fleetyards sync</button>
     </div>
     <p v-else-if="status.access === 'unavailable'" class="squad__block sub">Fleetyards doesn't offer squads yet.</p>
@@ -138,28 +130,14 @@ onUnmounted(() => {
         </tbody>
       </table>
 
-      <div class="squad__block">
-        <div class="label">Sharing</div>
-        <label class="check">
-          <input
-            type="checkbox"
-            :checked="status.sharing"
-            :disabled="busy"
-            @change="toggle('squad_set_sharing', $event, () => !!status?.sharing)"
-          />
-          Share my live status with this squad <span class="sub">(condition, health, oxygen, pulse, ship, hull, shields)</span>
-        </label>
-        <label class="check">
-          <input
-            type="checkbox"
-            :checked="status.shareLocation"
-            :disabled="busy"
-            @change="toggle('squad_set_location', $event, () => !!status?.shareLocation)"
-          />
-          Include where I am <span class="sub">(the place's name, never coordinates)</span>
-        </label>
-        <p class="sub">{{ shareHint }}</p>
-      </div>
+      <SettingRow title="Share my live status with this squad" :hint="shareHint" :on="status.sharing" :disabled="busy" @change="call('squad_set_sharing', { on: $event })" />
+      <SettingRow
+        title="Include where I am"
+        hint="The place's name, never coordinates"
+        :on="status.shareLocation"
+        :disabled="busy"
+        @change="call('squad_set_location', { on: $event })"
+      />
     </template>
 
     <template v-else>
@@ -193,15 +171,6 @@ onUnmounted(() => {
 .squad {
   flex: 1;
   min-width: 0;
-  height: 100%;
-  padding: 4px 18px 12px;
-  overflow-y: auto;
-}
-.squad__title {
-  margin: 8px 0 4px;
-  font-family: var(--orbitron);
-  font-size: 15px;
-  color: var(--color-lifted);
 }
 .squad p { margin: 0; }
 .squad__block {
@@ -211,6 +180,7 @@ onUnmounted(() => {
   padding: 10px 0;
   border-top: 1px solid var(--color-edge-faint);
 }
+.squad__block:first-child { border-top: 0; padding-top: 0; }
 .squad__head {
   display: flex;
   align-items: center;
@@ -287,5 +257,4 @@ onUnmounted(() => {
 
 .fire { visibility: hidden; font-weight: 600; color: #f0838e; }
 .fire--on { visibility: visible; }
-.warn { color: var(--color-warning); }
 </style>

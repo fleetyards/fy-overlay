@@ -131,7 +131,7 @@ impl Only {
             let only = self;
             while unsafe { WaitForSingleObject(only.0, INFINITE) } == 0 {
                 let handle = app.clone();
-                let _ = app.run_on_main_thread(move || crate::show(&handle));
+                crate::window::open(&handle, None);
             }
         });
     }

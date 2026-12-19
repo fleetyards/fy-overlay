@@ -6,14 +6,15 @@ import { invoke } from "@tauri-apps/api/core";
 import type Fuse from "fuse.js";
 import { compareGroup, loadDataset, type Channel, type Dataset, type Item } from "./lib/data";
 import { buildIndex, search } from "./lib/search";
-import { faArrowsRotate, faDownload, faKeyboard, faMagnifyingGlass, faRightLeft, faThumbtack, faUserGroup, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faGear, faMagnifyingGlass, faRightLeft, faThumbtack, faUserGroup, faXmark } from "@fortawesome/free-solid-svg-icons";
 import logo from "./assets/logo.png";
 import FaIcon from "./components/FaIcon.vue";
 import ItemCard from "./components/ItemCard.vue";
 import ResultLabel from "./components/ResultLabel.vue";
 import CompareView from "./components/CompareView.vue";
 import SquadPanel from "./components/SquadPanel.vue";
-import SyncPanel from "./components/SyncPanel.vue";
+import type { Hotkey } from "./lib/settings";
+import { useUpdate } from "./lib/update";
 
 const channel = ref<Channel>(readPref("channel", "live") as Channel);
 const dataset = shallowRef<Dataset | null>(null);
@@ -30,77 +31,22 @@ const keepOpen = ref(readPref("keepOpen", "false") === "true");
 const recent = shallowRef<Item[]>([]);
 const input = ref<HTMLInputElement | null>(null);
 // The panel open in place of the search results.
-const panel = ref<"sync" | "squad" | null>(null);
+const panel = ref<"squad" | null>(null);
 
-// ---- Overlay hotkey -------------------------------------------------------
-// Handled by a keyboard hook in Rust (src-tauri/src/hotkey.rs). Rebinding:
-// click the footer button, press the new key; Esc cancels.
-interface Hotkey {
-  vk: number;
-  ctrl: boolean;
-  shift: boolean;
-  alt: boolean;
-  label: string;
-}
+// ---- Hotkey ---------------------------------------------------------------
+// The Rust hook (src-tauri/src/hotkey.rs) normally takes it before the page
+// sees it; if the page gets it anyway, the overlay has focus, so close it here.
 const hotkey = ref<Hotkey | null>(null);
-const capturing = ref(false);
-const MODIFIER_CODES = /^(Control|Shift|Alt|Meta)(Left|Right)$/;
-
-function keyLabel(e: KeyboardEvent): string {
-  const key = e.code
-    .replace(/^Key/, "")
-    .replace(/^Digit/, "")
-    .replace(/^Numpad/, "Num ")
-    .replace(/^Arrow/, "")
-    .replace(/([a-z])([A-Z])/g, "$1 $2");
-  return [e.ctrlKey && "Ctrl", e.shiftKey && "Shift", e.altKey && "Alt", key].filter(Boolean).join(" + ");
-}
-
-function startCapture() {
-  capturing.value = true;
-  invoke("capture_hotkey", { active: true });
-}
-
-function stopCapture() {
-  capturing.value = false;
-  invoke("capture_hotkey", { active: false });
-}
-
-async function onCaptureKey(e: KeyboardEvent) {
-  if (!capturing.value) {
-    // The Rust hook normally takes the hotkey before the page sees it; if the
-    // page gets it anyway, the overlay has focus, so close it here.
-    const k = hotkey.value;
-    if (k && e.keyCode === k.vk && e.ctrlKey === k.ctrl && e.shiftKey === k.shift && e.altKey === k.alt) {
-      e.preventDefault();
-      e.stopPropagation();
-      hide();
-    }
-    return;
-  }
+function onHotkey(e: KeyboardEvent) {
+  const k = hotkey.value;
+  if (!k || e.keyCode !== k.vk || e.ctrlKey !== k.ctrl || e.shiftKey !== k.shift || e.altKey !== k.alt) return;
   e.preventDefault();
   e.stopPropagation();
-  if (MODIFIER_CODES.test(e.code)) return;
-  if (e.code === "Escape") return stopCapture();
-  const next = { vk: e.keyCode, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey, label: keyLabel(e) };
-  try {
-    hotkey.value = await invoke<Hotkey>("set_hotkey", { hotkey: next });
-  } finally {
-    stopCapture();
-  }
+  hide();
 }
 
-// ---- Updates ---------------------------------------------------------------
-// Downloaded and installed by src-tauri/src/update.rs; the button only skips
-// the wait for the game to close. Mirrors update::Status.
-interface UpdateStatus {
-  state: "off" | "idle" | "checking" | "downloading" | "ready" | "installing";
-  version: string | null;
-  error: string | null;
-}
-const update = ref<UpdateStatus | null>(null);
-
-const hotkeyHasModifier = computed(() => !!hotkey.value && (hotkey.value.ctrl || hotkey.value.shift || hotkey.value.alt));
+const update = useUpdate();
+const openWindow = (page: string | null) => invoke("app_open", { page });
 
 function readPref(key: string, fallback: string): string {
   try {
@@ -167,7 +113,6 @@ function hide() {
 }
 
 function onKey(e: KeyboardEvent) {
-  if (capturing.value) return;
   const list = results.value;
   if (e.key === "ArrowDown") {
     cursor.value = Math.min(list.length - 1, cursor.value + 1);
@@ -183,7 +128,7 @@ function onKey(e: KeyboardEvent) {
     else open(item);
     e.preventDefault();
   } else if (e.key === "Escape") {
-    // Step back one level per press: sync panel, query, open item, compare, then hide.
+    // Step back one level per press: squad panel, query, open item, compare, then hide.
     if (panel.value) panel.value = null;
     else if (query.value) query.value = "";
     else if (selected.value) selected.value = null;
@@ -204,7 +149,7 @@ const shell = ref<HTMLElement | null>(null);
 const header = ref<HTMLElement | null>(null);
 const drawerOpen = ref(false);
 const barHeight = ref(87);
-const expanded = computed(() => capturing.value || !!panel.value || !!query.value.trim() || !!selected.value || !!pinnedA.value || (!!error.value && !dataset.value));
+const expanded = computed(() => !!panel.value || !!query.value.trim() || !!selected.value || !!pinnedA.value || (!!error.value && !dataset.value));
 let resizeSeq = 0;
 
 async function setHeight(height: number) {
@@ -249,15 +194,13 @@ watch(
 );
 
 onMounted(async () => {
-  window.addEventListener("keydown", onCaptureKey, true);
+  window.addEventListener("keydown", onHotkey, true);
   hotkey.value = await invoke<Hotkey>("get_hotkey");
-  await listen("capture-hotkey", startCapture);
+  await listen<Hotkey>("hotkey", (e) => (hotkey.value = e.payload));
   await listen("overlay-shown", () => {
     input.value?.focus();
     input.value?.select();
   });
-  await listen<UpdateStatus>("update-status", (e) => (update.value = e.payload));
-  update.value = await invoke<UpdateStatus>("update_status");
   input.value?.focus();
   // Shell border (2px top + bottom) plus the header.
   barHeight.value = (header.value?.offsetHeight ?? 83) + 4;
@@ -298,19 +241,18 @@ const generated = computed(() => {
       <button class="btn btn--bare" :class="{ active: panel === 'squad' }" title="Squad" @click="panel = panel === 'squad' ? null : 'squad'">
         <FaIcon :icon="faUserGroup" />
       </button>
-      <button class="btn btn--bare" :class="{ active: panel === 'sync' }" title="Fleetyards sync" @click="panel = panel === 'sync' ? null : 'sync'">
-        <FaIcon :icon="faArrowsRotate" />
-      </button>
       <button class="btn btn--bare" :class="{ active: keepOpen }" title="Keep open when the game has focus" @click="keepOpen = !keepOpen">
         <FaIcon :icon="faThumbtack" />
+      </button>
+      <button class="btn btn--bare gear" :title="update?.state === 'ready' ? `Settings · version ${update.version} is ready` : 'Settings'" @click="openWindow(update?.state === 'ready' ? 'updates' : null)">
+        <FaIcon :icon="faGear" /><span v-if="update?.state === 'ready'" class="gear__dot" />
       </button>
       <button class="btn btn--bare" title="Hide (Esc)" @click="hide"><FaIcon :icon="faXmark" /></button>
     </header>
 
     <div class="drawer" :class="{ open: drawerOpen }" :style="{ '--drawer-h': `${EXPANDED_HEIGHT - barHeight}px` }">
       <div class="drawer__inner">
-        <main v-if="panel === 'sync'"><SyncPanel /></main>
-        <main v-else-if="panel === 'squad'"><SquadPanel @open-sync="panel = 'sync'" /></main>
+        <main v-if="panel === 'squad'" class="squad-page"><SquadPanel @open-sync="openWindow('sync')" /></main>
         <template v-else>
         <div v-if="pinnedA" class="compare-bar">
           <span class="compare-bar__text">Comparing with <b>{{ pinnedA.name }}</b></span>
@@ -359,26 +301,6 @@ const generated = computed(() => {
           <span>{{ generated }}</span>
           <span v-if="dataset?.warning" class="footer__warn" :title="dataset.warning">Offline: using cached data</span>
           <span class="spacer" />
-          <button
-            v-if="update?.state === 'ready' || update?.state === 'installing'"
-            class="btn btn--xs active"
-            :disabled="update.state === 'installing'"
-            :title="update.error ?? 'Restarts the overlay. Otherwise it updates by itself once Star Citizen is closed.'"
-            @click="invoke('update_install')"
-          >
-            <FaIcon :icon="faDownload" /> {{ update.state === "installing" ? "Updating…" : `Update to ${update.version}` }}
-          </button>
-          <button
-            class="btn btn--xs"
-            :class="{ active: capturing }"
-            :title="capturing ? 'Press the new key, Esc cancels' : 'Change the key that opens the overlay'"
-            @click="capturing ? stopCapture() : startCapture()"
-          >
-            <FaIcon :icon="faKeyboard" /> {{ capturing ? "Press a key…" : hotkey?.label ?? "Hotkey" }}
-          </button>
-          <span v-if="hotkeyHasModifier && !capturing" class="footer__warn" title="Ctrl, Shift and Alt are bound in Star Citizen; holding one triggers its game action first">
-            modifier is bound in game
-          </span>
           <span>Data by Fleetyards</span>
         </footer>
       </div>

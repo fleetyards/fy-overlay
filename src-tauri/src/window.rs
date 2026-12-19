@@ -1,0 +1,107 @@
+//! The main window: the account, squads, the HUD, the quick search and
+//! updates, one page each. An ordinary window, apart from the quick search
+//! that opens over the game.
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+use crate::{hotkey, startup, vitals};
+
+pub const WINDOW: &str = "app";
+
+/// Opens the window, on `page` if given. Must not run on the main thread:
+/// creating a window in an event handler can deadlock on Windows.
+fn open_now(app: &AppHandle, page: Option<&str>) -> Result<(), String> {
+    // Pinned, the quick search would stay on top of it.
+    if let Some(search) = app.get_webview_window("main") {
+        let _ = search.hide();
+    }
+    if let Some(w) = app.get_webview_window(WINDOW) {
+        if let Some(page) = page {
+            let _ = app.emit_to(WINDOW, "open-page", page);
+        }
+        let _ = w.unminimize();
+        let _ = w.show();
+        if let Ok(hwnd) = w.hwnd() {
+            hotkey::take_focus(hwnd.0 as _);
+        }
+        return w.set_focus().map_err(|e| e.to_string());
+    }
+    let url = page.map_or("index.html".into(), |p| format!("index.html#{p}"));
+    WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App(url.into()))
+        .title("Fleetyards Overlay")
+        .inner_size(960.0, 680.0)
+        .min_inner_size(760.0, 480.0)
+        .center()
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+pub fn open(app: &AppHandle, page: Option<&'static str>) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = open_now(&app, page) {
+            eprintln!("[window] {e}");
+        }
+    });
+}
+
+/// On screen, not minimized.
+pub fn in_use(app: &AppHandle) -> bool {
+    app.get_webview_window(WINDOW)
+        .is_some_and(|w| w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false))
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    version: String,
+    startup: bool,
+    hud: bool,
+    hud_locked: bool,
+}
+
+fn settings(app: &AppHandle) -> Settings {
+    Settings {
+        version: app.package_info().version.to_string(),
+        startup: startup::enabled(),
+        hud: vitals::shown(),
+        hud_locked: vitals::locked(),
+    }
+}
+
+/// The tray can change these too.
+pub fn changed(app: &AppHandle) {
+    let _ = app.emit_to(WINDOW, "settings", settings(app));
+}
+
+/// Async on purpose, see [`open_now`].
+#[tauri::command(async)]
+pub fn app_open(app: AppHandle, page: Option<String>) -> Result<(), String> {
+    open_now(&app, page.as_deref())
+}
+
+#[tauri::command(async)]
+pub fn app_settings(app: AppHandle) -> Settings {
+    settings(&app)
+}
+
+#[tauri::command(async)]
+pub fn app_set_startup(app: AppHandle, on: bool) -> Result<Settings, String> {
+    startup::set_enabled(on)?;
+    Ok(settings(&app))
+}
+
+#[tauri::command(async)]
+pub fn app_set_hud(app: AppHandle, on: bool) -> Settings {
+    vitals::set_shown(&app, on);
+    settings(&app)
+}
+
+/// Unlocked, the HUD is on screen to be moved, also without the game.
+#[tauri::command(async)]
+pub fn app_move_hud(app: AppHandle, on: bool) -> Settings {
+    vitals::set_locked(&app, !on);
+    settings(&app)
+}

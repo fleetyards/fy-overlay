@@ -1,0 +1,41 @@
+/* The vitals HUD's own look: the Fleetyards frame with its end-caps, cut down
+   to what can be read at a glance over a moving game. Blue is the normal
+   state; orange and red only ever mean that something is wrong. */
+
+html.hud {
+  --hud-ink: #eee;
+  --hud-dim: #a9afb4;
+  --hud-off: rgb(122 130 136 / 0.35);
+  --hud-cap: #7a8288;
+  --hud-bar: #428bca;
+  --hud-warn: #ff9a4a;
+  --hud-bad: #f0838e;
+  --hud-display: "Orbitron", "Open Sans", sans-serif;
+  font-family: "Open Sans", sans-serif;
+}
+html.hud,
+html.hud body,
+html.hud #app {
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+.hud {
+  color: var(--hud-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.hud .is-warn { color: var(--hud-warn); }
+.hud .is-bad { color: var(--hud-bad); }
+.hud .caps {
+  font-family: var(--hud-display);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+@keyframes hud-breathe { 50% { opacity: 0.6; } }
+@keyframes hud-blink { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .hud * { animation: none !important; } }

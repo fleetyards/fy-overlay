@@ -13,13 +13,16 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, Monitor, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
 
 use crate::session::LocName;
 use crate::telemetry::{pb, TelemetryStatus};
 
 pub const WINDOW: &str = "vitals";
 const WIDTH: f64 = 280.0;
+/// Until the page says how tall its content is. Positions saved by 0.4 and
+/// older are the top of a window this tall, with the HUD at its bottom.
 const HEIGHT: f64 = 230.0;
 /// Gap to the screen edges in the default position.
 const MARGIN: f64 = 8.0;
@@ -88,7 +91,10 @@ pub struct Vitals {
 struct Settings {
     shown: bool,
     x: Option<i32>,
+    /// The anchored edge; for the bottom one minus [`HEIGHT`], as 0.4 saved it.
     y: Option<i32>,
+    #[serde(default)]
+    from_top: bool,
 }
 
 #[derive(Default)]
@@ -101,8 +107,7 @@ struct State {
     hull_max: f32,
     shield_max: f32,
     locked: bool,
-    /// How much taller the squad's cards make the window.
-    extra: Extra,
+    anchor: Option<Anchor>,
     /// The innermost named place the player is in. Not part of [`Vitals`]:
     /// it only leaves this module for a squad the player shares it with.
     place: Option<LocName>,
@@ -111,45 +116,82 @@ struct State {
     settings: Settings,
 }
 
-/// The window without the squad's cards keeps its place; they are added above
-/// it, or below when the screen ends there.
-#[derive(Clone, Copy, Default, PartialEq, Debug)]
-struct Extra {
-    /// In CSS pixels.
-    height: f64,
-    /// Physical pixels the window starts higher because of it.
-    up: i32,
+/// The edge of the HUD that stays put while its content grows and shrinks:
+/// the bottom one, or the top one in the upper half of the screen.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Anchor {
+    x: i32,
+    /// In physical pixels, like `x`.
+    edge: i32,
+    from_top: bool,
 }
 
-impl Extra {
-    /// `base_y`: the top of the window without cards; `top`: of the monitor.
-    fn new(height: f64, scale: f64, base_y: i32, top: i32) -> Self {
-        let px = (height * scale).round() as i32;
-        Extra { height, up: if base_y - px >= top { px } else { 0 } }
-    }
-
-    fn above(&self) -> bool {
-        self.height == 0.0 || self.up > 0
+impl Anchor {
+    /// Where a window of `height` starts, kept between the screen's edges.
+    fn top(&self, height: i32, screen: (i32, i32)) -> i32 {
+        let y = if self.from_top { self.edge } else { self.edge - height };
+        y.min(screen.1 - height).max(screen.0)
     }
 }
 
-/// Where the window would be without the squad's cards.
-fn base_position(w: &WebviewWindow) -> Option<PhysicalPosition<i32>> {
+/// Top and bottom of a monitor.
+fn span(m: &Monitor) -> (i32, i32) {
+    (m.position().y, m.position().y + m.size().height as i32)
+}
+
+fn from_top() -> bool {
+    with(|s| s.anchor.is_some_and(|a| a.from_top)).unwrap_or(false)
+}
+
+/// The anchor for where the window is right now.
+fn current_anchor(w: &WebviewWindow, from_top: bool) -> Option<Anchor> {
     let p = w.outer_position().ok()?;
-    let up = with(|s| s.extra.up).unwrap_or(0);
-    Some(PhysicalPosition::new(p.x, p.y + up))
+    let height = w.outer_size().ok()?.height as i32;
+    Some(Anchor { x: p.x, edge: if from_top { p.y } else { p.y + height }, from_top })
 }
 
-/// Makes room for cards of `height`; returns whether they go above.
-fn extend(w: &WebviewWindow, height: f64) -> Option<bool> {
-    let base = base_position(w)?;
-    let monitor = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten())?;
-    let extra = Extra::new(height, monitor.scale_factor(), base.y, monitor.position().y);
-    if with(|s| std::mem::replace(&mut s.extra, extra)) != Some(extra) {
-        let _ = w.set_size(LogicalSize::new(WIDTH, HEIGHT + height));
-        let _ = w.set_position(PhysicalPosition::new(base.x, base.y - extra.up));
+/// Makes the window as tall as its content, `height` CSS pixels.
+fn fit(w: &WebviewWindow, height: f64) -> Option<()> {
+    // While it is being moved, the window itself says where it belongs.
+    let anchor = if locked() { with(|s| s.anchor)? } else { current_anchor(w, from_top()) }?;
+    place(w, anchor, height)
+}
+
+/// Puts the window at its anchor, `height` CSS pixels tall.
+fn place(w: &WebviewWindow, anchor: Anchor, height: f64) -> Option<()> {
+    let inside = if anchor.from_top { anchor.edge } else { anchor.edge - 1 };
+    let monitor = w
+        .monitor_from_point(anchor.x as f64, inside as f64)
+        .ok()
+        .flatten()
+        .or_else(|| w.current_monitor().ok().flatten())
+        .or_else(|| w.primary_monitor().ok().flatten())?;
+    let px = |css: f64| (css * monitor.scale_factor()).round() as i32;
+    let top = anchor.top(px(height), span(&monitor));
+    let hwnd = w.hwnd().ok()?.0;
+    // Size and position in one step, or the HUD would jump for a moment.
+    unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), anchor.x, top, px(WIDTH), px(height), SWP_NOZORDER | SWP_NOACTIVATE) };
+    Some(())
+}
+
+/// Dragged into the other half of the screen, the HUD turns around.
+pub fn moved(app: &AppHandle) {
+    if locked() {
+        return;
     }
-    Some(extra.above())
+    let Some(w) = app.get_webview_window(WINDOW) else { return };
+    // Being put in its place before it opens is no dragging.
+    if !w.is_visible().unwrap_or(false) {
+        return;
+    }
+    let (Ok(p), Ok(size), Ok(Some(m))) = (w.outer_position(), w.outer_size(), w.current_monitor()) else { return };
+    let (top, bottom) = span(&m);
+    let upper = p.y + size.height as i32 / 2 < (top + bottom) / 2;
+    if upper != from_top() {
+        let anchor = current_anchor(&w, upper);
+        with(|s| s.anchor = anchor);
+        let _ = app.emit_to(WINDOW, "vitals-from-top", upper);
+    }
 }
 
 struct Hud {
@@ -337,19 +379,32 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
     });
 }
 
-fn place(app: &AppHandle) -> Option<PhysicalPosition<i32>> {
-    let (x, y) = with(|s| (s.settings.x, s.settings.y))?;
-    if let (Some(x), Some(y)) = (x, y) {
-        return Some(PhysicalPosition::new(x, y));
+fn scale_at(app: &AppHandle, x: i32, y: i32) -> f64 {
+    let at = app.monitor_from_point(x as f64, y as f64).ok().flatten();
+    at.or_else(|| app.primary_monitor().ok().flatten()).map_or(1.0, |m| m.scale_factor())
+}
+
+fn saved_anchor(app: &AppHandle) -> Option<Anchor> {
+    let settings = with(|s| s.settings.clone())?;
+    if let (Some(x), Some(y)) = (settings.x, settings.y) {
+        let offset = if settings.from_top { 0 } else { (HEIGHT * scale_at(app, x, y)).round() as i32 };
+        return Some(Anchor { x, edge: y + offset, from_top: settings.from_top });
     }
-    // Default: the bottom left corner of the primary monitor. The panel sits at
-    // the bottom of its window, so it hugs the corner whatever it shows.
+    // Default: the bottom left corner of the primary monitor.
     let m = app.primary_monitor().ok().flatten()?;
-    let scale = m.scale_factor();
-    Some(PhysicalPosition::new(
-        m.position().x + (MARGIN * scale) as i32,
-        m.position().y + m.size().height as i32 - ((HEIGHT + MARGIN) * scale) as i32,
-    ))
+    let margin = (MARGIN * m.scale_factor()) as i32;
+    Some(Anchor { x: m.position().x + margin, edge: span(&m).1 - margin, from_top: false })
+}
+
+fn save_anchor(app: &AppHandle, a: Anchor) {
+    let offset = if a.from_top { 0 } else { (HEIGHT * scale_at(app, a.x, a.edge - 1)).round() as i32 };
+    with(|s| {
+        s.anchor = Some(a);
+        s.settings.x = Some(a.x);
+        s.settings.y = Some(a.edge - offset);
+        s.settings.from_top = a.from_top;
+    });
+    save_settings();
 }
 
 fn open(app: &AppHandle) -> Result<(), String> {
@@ -369,8 +424,10 @@ fn open(app: &AppHandle) -> Result<(), String> {
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
-    if let Some(p) = place(app) {
-        let _ = w.set_position(p);
+    let anchor = saved_anchor(app);
+    with(|s| s.anchor = anchor);
+    if let Some(anchor) = anchor {
+        place(&w, anchor, HEIGHT);
     }
     // Locked: clicks pass through to the game.
     let locked = with(|s| s.locked).unwrap_or(true);
@@ -394,24 +451,16 @@ pub fn shown() -> bool {
     with(|s| s.settings.shown).unwrap_or(false)
 }
 
-/// On screen: switched on and the game is running.
-pub fn visible() -> bool {
-    with(|s| s.settings.shown && s.game).unwrap_or(false)
-}
-
 pub fn locked() -> bool {
     with(|s| s.locked).unwrap_or(true)
 }
 
-/// The HUD is on screen when it is switched on and the game is running.
+/// The HUD is on screen when it is switched on and the game is running, or
+/// while it is being moved. Creates a window, so not for the main thread.
 fn sync_window(app: &AppHandle) {
-    let (shown, game) = with(|s| (s.settings.shown, s.game)).unwrap_or((false, false));
-    if shown && game {
+    if with(|s| s.settings.shown && (s.game || !s.locked)).unwrap_or(false) {
         let _ = open(app);
     } else if let Some(w) = app.get_webview_window(WINDOW) {
-        if !locked() {
-            set_locked(app, true);
-        }
         let _ = w.hide();
     }
     crate::update_tray_vitals(app);
@@ -429,26 +478,17 @@ pub fn set_shown(app: &AppHandle, on: bool) {
 
 /// Unlocked, the HUD takes the mouse so it can be dragged; locked, clicks go to the game.
 pub fn set_locked(app: &AppHandle, locked: bool) {
-    with(|s| s.locked = locked);
+    let was_locked = with(|s| std::mem::replace(&mut s.locked, locked)).unwrap_or(true);
     if let Some(w) = app.get_webview_window(WINDOW) {
         let _ = w.set_ignore_cursor_events(locked);
-        if locked {
-            // Moved to another part of the screen, the cards may have to change sides.
-            let height = with(|s| s.extra.height).unwrap_or(0.0);
-            if let Some(above) = extend(&w, height) {
-                let _ = app.emit_to(WINDOW, "vitals-squad-above", above);
-            }
-            if let Some(p) = base_position(&w) {
-                with(|s| {
-                    s.settings.x = Some(p.x);
-                    s.settings.y = Some(p.y);
-                });
-                save_settings();
+        if locked && !was_locked {
+            if let Some(anchor) = current_anchor(&w, from_top()) {
+                save_anchor(app, anchor);
             }
         }
     }
     let _ = app.emit_to(WINDOW, "vitals-locked", locked);
-    crate::update_tray_vitals(app);
+    sync_window(app);
 }
 
 #[tauri::command]
@@ -461,15 +501,21 @@ pub fn vitals_locked() -> bool {
     locked()
 }
 
-/// The squad's cards are `height` CSS pixels tall now. Returns whether they
-/// belong above the vitals.
+/// The HUD's content is `height` CSS pixels tall now.
 #[tauri::command]
-pub fn vitals_extend(app: AppHandle, height: f64) -> bool {
-    let height = height.clamp(0.0, 1000.0);
-    app.get_webview_window(WINDOW).and_then(|w| extend(&w, height)).unwrap_or(true)
+pub fn vitals_fit(app: AppHandle, height: f64) {
+    if let Some(w) = app.get_webview_window(WINDOW) {
+        fit(&w, height.clamp(1.0, 1200.0));
+    }
 }
 
+/// Whether the HUD hangs from its top edge and grows downwards.
 #[tauri::command]
+pub fn vitals_from_top() -> bool {
+    from_top()
+}
+
+#[tauri::command(async)]
 pub fn vitals_lock(app: AppHandle) {
     set_locked(&app, true);
 }
@@ -479,15 +525,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn squad_cards_go_above_unless_the_screen_ends() {
-        // Bottom left of a 1440p screen at 150 %.
-        let e = Extra::new(100.0, 1.5, 1083, 0);
-        assert_eq!((e.up, e.above()), (150, true));
-        // At the top: the window grows downwards instead.
-        let e = Extra::new(100.0, 1.5, 149, 0);
-        assert_eq!((e.up, e.above()), (0, false));
-        // A monitor that starts above the primary one.
-        assert!(Extra::new(100.0, 1.0, -500, -1080).above());
-        assert_eq!(Extra::new(0.0, 1.5, 0, 0), Extra::default());
+    fn the_anchored_edge_stays_put() {
+        let screen = (0, 1440);
+        let bottom = Anchor { x: 8, edge: 1428, from_top: false };
+        assert_eq!((bottom.top(120, screen), bottom.top(480, screen)), (1308, 948));
+        let top = Anchor { x: 8, edge: 0, from_top: true };
+        assert_eq!((top.top(120, screen), top.top(480, screen)), (0, 0));
+        // Never past the edges, also on a monitor above the primary one.
+        assert_eq!(Anchor { edge: 100, ..bottom }.top(480, screen), 0);
+        assert_eq!(Anchor { edge: 1300, ..top }.top(480, screen), 960);
+        assert_eq!(Anchor { edge: -600, ..bottom }.top(700, (-1080, 0)), -1080);
     }
 }

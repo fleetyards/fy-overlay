@@ -6,23 +6,13 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef } fro
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import {
-  faDroplet,
-  faBurst,
-  faHeartPulse,
-  faLock,
-  faLungs,
-  faRadiation,
-  faRocket,
-  faTemperatureHalf,
-  faTowerBroadcast,
-  faUpDownLeftRight,
-  faUtensils,
-} from "@fortawesome/free-solid-svg-icons";
+import { faBurst, faDroplet, faHeartPulse, faTemperatureHalf, faTowerBroadcast, faUtensils } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./components/FaIcon.vue";
+import HudGauge from "./components/HudGauge.vue";
 import HudSquad from "./components/HudSquad.vue";
-import { shipLabel } from "./lib/ship";
+import { level, shieldLevel, shipLabel } from "./lib/ship";
 import { elapsed as since, type SquadStatus } from "./lib/squad";
+import "./hud.css";
 
 interface Gauge { current: number; max: number }
 interface Vitals {
@@ -41,21 +31,36 @@ interface Vitals {
   ship: { className: string; hull: number | null; shields: number | null; lastHit: string | null } | null;
 }
 
-const v = shallowRef<Vitals | null>(null);
+// Shown while the HUD is moved without the game, so its size can be seen.
+const EXAMPLE: Vitals = {
+  live: true,
+  reason: null,
+  condition: "ok",
+  since: null,
+  health: { current: 100, max: 100 },
+  oxygen: { current: 100, max: 100 },
+  hunger: { current: 80, max: 100 },
+  thirst: { current: 75, max: 100 },
+  bodyTemperature: { current: 36.8, max: 60 },
+  heartRate: 72,
+  breathable: true,
+  radiation: 0,
+  ship: { className: "ANVL_Carrack", hull: 1, shields: 1, lastHit: null },
+};
+
+const latest = shallowRef<Vitals | null>(null);
 const locked = ref(true);
+const v = computed(() => (!locked.value && !latest.value?.live ? EXAMPLE : latest.value));
 const now = ref(Date.now());
 const unlisten: UnlistenFn[] = [];
 let timer = 0;
 
 const pct = (g: Gauge | null) => (g && g.max > 0 ? Math.max(0, Math.min(1, g.current / g.max)) : null);
-const level = (p: number) => (p > 0.6 ? "good" : p > 0.3 ? "warn" : "bad");
-
 const health = computed(() => pct(v.value?.health ?? null));
 const oxygen = computed(() => pct(v.value?.oxygen ?? null));
 const hunger = computed(() => pct(v.value?.hunger ?? null));
 const thirst = computed(() => pct(v.value?.thirst ?? null));
-// Oxygen only matters without breathable air or once it drops.
-const showOxygen = computed(() => oxygen.value !== null && (v.value?.breathable === false || oxygen.value < 0.99));
+const airless = computed(() => v.value?.breathable === false);
 const temperature = computed(() => v.value?.bodyTemperature?.current ?? null);
 const tempWarn = computed(() => temperature.value !== null && (temperature.value < 35 || temperature.value > 39));
 
@@ -71,7 +76,11 @@ const waiting = computed(() => {
   } as Record<string, string>)[r ?? ""] ?? "Waiting for telemetry…";
 });
 
-const conditionLabel = computed(() => ({ ok: "OK", downed: "Downed", dead: "Dead", unknown: "–" })[v.value?.condition ?? "unknown"]);
+// Only said when something is wrong.
+const condition = computed(() => {
+  const c = v.value?.condition;
+  return c === "downed" ? { text: "Downed", level: "warn" } : c === "dead" ? { text: "Dead", level: "bad" } : null;
+});
 const elapsed = computed(() => since(v.value?.since, now.value));
 
 const shipName = computed(() => shipLabel(v.value?.ship?.className ?? ""));
@@ -82,13 +91,23 @@ const underFire = computed(() => {
   return !!at && now.value - new Date(at).getTime() < 5000;
 });
 
-// The squad's cards make the window taller. Rust grows it upwards, or
-// downwards when there is no room above, and says which.
+// The end-caps say at a glance whether the player or their ship is in trouble.
+const trouble = computed(() => {
+  const s = v.value;
+  if (!s || waiting.value) return "";
+  const levels = [level(health.value), level(oxygen.value), level(s.ship?.hull ?? null), shieldLevel(s.ship?.shields ?? null), condition.value?.level];
+  if (underFire.value || levels.includes("bad")) return "bad";
+  return airless.value || (s.radiation ?? 0) > 0 || levels.includes("warn") ? "warn" : "";
+});
+
 const squad = shallowRef<SquadStatus | null>(null);
-const squadBox = useTemplateRef<HTMLElement>("squadBox");
-const squadAbove = ref(true);
-const resize = new ResizeObserver(async () => {
-  squadAbove.value = await invoke<boolean>("vitals_extend", { height: squadBox.value?.offsetHeight ?? 0 });
+
+// The window is as tall as this page's content. It grows upwards, or downwards
+// in the upper half of the screen; what comes and goes is on the growing side.
+const hud = useTemplateRef<HTMLElement>("hud");
+const fromTop = ref(false);
+const resize = new ResizeObserver(() => {
+  if (hud.value) invoke("vitals_fit", { height: hud.value.offsetHeight });
 });
 
 function drag(e: MouseEvent) {
@@ -97,14 +116,15 @@ function drag(e: MouseEvent) {
 
 onMounted(async () => {
   document.documentElement.classList.add("hud");
-  unlisten.push(await listen<Vitals>("vitals", (e) => (v.value = e.payload)));
+  unlisten.push(await listen<Vitals>("vitals", (e) => (latest.value = e.payload)));
   unlisten.push(await listen<boolean>("vitals-locked", (e) => (locked.value = e.payload)));
   unlisten.push(await listen<SquadStatus>("squad-status", (e) => (squad.value = e.payload)));
-  unlisten.push(await listen<boolean>("vitals-squad-above", (e) => (squadAbove.value = e.payload)));
+  unlisten.push(await listen<boolean>("vitals-from-top", (e) => (fromTop.value = e.payload)));
   squad.value = await invoke<SquadStatus>("squad_status");
-  if (squadBox.value) resize.observe(squadBox.value);
-  v.value = await invoke<Vitals>("vitals_snapshot");
+  latest.value = await invoke<Vitals>("vitals_snapshot");
   locked.value = await invoke<boolean>("vitals_locked");
+  fromTop.value = await invoke<boolean>("vitals_from_top");
+  if (hud.value) resize.observe(hud.value);
   timer = window.setInterval(() => (now.value = Date.now()), 1000);
 });
 onUnmounted(() => {
@@ -115,321 +135,131 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="hud" :class="{ 'hud--unlocked': !locked, 'hud--squad-below': !squadAbove }" @mousedown="drag">
+  <div ref="hud" class="hud" :class="{ 'hud--unlocked': !locked, 'hud--from-top': fromTop }" @mousedown="drag">
     <div v-if="!locked" class="hud__move">
-      <span><FaIcon :icon="faUpDownLeftRight" /> Drag to move</span>
-      <button class="btn btn--xs" @click="invoke('vitals_lock')"><FaIcon :icon="faLock" /> Lock</button>
+      <span class="caps">Drag to move</span>
+      <button class="hud__done caps" @click="invoke('vitals_lock')">Done</button>
     </div>
 
-    <div ref="squadBox" class="hud__squad"><HudSquad v-if="squad" :squad="squad" :now="now" /></div>
+    <div class="plate" :class="trouble && `plate--${trouble}`">
+      <HudSquad v-if="squad" :squad="squad" :now="now" />
 
-    <div class="panel" :class="[`panel--${v?.live ? v?.condition ?? 'unknown' : 'idle'}`]">
-      <div class="panel__head">
-        <span class="dot" />
-        <span class="panel__title">Vitals</span>
-        <span v-if="squad?.sharing" class="sharing" :class="{ 'sharing--waiting': squad.link !== 'live' || !squad.playing }">
-          <FaIcon :icon="faTowerBroadcast" />
-        </span>
-        <span class="spacer" />
-        <template v-if="!waiting">
-          <span v-if="elapsed" class="panel__time">{{ elapsed }}</span>
-          <span class="pill">{{ conditionLabel }}</span>
-        </template>
-      </div>
-
-      <p v-if="waiting" class="panel__idle">{{ waiting }}</p>
-      <div v-else class="panel__body">
-        <div class="stats">
-          <span v-if="v && v.heartRate !== null" class="stat" :class="{ 'stat--warn': v.heartRate > 130 }" title="Heart rate">
-            <FaIcon :icon="faHeartPulse" /> <span class="stat__pulse">{{ Math.round(v.heartRate) || "–" }}</span> <span class="unit">bpm</span>
-          </span>
-          <span v-if="temperature !== null" class="stat" :class="{ 'stat--warn': tempWarn }" title="Body temperature">
-            <FaIcon :icon="faTemperatureHalf" /> {{ temperature.toFixed(1) }} <span class="unit">°C</span>
-          </span>
-          <span v-if="hunger !== null" class="stat stat--dim" :class="{ 'stat--warn': hunger <= 0.3 }" title="Food">
-            <FaIcon :icon="faUtensils" /> {{ Math.round(hunger * 100) }}
-          </span>
-          <span v-if="thirst !== null" class="stat stat--dim" :class="{ 'stat--warn': thirst <= 0.3 }" title="Water">
-            <FaIcon :icon="faDroplet" /> {{ Math.round(thirst * 100) }}
-          </span>
-        </div>
-
-        <div v-if="health !== null" class="bar" :class="`bar--${level(health)}`">
-          <span class="bar__label">Health</span>
-          <span class="bar__track"><span class="bar__fill" :style="{ width: `${health * 100}%` }" /></span>
-          <span class="bar__value">{{ Math.round(health * 100) }}</span>
-        </div>
-        <div v-if="showOxygen && oxygen !== null" class="bar" :class="`bar--${level(oxygen)}`">
-          <span class="bar__label">O₂</span>
-          <span class="bar__track"><span class="bar__fill" :style="{ width: `${oxygen * 100}%` }" /></span>
-          <span class="bar__value">{{ Math.round(oxygen * 100) }}</span>
-        </div>
-        <p v-if="v?.breathable === false || (v?.radiation ?? 0) > 0" class="alert">
-          <span v-if="v?.breathable === false"><FaIcon :icon="faLungs" /> No breathable air</span>
-          <span v-if="(v?.radiation ?? 0) > 0"><FaIcon :icon="faRadiation" /> Radiation {{ v?.radiation?.toFixed(2) }}</span>
+      <p v-if="waiting" class="own own--idle">{{ waiting }}</p>
+      <div v-else-if="v" class="own">
+        <!-- What comes and goes is above what stays, so nothing below it moves; from the top, the other way round. -->
+        <p v-if="condition" class="condition" :class="`is-${condition.level}`" role="status">{{ condition.text }} <span>{{ elapsed }}</span></p>
+        <p v-if="airless || (v.radiation ?? 0) > 0" class="alerts is-warn">
+          <span v-if="airless">No breathable air</span>
+          <span v-if="(v.radiation ?? 0) > 0">Radiation {{ v.radiation?.toFixed(2) }}</span>
         </p>
 
-        <template v-if="v?.ship">
+        <div v-if="v.ship" class="vessel">
           <div class="ship">
-            <FaIcon :icon="faRocket" /><span class="ship__name">{{ shipName }}</span>
-            <span v-if="underFire" class="fire" role="status"><FaIcon :icon="faBurst" /> Under fire</span>
+            <span class="ship__name">{{ shipName }}</span>
+            <span v-if="underFire" class="ship__fire is-bad" role="status"><FaIcon :icon="faBurst" /> Under fire</span>
           </div>
-          <div v-if="v.ship.hull !== null" class="bar" :class="`bar--${level(v.ship.hull)}`">
-            <span class="bar__label">Hull</span>
-            <span class="bar__track"><span class="bar__fill" :style="{ width: `${v.ship.hull * 100}%` }" /></span>
-            <span class="bar__value">{{ Math.round(v.ship.hull * 100) }}</span>
+          <div class="pair">
+            <HudGauge label="Hull" side="left" :value="v.ship.hull" :level="level(v.ship.hull)" />
+            <HudGauge label="Shield" side="right" :value="v.ship.shields" :level="shieldLevel(v.ship.shields)" />
           </div>
-          <div v-if="v.ship.shields !== null" class="bar bar--shield">
-            <span class="bar__label">Shield</span>
-            <span class="bar__track"><span class="bar__fill" :style="{ width: `${v.ship.shields * 100}%` }" /></span>
-            <span class="bar__value">{{ Math.round(v.ship.shields * 100) }}</span>
-          </div>
-        </template>
+        </div>
+
+        <div class="pair">
+          <HudGauge label="Health" side="left" :value="health" :level="level(health)" />
+          <HudGauge label="Oxygen" side="right" :value="oxygen" :level="level(oxygen)" />
+        </div>
+
+        <div class="readings">
+          <span :class="{ 'is-warn': (v.heartRate ?? 0) > 130 }" title="Heart rate"><FaIcon :icon="faHeartPulse" /> {{ Math.round(v.heartRate ?? 0) || "–" }}</span>
+          <span :class="{ 'is-warn': tempWarn }" title="Body temperature"><FaIcon :icon="faTemperatureHalf" /> {{ temperature?.toFixed(1) ?? "–" }}°</span>
+          <span :class="{ 'is-warn': hunger !== null && hunger <= 0.3 }" title="Food"><FaIcon :icon="faUtensils" /> {{ hunger === null ? "–" : Math.round(hunger * 100) }}</span>
+          <span :class="{ 'is-warn': thirst !== null && thirst <= 0.3 }" title="Water"><FaIcon :icon="faDroplet" /> {{ thirst === null ? "–" : Math.round(thirst * 100) }}</span>
+          <span class="readings__share" :class="{ on: squad?.sharing, waiting: squad?.link !== 'live' || !squad?.playing }" title="Your squad sees this">
+            <FaIcon :icon="faTowerBroadcast" />
+          </span>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
-<style>
-html.hud,
-html.hud body,
-html.hud #app {
-  background: transparent;
-  overflow: hidden;
-  user-select: none;
-}
-</style>
-
 <style scoped>
 .hud {
-  /* Anchored to the bottom: the window's default place is the screen's bottom left corner. */
-  height: 100%;
+  /* Holds on to the edge the window grows away from, also before it has grown. */
+  position: absolute;
+  inset: auto 0 0;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  padding: 6px;
+  padding: 1px;
   border: 1px dashed transparent;
-  border-radius: 14px;
+  border-radius: 13px;
 }
-.hud--unlocked {
-  border-color: color-mix(in srgb, var(--color-primary) 70%, transparent);
-  background: rgb(66 139 202 / 0.1);
-  cursor: move;
-}
-/* The padding is the gap to the panel; it is part of the measured height. */
-.hud__squad:not(:empty):has(*) { padding-bottom: 6px; }
-.hud--squad-below .hud__squad { order: 1; }
-.hud--squad-below .hud__squad:has(*) { padding: 6px 0 0; }
-/* Blue while the squad sees this player, gray while it would but can't. */
-.sharing { font-size: 10px; line-height: 1; color: var(--color-primary); }
-.sharing--waiting { color: var(--color-gray-light); }
-.hud__move {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-  font-size: 12px;
-  color: var(--color-primary-tint);
-}
-.hud__move .btn--xs {
-  height: 24px;
-  font-size: 12px;
-}
+.hud--from-top { inset: 0 0 auto; flex-direction: column-reverse; }
+.hud--unlocked { border-color: var(--hud-ink); background: rgb(18 20 23 / 0.5); cursor: move; }
+.hud p { margin: 0; }
 
-/* Fleetyards slim panel with a metrics-card heading. --state colours the dot,
-   the pill and the edge marks: colour means state only. */
-.panel {
-  --state: var(--color-success);
+.hud__move { display: flex; align-items: center; justify-content: space-between; padding: 5px 6px 5px 14px; }
+.hud__done { padding: 6px 12px; color: #fff; background: #3071a9; border: 0; border-radius: 8px; cursor: pointer; }
+.hud__done:hover { background: #245682; }
+.hud__done:focus-visible { outline: 2px solid var(--hud-ink); }
+
+.plate {
   position: relative;
-  background: rgb(0 0 0 / 0.72);
-  border: 1px solid var(--color-edge);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 14px 15px;
+  background: rgb(18 20 23 / 0.84);
+  border: 1px solid rgb(122 130 136 / 0.45);
   border-radius: 12px;
-  box-shadow: 0 6px 20px -14px rgb(0 0 0 / 0.9);
-  color: var(--color-text);
-  font-size: 12px;
-  line-height: 1.3;
 }
-.panel::before,
-.panel::after {
+.hud--from-top .plate { flex-direction: column-reverse; }
+.plate::before,
+.plate::after {
   content: "";
   position: absolute;
-  left: max(10px, 12%);
-  right: max(10px, 12%);
-  height: 2px;
-  background: var(--color-gray-light);
+  inset: -1px 12% auto;
+  height: 3px;
+  background: var(--hud-cap);
+  border-radius: 0 0 3px 3px;
 }
-.panel::before { top: -1px; border-radius: 0 0 2px 2px; }
-.panel::after { bottom: -1px; border-radius: 2px 2px 0 0; }
-.panel--idle,
-.panel--unknown { --state: var(--color-gray-light); }
-.panel--downed { --state: var(--color-warning); border-color: rgb(250 104 0 / 0.7); animation: pulse 1.2s ease-in-out infinite; }
-.panel--dead { --state: var(--color-danger); border-color: rgb(220 53 69 / 0.7); }
-.panel--downed::before, .panel--downed::after,
-.panel--dead::before, .panel--dead::after { background: var(--state); }
-@keyframes pulse {
-  50% { box-shadow: 0 0 0 2px rgb(250 104 0 / 0.5), 0 0 18px rgb(250 104 0 / 0.35); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .panel--downed { animation: none; box-shadow: 0 0 0 2px rgb(250 104 0 / 0.5); }
+.plate::after { inset: auto 12% -1px; border-radius: 3px 3px 0 0; }
+.plate--warn::before,
+.plate--warn::after { background: var(--hud-warn); }
+.plate--bad::before,
+.plate--bad::after { background: var(--hud-bad); }
+
+.own { display: flex; flex-direction: column; gap: 12px; }
+.hud--from-top .own { flex-direction: column-reverse; }
+.vessel { display: grid; gap: 12px; }
+.own--idle { font-size: 13px; line-height: 17px; text-align: center; color: var(--hud-dim); }
+
+.condition { font-family: var(--hud-display); font-size: 24px; text-align: center; white-space: nowrap; }
+.condition.is-warn { animation: hud-breathe 1.4s ease-in-out infinite; }
+.condition span { color: var(--hud-ink); }
+.alerts { display: flex; justify-content: center; gap: 14px; font-size: 13px; line-height: 17px; white-space: nowrap; }
+
+/* The name stays in the middle when "Under fire" comes up beside it, as long as both fit. */
+.ship { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: center; line-height: 17px; white-space: nowrap; }
+.ship__name { grid-column: 2; overflow: hidden; font-size: 14px; text-overflow: ellipsis; }
+.ship__fire { grid-column: 3; padding-left: 8px; font-size: 12px; font-weight: 700; text-align: right; animation: hud-blink 0.8s ease-in-out infinite; }
+
+.pair { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+.pair::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 calc(50% - 1.5px);
+  width: 3px;
+  background: var(--hud-cap);
+  border-radius: 2px;
 }
 
-.panel__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px 7px;
-  border-bottom: 1px solid var(--color-edge-faint);
-}
-.dot {
-  background: var(--state);
-  box-shadow: 0 0 8px 1px color-mix(in srgb, var(--state) 60%, transparent);
-}
-.panel__title {
-  font-family: var(--orbitron);
-  font-size: 11px;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--color-lifted);
-}
-.spacer { flex: 1; }
-.panel__time {
-  font-family: var(--orbitron);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--color-lifted);
-  font-variant-numeric: tabular-nums;
-}
-.pill {
-  min-width: 58px;
-  padding: 1px 7px;
-  font-family: var(--orbitron);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-align: center;
-  text-transform: uppercase;
-  color: var(--state);
-  border: 1px solid color-mix(in srgb, var(--state) 55%, transparent);
-  background: color-mix(in srgb, var(--state) 14%, transparent);
-  border-radius: 5px;
-}
-.panel__idle {
-  margin: 0;
-  padding: 8px 10px 9px;
-  color: var(--color-text-dim);
-}
-.panel__body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px 10px;
-}
-
-.stats {
-  display: flex;
-  gap: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.stat {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  font-weight: 600;
-  color: var(--color-lifted);
-  white-space: nowrap;
-}
-.stat .fa-icon { color: var(--color-gray-light); font-size: 11px; }
-/* Room for three digits, so the readings after it keep their place. */
-.stat__pulse { min-width: 3ch; text-align: right; }
-.stat--dim { font-weight: 400; color: var(--color-text); }
-.stat--warn, .stat--warn .fa-icon { color: var(--color-warning); font-weight: 700; }
-.unit { font-size: 10px; font-weight: 400; color: var(--color-text-dim); }
-
-/* Fleetyards progress bar, slim. */
-.bar {
-  display: grid;
-  grid-template-columns: 50px 1fr 24px;
-  align-items: center;
-  gap: 8px;
-  --fill: var(--color-success);
-}
-.bar--warn { --fill: var(--color-warning); }
-.bar--bad { --fill: var(--color-danger); }
-.bar--shield { --fill: var(--color-primary); }
-.bar__label {
-  font-family: var(--orbitron);
-  font-size: 9.5px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--color-text-dim);
-}
-.bar__track {
-  height: 8px;
-  background: var(--color-gray-darker);
-  border-radius: 4px;
-  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.4);
-  overflow: hidden;
-}
-.bar__fill {
-  display: block;
-  height: 100%;
-  background: var(--fill);
-  border-radius: 4px;
-  transition: width 0.25s linear;
-}
-.bar__value {
-  text-align: right;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-lifted);
-}
-
-.alert {
-  display: flex;
-  gap: 10px;
-  margin: 0;
-  padding: 3px 7px;
-  font-weight: 600;
-  color: var(--color-warning);
-  background: rgb(250 104 0 / 0.1);
-  border: 1px solid rgb(250 104 0 / 0.4);
-  border-radius: 5px;
-}
-.ship {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 2px;
-  padding-top: 7px;
-  border-top: 1px solid var(--color-edge-faint);
-  font-family: var(--orbitron);
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-lifted);
-  white-space: nowrap;
-  min-width: 0;
-}
-.ship .fa-icon { color: var(--color-gray-light); }
-.ship__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.fire {
-  flex: none;
-  /* Taller than the ship name: must not move the panel when it appears. */
-  margin: -3px 0 -3px auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 7px;
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  color: #f0838e;
-  border: 1px solid rgb(220 53 69 / 0.6);
-  background: rgb(220 53 69 / 0.18);
-  border-radius: 5px;
-  animation: fire 0.8s ease-in-out infinite;
-}
-.ship .fire .fa-icon { color: var(--color-danger); }
-@keyframes fire { 50% { background: rgb(220 53 69 / 0.35); } }
-@media (prefers-reduced-motion: reduce) { .fire { animation: none; } }
+/* Equal columns: a reading keeps its place whatever the others show. */
+.readings { display: grid; grid-template-columns: 1fr 1.25fr 1fr 1fr 15px; line-height: 13px; white-space: nowrap; }
+.readings .fa-icon { font-size: 11px; color: var(--hud-dim); }
+.readings .is-warn .fa-icon { color: inherit; }
+.readings__share { visibility: hidden; }
+.readings__share.on { visibility: visible; }
+.readings__share.on .fa-icon { color: var(--hud-bar); }
+.readings__share.waiting { opacity: 0.45; }
 </style>
