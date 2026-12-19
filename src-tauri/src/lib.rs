@@ -63,6 +63,24 @@ pub(crate) fn update_tray_label(app: &AppHandle) {
     }
 }
 
+/// Hides the overlay once another window really has the focus. While the
+/// overlay opens, focus moves between its window and the page inside for a
+/// moment; hiding right then would close it again.
+fn hide_if_left(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let Some(window) = handle.get_webview_window("main") else { return };
+            let focused = window.hwnd().map(|h| hotkey::is_foreground(h.0 as _)).unwrap_or(false);
+            if !focused && !PINNED.load(Ordering::Relaxed) {
+                let _ = window.hide();
+            }
+        });
+    });
+}
+
 #[tauri::command]
 fn set_pinned(pinned: bool) {
     PINNED.store(pinned, Ordering::Relaxed);
@@ -71,6 +89,9 @@ fn set_pinned(pinned: bool) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Otherwise Tauri listens to raw keyboard input while the overlay has the
+        // focus, and Windows then skips the hotkey's keyboard hook.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             data::load_data,
@@ -179,9 +200,7 @@ pub fn run() {
             _ if window.label() == inspector::WINDOW => {}
             // The vitals HUD never takes focus and stays up until turned off in the tray.
             _ if window.label() == vitals::WINDOW => {}
-            WindowEvent::Focused(false) if !PINNED.load(Ordering::Relaxed) => {
-                let _ = window.hide();
-            }
+            WindowEvent::Focused(false) if !PINNED.load(Ordering::Relaxed) => hide_if_left(window.app_handle()),
             WindowEvent::CloseRequested { api, .. } => {
                 // Closing only hides; the tray icon's Quit ends the app.
                 api.prevent_close();
