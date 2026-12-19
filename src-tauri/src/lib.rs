@@ -4,6 +4,7 @@ mod hotkey;
 mod inspector;
 mod session;
 mod squad;
+mod startup;
 mod sync;
 mod telemetry;
 mod vitals;
@@ -88,6 +89,8 @@ fn set_pinned(pinned: bool) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Two overlays would both react to the hotkey.
+    let Some(only) = startup::only() else { return };
     tauri::Builder::default()
         // Otherwise Tauri listens to raw keyboard input while the overlay has the
         // focus, and Windows then skips the hotkey's keyboard hook.
@@ -125,7 +128,11 @@ pub fn run() {
             vitals::vitals_lock,
             vitals::vitals_extend
         ])
-        .setup(|app| {
+        .setup(move |app| {
+            only.listen(app.handle());
+            if !startup::quiet() {
+                show(app.handle());
+            }
             hotkey::install(app.handle());
             inspector::start(app.handle());
             sync::start(app.handle());
@@ -141,17 +148,19 @@ pub fn run() {
             let telemetry_item = MenuItem::with_id(app, "telemetry", "Telemetry dashboard", true, None::<&str>)?;
             let vitals_item = CheckMenuItem::with_id(app, "vitals", "Vitals HUD", true, vitals::shown(), None::<&str>)?;
             let vitals_move_item = MenuItem::with_id(app, "vitals-move", "Move vitals HUD", false, None::<&str>)?;
+            let startup_item =
+                CheckMenuItem::with_id(app, "startup", "Start with Windows", true, startup::enabled(), None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&show_item, &hotkey_item, &vitals_item, &vitals_move_item, &telemetry_item, &quit_item],
+                &[&show_item, &hotkey_item, &vitals_item, &vitals_move_item, &telemetry_item, &startup_item, &quit_item],
             )?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("Fleetyards Overlay")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
+                .on_menu_event(move |app, event| match event.id.as_ref() {
                     "show" => show(app),
                     "hotkey" => {
                         show(app);
@@ -173,6 +182,13 @@ pub fn run() {
                             vitals::set_shown(&app, !vitals::shown());
                             update_tray_vitals(&app);
                         });
+                    }
+                    "startup" => {
+                        if let Err(e) = startup::set_enabled(!startup::enabled()) {
+                            eprintln!("[startup] {e}");
+                        }
+                        // The click has flipped the mark already; show what really is.
+                        let _ = startup_item.set_checked(startup::enabled());
                     }
                     "vitals-move" => vitals::set_locked(app, !vitals::locked()),
                     "quit" => app.exit(0),
