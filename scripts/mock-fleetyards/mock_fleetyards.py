@@ -7,7 +7,7 @@ Fleetyards. See README.md.
     python mock_fleetyards.py [--port 8270] [--bots 3] [--token-ttl 7200]
 
 Any refresh token "user:<name>" logs in as that player. --bots adds players who
-join every squad and send a status once a second. POST /test/<action> (leave,
+join every squad and send a status once a second. POST /test/<action> (join, leave,
 revoke, drop, down, up) plays what happens outside the overlay.
 """
 
@@ -311,11 +311,16 @@ async def play_bots(_app):
 
 
 async def test(req):
-    """leave: the player leaves on the website; revoke: every token ends;
+    """join: the player starts a squad on the website; leave: they leave there; revoke: every token ends;
     drop: connections break; down/up: the first bot goes down or recovers."""
     global down_since
     action = req.match_info["action"]
-    if action == "leave":
+    if action == "join":
+        code, uid = "".join(random.choices(ALPHABET, k=6)), user_for(args.player)["id"]
+        squads[code] = {"created_by": uid, "created_at": now(), "members": [], "statuses": {}}
+        for m in [uid, *bots]:
+            await add(code, m)
+    elif action == "leave":
         for code in list(squads):
             for uid in [m for m in squads[code]["members"] if m not in bots]:
                 await remove(code, uid)

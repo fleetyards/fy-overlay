@@ -46,9 +46,11 @@ you sign in. Starting it again while it runs opens the running one.
 The squad button in the top bar creates a squad or joins one by its 6-character
 code, and shows the members' live status: condition, health, ship, hull, shields
 and "Under fire". The vitals HUD shows a card for each member who shares
-their status, and a blue icon while you share yours. A squad joined on the website shows up too. Your own
-status is only shared while you switch it on, and that ends when the game closes
-or you leave the squad; where you are is a separate switch. If you connected your account with
+their status, and a blue icon while you share yours. A squad joined on the website shows up too.
+
+In a squad, the others see your own status by itself while you play. Switch it off in
+the squad panel and it stays off for that squad, also after a restart. Where you are is
+a separate switch, off until you turn it on. If you connected your account with
 0.1.0, choose **Update permissions** in the sync panel once. For testing,
 [scripts/mock-fleetyards](scripts/mock-fleetyards/README.md) stands in for Fleetyards.
 
