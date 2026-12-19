@@ -11,7 +11,13 @@ permissions:
 
 concurrency:
   group: main-${{ github.ref }}
-  cancel-in-progress: true
+  # A run on main has to finish: it saves the cache for everybody.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Faster to build and a much smaller cache; nobody debugs these binaries.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
 
 jobs:
   test:
@@ -22,16 +28,27 @@ jobs:
         with:
           node-version: lts/*
           cache: npm
-      - uses: actions/cache@v6
+      # Pull requests only read the cache. One they saved would be visible to
+      # themselves alone, and packing it takes minutes.
+      - uses: actions/cache/restore@v6
+        id: cargo
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
+          key: cargo-v2-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-v2-${{ runner.os }}-
       - run: npm ci
       # Type check and frontend build; the Rust build embeds the result.
       - run: npm run build
       - run: cargo test --locked
         working-directory: src-tauri
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
