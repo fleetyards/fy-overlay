@@ -8,7 +8,8 @@ A Star Citizen overlay for quick lookups while playing:
 
 Data comes from [Fleetyards](https://fleetyards.net). The overlay reads the LIVE and PTU exports and keeps a copy, so it also works offline.
 
-The overlay is a separate window. It never reads from or injects into the game. In game, use borderless windowed mode so the window can draw on top.
+The overlay is a separate window. It never reads the game's memory and never injects into it: live data comes from
+the local telemetry service Star Citizen offers itself, and only once you enable it. In game, use borderless windowed mode so the window can draw on top.
 
 ## Game sync (preview)
 
@@ -46,6 +47,16 @@ or you leave the squad; where you are is a separate switch. Squads need a Fleety
 [fleetyards/fleetyards#6819](https://github.com/fleetyards/fleetyards/pull/6819);
 until then, [scripts/mock-fleetyards](scripts/mock-fleetyards/README.md) stands in.
 
+## Install (beta, Windows)
+
+Download `Fleetyards-Overlay-Setup.exe` from the
+[latest release](https://github.com/fleetyards/fy-overlay/releases/latest). It installs
+for your user only and needs no admin rights. The installer isn't signed yet,
+so Windows may warn about an unknown publisher; the `.sha256` file next to it
+lets you check the download. There is no automatic update yet.
+
+Report bugs in the [issues](https://github.com/fleetyards/fy-overlay/issues).
+
 ## Development
 
 Requirements: Node 20+, Rust (stable), and the MSVC build tools on Windows.
@@ -56,6 +67,17 @@ dev.bat          # vcvars + `tauri dev`
 ```
 
 `FY_OVERLAY_DATA` overrides the data source: an https base URL, or a local folder in the export layout. The format is in [issue #1](https://github.com/fleetyards/fy-overlay/issues/1).
+
+### Releasing
+
+[release-please](https://github.com/googleapis/release-please) keeps a release pull
+request open with the next version and the changelog. Merging it creates the
+release, and the Release workflow builds the installer and attaches it. Until
+that is done, the previous release stays the latest one.
+
+It reads the commit messages on `main`, so they follow
+[Conventional Commits](https://www.conventionalcommits.org): `feat(squads): …` raises the
+minor version, `fix(hud): …` the patch version. Other messages start no release.
 
 ## License
 

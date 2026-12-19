@@ -1,0 +1,50 @@
+# Builds the installer for a release made by release-please and attaches it.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  TAG: ${{ github.event.release.tag_name }}
+
+jobs:
+  # The download page links to the latest release. Until this one has its
+  # installer, the previous release stays the latest.
+  hold:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release edit "$TAG" --prerelease
+
+  build:
+    needs: hold
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: npm ci
+      # --locked: fails when release-please missed a version.
+      - run: npx tauri build -- --locked
+      - run: cargo test --locked --release
+        working-directory: src-tauri
+      - name: Name the installer and write its checksum
+        # The name has no version: the download page links to
+        # releases/latest/download/Fleetyards-Overlay-Setup.exe.
+        run: |
+          mkdir release
+          cp "src-tauri/target/release/bundle/nsis/Fleetyards Overlay_${TAG#v}_x64-setup.exe" release/Fleetyards-Overlay-Setup.exe
+          cd release && sha256sum Fleetyards-Overlay-Setup.exe > Fleetyards-Overlay-Setup.exe.sha256
+      - run: gh release upload "$TAG" release/* --clobber
+      - run: gh release edit "$TAG" --prerelease=false --latest
