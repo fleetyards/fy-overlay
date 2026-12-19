@@ -49,8 +49,8 @@ async function copy() {
 // Says what is going out right now, not just what is switched on.
 const shareHint = computed(() => {
   const s = status.value;
-  if (!s?.game) return "Start Star Citizen to share your status.";
-  if (!s.sharing) return "Off: the others see you as not sharing.";
+  if (!s?.sharing) return "Off for this squad: the others see you as not sharing.";
+  if (!s.game) return "On: your squad sees your status once you're in game.";
   if (!s.playing) return "On, but the game isn't sending your status right now.";
   if (s.link !== "live") return "On, waiting for the connection.";
   return "Your squad sees your status.";
@@ -144,7 +144,7 @@ onUnmounted(() => {
           <input
             type="checkbox"
             :checked="status.sharing"
-            :disabled="busy || (!status.sharing && !status.game)"
+            :disabled="busy"
             @change="toggle('squad_set_sharing', $event, () => !!status?.sharing)"
           />
           Share my live status with this squad <span class="sub">(condition, health, oxygen, pulse, ship, hull, shields)</span>
@@ -158,11 +158,17 @@ onUnmounted(() => {
           />
           Include where I am <span class="sub">(the place's name, never coordinates)</span>
         </label>
-        <p class="sub">{{ shareHint }} Sharing ends when the game closes or you leave the squad.</p>
+        <p class="sub">{{ shareHint }}</p>
       </div>
     </template>
 
     <template v-else>
+      <p class="squad__block sub">
+        In a squad, the others see your live status while you play: condition, health, oxygen, pulse and ship<template
+          v-if="status.shareLocation"
+          >, and where you are</template
+        >. You can switch that off at any time.
+      </p>
       <div class="squad__block">
         <div class="label">Join a squad</div>
         <form class="join" @submit.prevent="join">

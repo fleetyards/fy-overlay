@@ -5,9 +5,9 @@
 //! arrives on `SquadStatusChannel`, over a WebSocket speaking the ActionCable
 //! protocol.
 //!
-//! The player's own status goes out on the same channel, but only while they
-//! have sharing switched on. It is off at every start, and goes off again when
-//! the game closes or the squad changes. The place is a switch of its own.
+//! The player's own status goes out on the same channel while the game sends
+//! it. They can switch that off for the squad they are in, which is remembered.
+//! The place is a switch of its own, off until they turn it on.
 
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -31,6 +31,8 @@ const CODE_ALPHABET: &str = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const SILENCE: Duration = Duration::from_secs(15);
 /// Waits between reconnects, in seconds; the last one repeats.
 const BACKOFF: [u64; 6] = [1, 2, 5, 10, 30, 60];
+/// While the game runs without a squad, how often to look for one, in seconds.
+const LOOK_EVERY: u64 = 30;
 /// At most this often the panel is told about new statuses, and the player's
 /// own status is looked at.
 const TICK: Duration = Duration::from_millis(250);
@@ -139,11 +141,14 @@ impl Publisher {
     }
 }
 
-/// Kept in `squad.json`. Whether sharing is on is left out on purpose.
+/// Kept in `squad.json`.
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 struct Settings {
     share_location: bool,
+    /// The squad the player switched sharing off for. Without this, a restart
+    /// would share again.
+    muted: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -260,8 +265,11 @@ pub struct Status {
     pub problem: Option<String>,
     /// The connected account's user ID.
     pub me: Option<String>,
-    /// The player's own status goes to the squad.
+    /// The player's own status goes to the squad whenever the game sends it.
     pub sharing: bool,
+    /// The code of the squad sharing was switched off for.
+    #[serde(skip)]
+    pub muted: Option<String>,
     /// ... with the place they are in.
     pub share_location: bool,
     /// Star Citizen is running; sharing needs it.
@@ -271,13 +279,17 @@ pub struct Status {
 }
 
 impl Status {
-    /// Takes over a squad. Sharing was meant for the old one, so it ends when
-    /// the squad is another.
+    /// Takes over a squad. Sharing is on in every squad but a muted one.
     fn set_squad(&mut self, squad: Option<Squad>) {
-        if self.squad.as_ref().map(|q| &q.code) != squad.as_ref().map(|q| &q.code) {
-            self.sharing = false;
-        }
+        self.sharing = squad.as_ref().is_some_and(|q| self.muted.as_ref() != Some(&q.code));
         self.squad = squad;
+    }
+
+    fn set_sharing(&mut self, on: bool) -> Result<(), String> {
+        let Some(squad) = &self.squad else { return Err("Join a squad first.".to_string()) };
+        self.muted = (!on).then(|| squad.code.clone());
+        self.sharing = on;
+        Ok(())
     }
 }
 
@@ -314,14 +326,17 @@ fn current_code() -> Option<String> {
     with(|s| s.squad.as_ref().map(|q| q.code.clone())).flatten()
 }
 
-/// The game was started or closed. Closing it ends the sharing.
+/// The game was started or closed.
 pub fn game_changed(running: bool) {
     with(|s| {
         s.game = running;
         s.playing &= running;
-        s.sharing &= running;
     });
     emit();
+    if running {
+        // The squad may have been joined on the website since the last look.
+        wake();
+    }
 }
 
 /// The account was connected or disconnected, or the squad changed.
@@ -534,7 +549,7 @@ async fn follow(app: &AppHandle, code: &str, fresh: bool, live: &mut bool) -> En
                 let playing = own.is_some();
                 let (sharing, place, changed) = with(|s| {
                     let changed = std::mem::replace(&mut s.playing, playing) != playing;
-                    // Never to a squad other than the one it was switched on for.
+                    // This connection may still be the one of the squad before.
                     let here = s.squad.as_ref().is_some_and(|q| q.code == code);
                     (s.sharing && here, s.share_location, changed)
                 })
@@ -645,7 +660,8 @@ async fn run(app: AppHandle) {
                 None => {
                     tries = 0;
                     set_link("off", None);
-                    None
+                    // In game, notice a squad joined on the website.
+                    vitals::game().then_some(LOOK_EVERY)
                 }
             },
             Err(ApiError::Other(m)) => {
@@ -677,6 +693,7 @@ pub fn start(app: &AppHandle) {
         problem: None,
         me: None,
         sharing: false,
+        muted: settings.muted,
         share_location: settings.share_location,
         game: vitals::game(),
         playing: false,
@@ -753,29 +770,26 @@ pub async fn squad_leave(app: AppHandle) -> Cmd {
 
 /// Switches sharing the own status with the current squad on or off.
 #[tauri::command]
-pub fn squad_set_sharing(on: bool) -> Cmd {
-    let game = vitals::game();
-    with(|s| {
-        s.game = game;
-        match (on, s.squad.is_some(), game) {
-            (false, ..) => s.sharing = false,
-            (true, true, true) => s.sharing = true,
-            (true, false, _) => return Err("Join a squad first.".to_string()),
-            (true, _, false) => return Err("Start Star Citizen first.".to_string()),
-        }
-        Ok(())
-    })
-    .unwrap_or(Ok(()))?;
+pub fn squad_set_sharing(app: AppHandle, on: bool) -> Cmd {
+    with(|s| s.set_sharing(on)).unwrap_or(Ok(()))?;
+    save(&app);
     emit();
     snapshot()
+}
+
+fn save(app: &AppHandle) {
+    let settings = with(|s| Settings { share_location: s.share_location, muted: s.muted.clone() });
+    if let (Some(path), Some(settings)) = (sync::file(app, true, "squad.json"), settings) {
+        if let Err(e) = std::fs::write(path, serde_json::to_vec_pretty(&settings).unwrap_or_default()) {
+            eprintln!("[squad] settings: {e}");
+        }
+    }
 }
 
 #[tauri::command]
 pub fn squad_set_location(app: AppHandle, on: bool) -> Cmd {
     with(|s| s.share_location = on);
-    if let Some(p) = sync::file(&app, true, "squad.json") {
-        let _ = std::fs::write(p, serde_json::to_vec_pretty(&Settings { share_location: on }).unwrap_or_default());
-    }
+    save(&app);
     emit();
     snapshot()
 }
@@ -836,22 +850,38 @@ mod tests {
     }
 
     #[test]
-    fn sharing_ends_with_the_squad() {
+    fn shares_in_every_squad_but_a_muted_one() {
         let squad = |code: &str| Some(Squad { code: code.into(), members: Vec::new() });
         let mut s = Status {
             access: "ready",
-            squad: squad("ABC234"),
+            squad: None,
             link: "live",
             problem: None,
             me: None,
-            sharing: true,
+            sharing: false,
+            muted: None,
             share_location: true,
             game: true,
             playing: true,
         };
+        assert!(s.set_sharing(true).is_err() && !s.sharing);
         s.set_squad(squad("ABC234"));
         assert!(s.sharing);
+        // Off stays off, also after a refresh or losing sight of the squad.
+        s.set_sharing(false).unwrap();
+        s.set_squad(squad("ABC234"));
+        assert!(!s.sharing);
+        s.set_squad(None);
+        s.set_squad(squad("ABC234"));
+        assert!(!s.sharing);
+        // Another squad starts with sharing on.
         s.set_squad(squad("XYZ789"));
+        assert!(s.sharing);
+        s.set_sharing(false).unwrap();
+        s.set_sharing(true).unwrap();
+        s.set_squad(squad("XYZ789"));
+        assert!(s.sharing);
+        s.set_squad(None);
         assert!(!s.sharing);
     }
 

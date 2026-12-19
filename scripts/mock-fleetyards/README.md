@@ -26,6 +26,7 @@ another profile, for a second player on the same computer.
 - `--bots 3`: players who join every squad and send a status each second. The last one never sends anything.
 - `--token-ttl 60`: let access tokens expire quickly, to see the overlay renew them.
 - `POST /test/<action>` plays what happens elsewhere:
+  - `join`: the player starts a squad on the website
   - `leave`: the player leaves on the website
   - `revoke`: all access tokens end
   - `drop`: the connections break
