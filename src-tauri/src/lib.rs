@@ -136,12 +136,22 @@ pub fn run() {
                         show(app);
                         let _ = app.emit("capture-hotkey", ());
                     }
+                    // These two create a window. Tauri warns that doing so in an
+                    // event handler can deadlock on Windows, so use a thread.
                     "telemetry" => {
-                        let _ = inspector::telemetry_open_dashboard(app.clone());
+                        let app = app.clone();
+                        std::thread::spawn(move || {
+                            if let Err(e) = inspector::telemetry_open_dashboard(app) {
+                                eprintln!("[telemetry] dashboard: {e}");
+                            }
+                        });
                     }
                     "vitals" => {
-                        vitals::set_shown(app, !vitals::shown());
-                        update_tray_vitals(app);
+                        let app = app.clone();
+                        std::thread::spawn(move || {
+                            vitals::set_shown(&app, !vitals::shown());
+                            update_tray_vitals(&app);
+                        });
                     }
                     "vitals-move" => vitals::set_locked(app, !vitals::locked()),
                     "quit" => app.exit(0),
