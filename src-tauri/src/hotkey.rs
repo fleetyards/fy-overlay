@@ -17,12 +17,13 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
-use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use tauri::AppHandle;
+use windows_sys::Win32::Foundation::{CloseHandle, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::Threading::{
-    AttachThreadInput, GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
+    AttachThreadInput, GetCurrentThread, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, SetThreadPriority,
+    PROCESS_QUERY_LIMITED_INFORMATION, THREAD_PRIORITY_TIME_CRITICAL,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow, SetTimer,
@@ -62,7 +63,11 @@ impl Hotkey {
 }
 
 // Read by the hook callback, which must stay fast and lock free.
-const REHOOK_MS: u32 = 5000;
+const REHOOK_MS: u32 = 1000;
+/// A held key repeats at least this often (the longest first delay Windows
+/// offers is about a second). A press later than that is a new one, even if the
+/// release in between never arrived.
+const REPEAT_MS: u32 = 1200;
 
 static VK: AtomicU32 = AtomicU32::new(0x2D);
 static MODS: AtomicU32 = AtomicU32::new(0);
@@ -70,13 +75,15 @@ static MODS: AtomicU32 = AtomicU32::new(0);
 static CAPTURING: AtomicBool = AtomicBool::new(false);
 /// The hotkey is held; ignores auto-repeat and swallows the matching key-up.
 static HELD: AtomicBool = AtomicBool::new(false);
+/// When the hotkey last went down or repeated, in the hook's milliseconds.
+static LAST_DOWN: AtomicU32 = AtomicU32::new(0);
 /// The hook only signals this channel: Windows silently removes a low-level
 /// hook whose callback is ever too slow, so the toggle runs elsewhere.
 static PRESSED: OnceLock<Mutex<Sender<()>>> = OnceLock::new();
 static CURRENT: Mutex<Option<Hotkey>> = Mutex::new(None);
 
 fn settings_file(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_config_dir().ok().map(|d| d.join("hotkey.json"))
+    crate::sync::file(app, true, "hotkey.json")
 }
 
 fn apply(key: &Hotkey) {
@@ -89,6 +96,40 @@ fn pressed(vk: u16) -> bool {
     unsafe { GetAsyncKeyState(vk as i32) as u16 & 0x8000 != 0 }
 }
 
+fn exe_name(pid: u32) -> Option<String> {
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    let ok = unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let ok = QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(process);
+        ok
+    };
+    let path = String::from_utf16_lossy(&buf[..len as usize]);
+    (ok != 0).then(|| path.rsplit('\\').next().unwrap_or_default().to_string())
+}
+
+fn game_in_front() -> bool {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+    exe_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("StarCitizen.exe"))
+}
+
+/// Sprinting, crouching or free look holds a modifier, which must not block the
+/// hotkey in game. Elsewhere only the exact combination counts: Shift + Insert
+/// pastes, for example.
+fn matches(held: u32, wanted: u32, in_game: impl FnOnce() -> bool) -> bool {
+    held == wanted || (held & wanted == wanted && in_game())
+}
+
+/// Whether a key-down is a press of its own and not the key repeating.
+fn is_new_press(was_held: bool, last: u32, now: u32) -> bool {
+    !was_held || now.wrapping_sub(last) > REPEAT_MS
+}
+
 unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && !CAPTURING.load(Ordering::Relaxed) {
         let info = &*(lparam as *const KBDLLHOOKSTRUCT);
@@ -98,8 +139,10 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
                     let mods = (pressed(VK_CONTROL) as u32) * CTRL
                         | (pressed(VK_SHIFT) as u32) * SHIFT
                         | (pressed(VK_MENU) as u32) * ALT;
-                    if mods == MODS.load(Ordering::Relaxed) {
-                        if !HELD.swap(true, Ordering::Relaxed) {
+                    let was_held = HELD.load(Ordering::Relaxed);
+                    if was_held || matches(mods, MODS.load(Ordering::Relaxed), game_in_front) {
+                        HELD.store(true, Ordering::Relaxed);
+                        if is_new_press(was_held, LAST_DOWN.swap(info.time, Ordering::Relaxed), info.time) {
                             if let Some(tx) = PRESSED.get() {
                                 let _ = tx.lock().unwrap().send(());
                             }
@@ -168,7 +211,7 @@ pub fn install(app: &AppHandle) {
         // Low-level hooks are called on this thread, so it has to pump messages.
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-            if msg.message == WM_TIMER && !HELD.load(Ordering::Relaxed) {
+            if msg.message == WM_TIMER {
                 let fresh = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), std::ptr::null_mut(), 0);
                 if !fresh.is_null() {
                     if !handle.is_null() {
@@ -214,4 +257,35 @@ pub fn set_hotkey(app: AppHandle, hotkey: Hotkey) -> Result<Hotkey, String> {
     }
     crate::update_tray_label(&app);
     Ok(hotkey)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modifiers_only_matter_outside_the_game() {
+        assert!(matches(0, 0, || false));
+        assert!(!matches(SHIFT, 0, || false));
+        assert!(matches(SHIFT, 0, || true));
+        assert!(matches(CTRL | SHIFT, CTRL, || true));
+        // A wanted modifier that isn't held.
+        assert!(!matches(SHIFT, CTRL, || true));
+    }
+
+    #[test]
+    fn a_lost_release_does_not_swallow_the_next_press() {
+        assert!(is_new_press(false, 0, 10));
+        assert!(!is_new_press(true, 1000, 1030));
+        assert!(!is_new_press(true, 1000, 2000));
+        assert!(is_new_press(true, 1000, 2500));
+        // The clock starts over after 49 days.
+        assert!(!is_new_press(true, u32::MAX - 10, 20));
+    }
+
+    #[test]
+    fn names_a_process() {
+        let me = std::env::current_exe().unwrap();
+        assert_eq!(exe_name(std::process::id()).unwrap(), me.file_name().unwrap().to_string_lossy());
+    }
 }
