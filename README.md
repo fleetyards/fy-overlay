@@ -119,9 +119,9 @@ The overlay has no analytics and no ads. This is all it sends over the internet:
   whether it was LIVE or PTU. This starts once you connect, and you can switch it
   off in the sync panel. Your aUEC balance and your tracked contract are only sent if you switch
   them on. A ship is only added to your hangar when you click the button.
-- **While you share your status with a squad:** your condition, health, oxygen,
-  heart rate and ship (with hull, shields and whether it is under fire) to the squad's members, through Fleetyards. Where you are
-  has its own switch.
+- **While you play in a squad:** your condition, health, oxygen,
+  heart rate and ship (with hull, shields and whether it is under fire) to the squad's members, through Fleetyards. You can
+  switch that off in the squad panel. Where you are is only sent if you switch it on.
 
 Your in-game name is never sent. The login and a pasted telemetry passphrase are kept in the
 Windows Credential Manager, and the passphrase only goes to the game on your computer. Telemetry
