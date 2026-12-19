@@ -95,7 +95,7 @@ onUnmounted(() => {
       <button class="btn btn--xs" @click="emit('openSync')">Open Fleetyards sync</button>
     </div>
     <div v-else-if="status.access === 'no-scope'" class="squad__block">
-      <p class="sub">Squads need a new permission. Disconnect your Fleetyards account and connect it again to grant it.</p>
+      <p class="sub">Squads need a new permission. Update it in the Fleetyards sync panel; your browser opens once to confirm.</p>
       <button class="btn btn--xs" @click="emit('openSync')">Open Fleetyards sync</button>
     </div>
     <p v-else-if="status.access === 'unavailable'" class="squad__block sub">Fleetyards doesn't offer squads yet.</p>

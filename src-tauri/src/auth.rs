@@ -16,7 +16,7 @@ use tokio::net::TcpListener;
 
 /// The scopes of the overlay's application on Fleetyards
 /// (`Oauth::Application::OVERLAY_SCOPES`); asking for more is refused.
-pub const SCOPES: &str = "public profile:read hangar:read game:write game:wallet game:contract";
+pub const SCOPES: &str = "public profile:read hangar:read hangar:write game:write game:wallet game:contract game:live";
 /// The overlay's application on Fleetyards (`Oauth::Application::OVERLAY_UID`).
 const OVERLAY_CLIENT_ID: &str = "M1uN7pWvW7FYuJ8itlU5scf7vX28nPbY8EDfIyJGC7g";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
@@ -48,8 +48,8 @@ pub fn site() -> String {
     reqwest::Url::parse(&auth_base()).map(|u| u.origin().ascii_serialization()).unwrap_or_default()
 }
 
-/// The scopes a login asks for. `FY_OVERLAY_SCOPES` overrides them, e.g. to
-/// add `game:live` while only a local Fleetyards knows it.
+/// The scopes a login asks for. `FY_OVERLAY_SCOPES` overrides them, e.g. for a
+/// local Fleetyards that doesn't know all of them.
 pub fn scopes() -> String {
     env_or("FY_OVERLAY_SCOPES", SCOPES)
 }
@@ -111,6 +111,17 @@ pub struct Tokens {
     pub expires_at: DateTime<Utc>,
     /// The scopes Fleetyards granted; an older login may lack some.
     pub scopes: Vec<String>,
+}
+
+impl Tokens {
+    /// A login from an earlier version, without everything the overlay asks for now.
+    pub fn outdated(&self) -> bool {
+        lacks(&self.scopes, &scopes())
+    }
+}
+
+fn lacks(granted: &[String], wanted: &str) -> bool {
+    wanted.split_whitespace().any(|w| !granted.iter().any(|g| g == w))
 }
 
 #[derive(Debug)]
@@ -288,5 +299,20 @@ async fn wait_for_code(listener: TcpListener, state: &str) -> Result<String, Aut
         );
         let _ = sock.write_all(resp.as_bytes()).await;
         return result.map_err(AuthError::Other);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_logins_lack_the_new_scopes() {
+        let granted = |s: &str| s.split(' ').map(str::to_string).collect::<Vec<_>>();
+        assert!(!lacks(&granted(SCOPES), SCOPES));
+        // What 0.1.0 asked for.
+        let old = "public profile:read hangar:read game:write game:wallet game:contract";
+        assert!(lacks(&granted(old), SCOPES));
+        assert!(!lacks(&granted(SCOPES), old));
     }
 }

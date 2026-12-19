@@ -16,7 +16,6 @@ Then start the overlay against it:
 set FY_OVERLAY_AUTH=http://localhost:8270/oauth
 set FY_OVERLAY_API=http://localhost:8270/v1
 set FY_OVERLAY_CABLE=ws://localhost:8270/cable
-set FY_OVERLAY_SCOPES=public profile:read hangar:read game:write game:live
 dev.bat
 ```
 
