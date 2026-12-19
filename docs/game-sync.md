@@ -62,11 +62,11 @@ The overlay is a first-party OAuth application on Fleetyards, defined in
 - **Redirect URI:** registered as `http://127.0.0.1/callback`. The overlay listens
   on a free port and sends `http://127.0.0.1:<port>/callback`; Fleetyards ignores
   the port of a loopback IP redirect (RFC 8252, 7.3).
-- **Scopes:** `public profile:read hangar:read game:write game:wallet game:contract`.
-  Asking for a scope the application doesn't have is refused. "Add as in-game
-  ship" also needs `hangar:write`, which the overlay can ask for once
-  fleetyards/fleetyards#6815 is released
-  ([#2](https://github.com/fleetyards/fy-overlay/issues/2)).
+- **Scopes:** `public profile:read hangar:read hangar:write game:write game:wallet game:contract game:live`.
+  Asking for a scope the application doesn't have is refused. `hangar:write` is
+  for "Add as in-game ship", `game:live` for squads. Logins from 0.1.0 lack both;
+  the sync panel offers to update them, which is a second login without a
+  disconnect, so the queue is kept.
 - **Endpoints used:** `GET /oauth/authorize`, `POST /oauth/token` (authorization_code, refresh_token), `POST /oauth/revoke`.
 
 The client ID is built in. `FY_OVERLAY_CLIENT_ID`, at build or run time, replaces it. `FY_OVERLAY_AUTH` and `FY_OVERLAY_API` point the

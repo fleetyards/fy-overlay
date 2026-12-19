@@ -11,6 +11,7 @@ interface Candidate { id: string; name: string }
 interface SyncStatus {
   clientConfigured: boolean;
   linked: boolean;
+  outdatedLogin: boolean;
   connecting: boolean;
   account: { username: string; rsiHandle: string | null } | null;
   settings: { enabled: boolean; wallet: boolean; contract: boolean };
@@ -123,7 +124,13 @@ onUnmounted(() => unlisten?.());
             <template v-if="status.account.rsiHandle"> (RSI handle {{ status.account.rsiHandle }})</template></template>
           <template v-else> (Fleetyards not reachable right now)</template>
         </p>
-        <button class="btn btn--xs" :disabled="busy" @click="call('sync_disconnect')"><FaIcon :icon="faLinkSlash" /> Disconnect</button>
+        <template v-if="status.outdatedLogin">
+          <p class="sub">Squads and adding ships to your hangar need new permissions. Flights waiting for their upload are kept.</p>
+          <button class="btn btn--xs" :disabled="busy || status.connecting" @click="call('sync_connect')">
+            <FaIcon :icon="faLink" /> {{ status.connecting ? "Waiting for the browser…" : "Update permissions" }}
+          </button>
+        </template>
+        <button class="btn btn--xs" :disabled="busy || status.connecting" @click="call('sync_disconnect')"><FaIcon :icon="faLinkSlash" /> Disconnect</button>
       </template>
       <template v-else>
         <p class="sub">

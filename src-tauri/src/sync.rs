@@ -211,6 +211,8 @@ pub struct LastSync {
 pub struct Status {
     pub client_configured: bool,
     pub linked: bool,
+    /// The login is from before the overlay asked for everything it asks for now.
+    pub outdated_login: bool,
     pub connecting: bool,
     pub account: Option<Account>,
     pub settings: Settings,
@@ -314,6 +316,7 @@ impl Inner {
         Status {
             client_configured: auth::client_id().is_some(),
             linked: self.linked,
+            outdated_login: self.linked && self.tokens.as_ref().is_some_and(Tokens::outdated),
             connecting: self.connecting,
             account: self.account.clone(),
             settings: self.settings.clone(),
@@ -508,7 +511,7 @@ impl Inner {
                 return self.failed(now, "Fleetyards refused the login; retrying with a fresh token.".into());
             }
             403 => {
-                return self.failed(now, "The login lacks the game sync permission. Disconnect and connect again.".into())
+                return self.failed(now, "The login lacks the game sync permission. Connect again to grant it.".into())
             }
             404 => return self.failed(now, format!("Fleetyards doesn't offer game sync yet ({ISSUE}). Records stay queued.")),
             _ => {
@@ -677,6 +680,8 @@ pub async fn sync_status(state: tauri::State<'_, SyncState>) -> Cmd<Status> {
     Ok(state.0.lock().await.status())
 }
 
+/// Also used while connected, to grant new permissions: unlike a disconnect,
+/// that keeps the flights waiting for their upload.
 #[tauri::command]
 pub async fn sync_connect(app: AppHandle, state: tauri::State<'_, SyncState>) -> Cmd<Status> {
     {
@@ -699,7 +704,13 @@ pub async fn sync_connect(app: AppHandle, state: tauri::State<'_, SyncState>) ->
         Ok(tokens) => {
             s.tokens = Some(tokens);
             s.linked = true;
+            let before = s.account.take();
             let r = s.load_account().await;
+            // Another account this time: what waits belongs to the first one.
+            if matches!((&before, &s.account), (Some(b), Some(a)) if b.id != a.id) {
+                s.queue = Queue::default();
+                s.save_queue();
+            }
             s.blocked = s.upload_blocker();
             crate::squad::wake();
             r
@@ -798,6 +809,9 @@ pub async fn sync_add_vehicle(state: tauri::State<'_, SyncState>, class_name: St
         .send()
         .await
         .map_err(|e| e.to_string())?;
+    if res.status() == reqwest::StatusCode::FORBIDDEN {
+        return Err("The login lacks the permission to add ships. Update its permissions above.".into());
+    }
     if !res.status().is_success() {
         return Err(format!("Fleetyards could not add {}: HTTP {}", model.name, res.status()));
     }

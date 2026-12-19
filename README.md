@@ -43,9 +43,9 @@ code, and shows the members' live status: condition, health, ship, hull, shields
 and "Under fire". The vitals HUD shows a card for each member who shares
 their status, and a blue icon while you share yours. A squad joined on the website shows up too. Your own
 status is only shared while you switch it on, and that ends when the game closes
-or you leave the squad; where you are is a separate switch. Squads need a Fleetyards with
-[fleetyards/fleetyards#6819](https://github.com/fleetyards/fleetyards/pull/6819);
-until then, [scripts/mock-fleetyards](scripts/mock-fleetyards/README.md) stands in.
+or you leave the squad; where you are is a separate switch. If you connected your account with
+0.1.0, choose **Update permissions** in the sync panel once. For testing,
+[scripts/mock-fleetyards](scripts/mock-fleetyards/README.md) stands in for Fleetyards.
 
 ## Install (beta, Windows)
 
