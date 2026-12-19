@@ -4,36 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { faBurst, faCheck, faCopy, faPlus, faRightFromBracket, faRightToBracket } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
-import { shipLabel } from "../lib/ship";
+import { memberView, type SquadStatus } from "../lib/squad";
 
 const emit = defineEmits<{ openSync: [] }>();
-
-// Mirrors squad::Status in src-tauri/src/squad.rs.
-interface Member {
-  id: string;
-  username: string;
-  status: {
-    condition: "ok" | "downed" | "dead" | "unknown";
-    since: string | null;
-    health: { current: number; max: number } | null;
-    ship: { className: string; hull: number | null; shields: number | null; underFire: boolean | null } | null;
-  } | null;
-  at: string | null;
-}
-interface SquadStatus {
-  access: "unlinked" | "no-scope" | "unavailable" | "ready";
-  squad: { code: string; members: Member[] } | null;
-  link: "off" | "connecting" | "live";
-  problem: string | null;
-  me: string | null;
-  sharing: boolean;
-  shareLocation: boolean;
-  game: boolean;
-  playing: boolean;
-}
-
-// A member quiet for longer than this has stopped sending, like on the website.
-const STALE_MS = 10_000;
 
 const status = ref<SquadStatus | null>(null);
 const error = ref<string | null>(null);
@@ -95,34 +68,9 @@ const link = computed(() => {
   return { tone: "neutral", text: status.value?.problem ? "Reconnecting" : "Connecting" };
 });
 
+const percent = (v: number | null) => (v === null ? "–" : `${Math.round(v * 100)} %`);
 const rows = computed(() =>
-  (status.value?.squad?.members ?? []).map((m) => {
-    const s = m.status;
-    const quiet = !m.at || now.value - new Date(m.at).getTime() > STALE_MS;
-    const state = !s
-      ? { tone: "neutral", text: "Not sharing" }
-      : quiet
-        ? { tone: "neutral", text: "No signal" }
-        : {
-            ok: { tone: "success", text: "OK" },
-            downed: { tone: "warning", text: "Downed" },
-            dead: { tone: "danger", text: "Dead" },
-            unknown: { tone: "neutral", text: "Unknown" },
-          }[s.condition] ?? { tone: "neutral", text: "Unknown" };
-    const percent = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${Math.round(v * 100)} %`);
-    return {
-      id: m.id,
-      name: m.username,
-      me: m.id === status.value?.me,
-      quiet,
-      state,
-      health: s?.health && s.health.max > 0 ? percent(s.health.current / s.health.max) : "–",
-      ship: s ? (s.ship ? shipLabel(s.ship.className) : "On foot") : "–",
-      hull: percent(s?.ship?.hull),
-      shields: percent(s?.ship?.shields),
-      underFire: !quiet && !!s?.ship?.underFire,
-    };
-  }),
+  (status.value?.squad?.members ?? []).map((m) => ({ ...memberView(m, now.value), me: m.id === status.value?.me })),
 );
 
 onMounted(async () => {
@@ -181,11 +129,11 @@ onUnmounted(() => {
           <tr v-for="m in rows" :key="m.id" :class="{ quiet: m.quiet }">
             <td class="name" :title="m.name">{{ m.name }}<span v-if="m.me" class="sub"> (you)</span></td>
             <td><span class="pill" :class="`pill--${m.state.tone}`">{{ m.state.text }}</span></td>
-            <td class="num">{{ m.health }}</td>
+            <td class="num">{{ percent(m.health) }}</td>
             <td class="name" :title="m.ship">{{ m.ship }}</td>
             <td><span class="fire" :class="{ 'fire--on': m.underFire }"><FaIcon :icon="faBurst" /> Under fire</span></td>
-            <td class="num">{{ m.hull }}</td>
-            <td class="num">{{ m.shields }}</td>
+            <td class="num">{{ percent(m.hull) }}</td>
+            <td class="num">{{ percent(m.shields) }}</td>
           </tr>
         </tbody>
       </table>

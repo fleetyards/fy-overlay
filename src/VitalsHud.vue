@@ -2,7 +2,7 @@
 // The vitals HUD window (src-tauri/src/vitals.rs): the player's own health,
 // oxygen and condition, and the hull and shields of their ship. Click-through
 // while locked; tray → "Move vitals HUD" unlocks it for dragging.
-import { computed, onMounted, onUnmounted, ref, shallowRef } from "vue";
+import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -15,11 +15,14 @@ import {
   faRadiation,
   faRocket,
   faTemperatureHalf,
+  faTowerBroadcast,
   faUpDownLeftRight,
   faUtensils,
 } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./components/FaIcon.vue";
+import HudSquad from "./components/HudSquad.vue";
 import { shipLabel } from "./lib/ship";
+import { elapsed as since, type SquadStatus } from "./lib/squad";
 
 interface Gauge { current: number; max: number }
 interface Vitals {
@@ -69,11 +72,7 @@ const waiting = computed(() => {
 });
 
 const conditionLabel = computed(() => ({ ok: "OK", downed: "Downed", dead: "Dead", unknown: "–" })[v.value?.condition ?? "unknown"]);
-const elapsed = computed(() => {
-  if (!v.value?.since) return "";
-  const s = Math.max(0, Math.floor((now.value - new Date(v.value.since).getTime()) / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-});
+const elapsed = computed(() => since(v.value?.since, now.value));
 
 const shipName = computed(() => shipLabel(v.value?.ship?.className ?? ""));
 
@@ -81,6 +80,15 @@ const shipName = computed(() => shipLabel(v.value?.ship?.className ?? ""));
 const underFire = computed(() => {
   const at = v.value?.ship?.lastHit;
   return !!at && now.value - new Date(at).getTime() < 5000;
+});
+
+// The squad's cards make the window taller. Rust grows it upwards, or
+// downwards when there is no room above, and says which.
+const squad = shallowRef<SquadStatus | null>(null);
+const squadBox = useTemplateRef<HTMLElement>("squadBox");
+const squadAbove = ref(true);
+const resize = new ResizeObserver(async () => {
+  squadAbove.value = await invoke<boolean>("vitals_extend", { height: squadBox.value?.offsetHeight ?? 0 });
 });
 
 function drag(e: MouseEvent) {
@@ -91,6 +99,10 @@ onMounted(async () => {
   document.documentElement.classList.add("hud");
   unlisten.push(await listen<Vitals>("vitals", (e) => (v.value = e.payload)));
   unlisten.push(await listen<boolean>("vitals-locked", (e) => (locked.value = e.payload)));
+  unlisten.push(await listen<SquadStatus>("squad-status", (e) => (squad.value = e.payload)));
+  unlisten.push(await listen<boolean>("vitals-squad-above", (e) => (squadAbove.value = e.payload)));
+  squad.value = await invoke<SquadStatus>("squad_status");
+  if (squadBox.value) resize.observe(squadBox.value);
   v.value = await invoke<Vitals>("vitals_snapshot");
   locked.value = await invoke<boolean>("vitals_locked");
   timer = window.setInterval(() => (now.value = Date.now()), 1000);
@@ -98,20 +110,26 @@ onMounted(async () => {
 onUnmounted(() => {
   unlisten.forEach((u) => u());
   clearInterval(timer);
+  resize.disconnect();
 });
 </script>
 
 <template>
-  <div class="hud" :class="{ 'hud--unlocked': !locked }" @mousedown="drag">
+  <div class="hud" :class="{ 'hud--unlocked': !locked, 'hud--squad-below': !squadAbove }" @mousedown="drag">
     <div v-if="!locked" class="hud__move">
       <span><FaIcon :icon="faUpDownLeftRight" /> Drag to move</span>
       <button class="btn btn--xs" @click="invoke('vitals_lock')"><FaIcon :icon="faLock" /> Lock</button>
     </div>
 
+    <div ref="squadBox" class="hud__squad"><HudSquad v-if="squad" :squad="squad" :now="now" /></div>
+
     <div class="panel" :class="[`panel--${v?.live ? v?.condition ?? 'unknown' : 'idle'}`]">
       <div class="panel__head">
         <span class="dot" />
         <span class="panel__title">Vitals</span>
+        <span v-if="squad?.sharing" class="sharing" :class="{ 'sharing--waiting': squad.link !== 'live' || !squad.playing }">
+          <FaIcon :icon="faTowerBroadcast" />
+        </span>
         <span class="spacer" />
         <template v-if="!waiting">
           <span v-if="elapsed" class="panel__time">{{ elapsed }}</span>
@@ -198,6 +216,13 @@ html.hud #app {
   background: rgb(66 139 202 / 0.1);
   cursor: move;
 }
+/* The padding is the gap to the panel; it is part of the measured height. */
+.hud__squad:not(:empty):has(*) { padding-bottom: 6px; }
+.hud--squad-below .hud__squad { order: 1; }
+.hud--squad-below .hud__squad:has(*) { padding: 6px 0 0; }
+/* Blue while the squad sees this player, gray while it would but can't. */
+.sharing { font-size: 10px; line-height: 1; color: var(--color-primary); }
+.sharing--waiting { color: var(--color-gray-light); }
 .hud__move {
   display: flex;
   align-items: center;

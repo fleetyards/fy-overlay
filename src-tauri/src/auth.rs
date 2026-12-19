@@ -54,7 +54,7 @@ pub fn scopes() -> String {
     env_or("FY_OVERLAY_SCOPES", SCOPES)
 }
 
-/// Which login, queue and sync settings to use; `None` is the normal one.
+/// Which login, queue, sync settings and HUD position to use; `None` is the normal one.
 /// Another server always gets its own ("dev"), so testing can't touch the real
 /// login or the flights waiting for it. `FY_OVERLAY_PROFILE` names one, e.g.
 /// for a second player on the same computer.

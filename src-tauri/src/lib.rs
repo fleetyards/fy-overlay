@@ -101,7 +101,8 @@ pub fn run() {
             telemetry::telemetry_set_passphrase,
             vitals::vitals_snapshot,
             vitals::vitals_locked,
-            vitals::vitals_lock
+            vitals::vitals_lock,
+            vitals::vitals_extend
         ])
         .setup(|app| {
             hotkey::install(app.handle());

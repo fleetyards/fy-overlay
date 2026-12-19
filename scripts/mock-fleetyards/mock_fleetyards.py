@@ -351,7 +351,8 @@ if __name__ == "__main__":
     ap.add_argument("--bots", type=int, default=3)
     ap.add_argument("--token-ttl", type=int, default=7200, help="seconds an access token lasts")
     args = ap.parse_args()
-    for name in ("mk_tracer", "Juno", "quiet_one", "Bex", "rho")[: args.bots]:
+    names = ["mk_tracer", "Juno", "quiet_one", "Bex", "rho"] + [f"wing_{i}" for i in range(6, args.bots + 1)]
+    for name in names[: args.bots]:
         bots[user_for(name)["id"]] = None
     app = web.Application()
     app.add_routes([
