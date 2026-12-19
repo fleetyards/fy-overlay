@@ -59,8 +59,9 @@ a separate switch, off until you turn it on. If you connected your account with
 Download `Fleetyards-Overlay-Setup.exe` from the
 [latest release](https://github.com/fleetyards/fy-overlay/releases/latest). It installs
 for your user only and needs no admin rights. The installer isn't signed yet,
-so Windows may warn about an unknown publisher; the `.sha256` file next to it
-lets you check the download.
+so Windows may warn about an unknown publisher: **More info → Run anyway** starts
+it. The `.sha256` file next to it lets you check the download. To remove the
+overlay, use Windows' **Settings → Apps → Installed apps**.
 
 From 0.3.0 on, the overlay updates itself. It looks for a new release when it
 starts and every six hours, downloads it, and installs it once Star Citizen is
@@ -96,6 +97,42 @@ is lost, installed overlays can't update any more, so keep a backup.
 It reads the commit messages on `main`, so they follow
 [Conventional Commits](https://www.conventionalcommits.org): `feat(squads): …` raises the
 minor version, `fix(hud): …` the patch version. Other messages start no release.
+
+## Code signing policy
+
+Releases aren't signed with a Windows certificate yet. Once SignPath has accepted the project, this applies:
+
+> Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+
+- **What gets signed:** only installers and programs that the
+  [Release workflow](.github/workflows/release.yml) builds from a tagged version in this repository.
+- **Committers and reviewers:** [mortik](https://github.com/mortik). Changes proposed by others are reviewed before they are merged.
+- **Approvers:** [mortik](https://github.com/mortik). Every release is approved by hand before it is signed.
+
+### Privacy
+
+The overlay has no analytics and no ads. This is all it sends over the internet:
+
+- **Without an account:** it downloads the item and ship data and the pictures
+  from Fleetyards, and looks for new versions on GitHub, which it downloads and
+  installs by itself. As with any download, these servers see your IP address.
+- **With a connected Fleetyards account:** your flights: the ship, your role on
+  board, the times, the places you started, jumped to and left the ship, the game version and
+  whether it was LIVE or PTU. This starts once you connect, and you can switch it
+  off in the sync panel. Your aUEC balance and your tracked contract are only sent if you switch
+  them on. A ship is only added to your hangar when you click the button.
+- **While you play in a squad:** your condition, health, oxygen,
+  heart rate and ship (with hull, shields and whether it is under fire) to the squad's members, through Fleetyards. You can
+  switch that off in the squad panel. Where you are is only sent if you switch it on.
+
+Your in-game name is never sent. The login and a pasted telemetry passphrase are kept in the
+Windows Credential Manager, and the passphrase only goes to the game on your computer. Telemetry
+recordings stay on your computer. **Disconnect** in the sync panel ends the
+login and deletes flights that are still waiting.
+
+What Fleetyards does with the data is in its
+[privacy policy](https://fleetyards.net/privacy-policy/); for GitHub, see the
+[GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 ## Disclaimer
 
