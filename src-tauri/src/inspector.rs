@@ -186,6 +186,11 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
     });
 }
 
+/// The dashboard is open or a recording is running.
+pub fn busy() -> bool {
+    with(|s| s.open || s.recording.is_some()).unwrap_or(false)
+}
+
 pub fn window_closed() {
     with(|s| s.open = false);
 }

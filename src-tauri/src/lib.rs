@@ -7,6 +7,7 @@ mod squad;
 mod startup;
 mod sync;
 mod telemetry;
+mod update;
 mod vitals;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -58,6 +59,16 @@ pub(crate) fn update_tray_vitals(app: &AppHandle) {
     }
 }
 
+/// The tray's update entry: looks for an update, or installs the one found.
+struct UpdateItem(MenuItem<Wry>);
+
+pub(crate) fn update_tray_update(app: &AppHandle, text: &str, enabled: bool) {
+    if let Some(item) = app.try_state::<UpdateItem>() {
+        let _ = item.0.set_text(text);
+        let _ = item.0.set_enabled(enabled);
+    }
+}
+
 pub(crate) fn update_tray_label(app: &AppHandle) {
     if let Some(item) = app.try_state::<ShowItem>() {
         let _ = item.0.set_text(format!("Show ({})", hotkey::label()));
@@ -96,6 +107,7 @@ pub fn run() {
         // focus, and Windows then skips the hotkey's keyboard hook.
         .device_event_filter(tauri::DeviceEventFilter::Always)
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             data::load_data,
             data::data_source,
@@ -123,6 +135,8 @@ pub fn run() {
             inspector::telemetry_set_recording,
             inspector::telemetry_open_recordings,
             telemetry::telemetry_set_passphrase,
+            update::update_status,
+            update::update_install,
             vitals::vitals_snapshot,
             vitals::vitals_locked,
             vitals::vitals_lock,
@@ -150,10 +164,11 @@ pub fn run() {
             let vitals_move_item = MenuItem::with_id(app, "vitals-move", "Move vitals HUD", false, None::<&str>)?;
             let startup_item =
                 CheckMenuItem::with_id(app, "startup", "Start with Windows", true, startup::enabled(), None::<&str>)?;
+            let update_item = MenuItem::with_id(app, "update", "", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&show_item, &hotkey_item, &vitals_item, &vitals_move_item, &telemetry_item, &startup_item, &quit_item],
+                &[&show_item, &hotkey_item, &vitals_item, &vitals_move_item, &telemetry_item, &startup_item, &update_item, &quit_item],
             )?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
@@ -190,6 +205,7 @@ pub fn run() {
                         // The click has flipped the mark already; show what really is.
                         let _ = startup_item.set_checked(startup::enabled());
                     }
+                    "update" => update::clicked(app),
                     "vitals-move" => vitals::set_locked(app, !vitals::locked()),
                     "quit" => app.exit(0),
                     _ => {}
@@ -208,6 +224,8 @@ pub fn run() {
             app.manage(ShowItem(show_item));
             app.manage(VitalsItems(vitals_item, vitals_move_item));
             update_tray_vitals(app.handle());
+            app.manage(UpdateItem(update_item));
+            update::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| match event {

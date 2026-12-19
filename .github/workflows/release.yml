@@ -36,15 +36,23 @@ jobs:
           node-version: lts/*
       - run: npm ci
       # --locked: fails when release-please missed a version.
-      - run: npx tauri build -- --locked
+      # The .sig file it adds lets installed overlays check the update.
+      - run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}' -- --locked
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
       - run: cargo test --locked --release
         working-directory: src-tauri
-      - name: Name the installer and write its checksum
+      - name: Name the installer, write its checksum and the update manifest
         # The name has no version: the download page links to
         # releases/latest/download/Fleetyards-Overlay-Setup.exe.
         run: |
           mkdir release
-          cp "src-tauri/target/release/bundle/nsis/Fleetyards Overlay_${TAG#v}_x64-setup.exe" release/Fleetyards-Overlay-Setup.exe
+          setup="src-tauri/target/release/bundle/nsis/Fleetyards Overlay_${TAG#v}_x64-setup.exe"
+          cp "$setup" release/Fleetyards-Overlay-Setup.exe
+          # Installed overlays read releases/latest/download/latest.json.
+          node scripts/update-manifest.mjs "$setup.sig" "${TAG#v}" \
+            "https://github.com/$GH_REPO/releases/download/$TAG/Fleetyards-Overlay-Setup.exe" release/latest.json
           cd release && sha256sum Fleetyards-Overlay-Setup.exe > Fleetyards-Overlay-Setup.exe.sha256
       - run: gh release upload "$TAG" release/* --clobber
       - run: gh release edit "$TAG" --prerelease=false --latest

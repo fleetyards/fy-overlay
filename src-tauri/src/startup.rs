@@ -14,8 +14,9 @@ use windows_sys::Win32::System::Registry::{
 use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject, INFINITE};
 use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
-/// Passed by the Run entry: start in the tray, without opening the overlay.
-const QUIET: &str = "--autostart";
+/// Passed by the Run entry and after an update nobody asked for: start in the
+/// tray, without opening the overlay.
+pub const QUIET: &str = "--autostart";
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Where Windows notes that the user switched an entry off.
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -93,7 +94,7 @@ pub fn set_enabled(on: bool) -> Result<(), String> {
     enable(&name(), on)
 }
 
-/// Started by Windows: stay in the tray until called.
+/// Started by Windows or an update: stay in the tray until called.
 pub fn quiet() -> bool {
     std::env::args().any(|a| a == QUIET)
 }

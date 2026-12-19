@@ -319,6 +319,10 @@ pub struct Game {
     pub exe: PathBuf,
 }
 
+pub fn game_running() -> bool {
+    sys::find_game().is_some()
+}
+
 /// Process and port lookups through the Win32 API (no netstat/tasklist windows flashing up).
 mod sys {
     use super::Game;

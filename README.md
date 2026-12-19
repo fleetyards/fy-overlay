@@ -58,7 +58,13 @@ Download `Fleetyards-Overlay-Setup.exe` from the
 [latest release](https://github.com/fleetyards/fy-overlay/releases/latest). It installs
 for your user only and needs no admin rights. The installer isn't signed yet,
 so Windows may warn about an unknown publisher; the `.sha256` file next to it
-lets you check the download. There is no automatic update yet.
+lets you check the download.
+
+From 0.3.0 on, the overlay updates itself. It looks for a new release when it
+starts and every six hours, downloads it, and installs it once Star Citizen is
+closed and the overlay is out of sight. To update right away, use the button at
+the bottom of the overlay or the entry in the tray menu. Updates that aren't
+signed with the project's key are refused.
 
 Report bugs in the [issues](https://github.com/fleetyards/fy-overlay/issues).
 
@@ -79,6 +85,11 @@ dev.bat          # vcvars + `tauri dev`
 request open with the next version and the changelog. Merging it creates the
 release, and the Release workflow builds the installer and attaches it. Until
 that is done, the previous release stays the latest one.
+
+The workflow signs the installer with the repository secret
+`TAURI_SIGNING_PRIVATE_KEY` and adds `latest.json`, where installed overlays look
+for updates. The public key is in `src-tauri/tauri.conf.json`. If the private key
+is lost, installed overlays can't update any more, so keep a backup.
 
 It reads the commit messages on `main`, so they follow
 [Conventional Commits](https://www.conventionalcommits.org): `feat(squads): …` raises the
