@@ -13,8 +13,9 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::session::LocName;
 use crate::telemetry::{pb, TelemetryStatus};
 
 pub const WINDOW: &str = "vitals";
@@ -100,9 +101,55 @@ struct State {
     hull_max: f32,
     shield_max: f32,
     locked: bool,
+    /// How much taller the squad's cards make the window.
+    extra: Extra,
+    /// The innermost named place the player is in. Not part of [`Vitals`]:
+    /// it only leaves this module for a squad the player shares it with.
+    place: Option<LocName>,
     /// Star Citizen is running: the HUD only shows then.
     game: bool,
     settings: Settings,
+}
+
+/// The window without the squad's cards keeps its place; they are added above
+/// it, or below when the screen ends there.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+struct Extra {
+    /// In CSS pixels.
+    height: f64,
+    /// Physical pixels the window starts higher because of it.
+    up: i32,
+}
+
+impl Extra {
+    /// `base_y`: the top of the window without cards; `top`: of the monitor.
+    fn new(height: f64, scale: f64, base_y: i32, top: i32) -> Self {
+        let px = (height * scale).round() as i32;
+        Extra { height, up: if base_y - px >= top { px } else { 0 } }
+    }
+
+    fn above(&self) -> bool {
+        self.height == 0.0 || self.up > 0
+    }
+}
+
+/// Where the window would be without the squad's cards.
+fn base_position(w: &WebviewWindow) -> Option<PhysicalPosition<i32>> {
+    let p = w.outer_position().ok()?;
+    let up = with(|s| s.extra.up).unwrap_or(0);
+    Some(PhysicalPosition::new(p.x, p.y + up))
+}
+
+/// Makes room for cards of `height`; returns whether they go above.
+fn extend(w: &WebviewWindow, height: f64) -> Option<bool> {
+    let base = base_position(w)?;
+    let monitor = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten())?;
+    let extra = Extra::new(height, monitor.scale_factor(), base.y, monitor.position().y);
+    if with(|s| std::mem::replace(&mut s.extra, extra)) != Some(extra) {
+        let _ = w.set_size(LogicalSize::new(WIDTH, HEIGHT + height));
+        let _ = w.set_position(PhysicalPosition::new(base.x, base.y - extra.up));
+    }
+    Some(extra.above())
 }
 
 struct Hud {
@@ -119,7 +166,7 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 }
 
 fn settings_file(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_config_dir().ok().map(|d| d.join("vitals.json"))
+    crate::sync::file(app, true, "vitals.json")
 }
 
 fn save_settings() {
@@ -163,11 +210,13 @@ pub fn status(status: &TelemetryStatus) {
         if let Some(h) = HUD.get() {
             sync_window(&h.app);
         }
+        crate::squad::game_changed(game);
     }
     with(|s| {
         let live = status.state == "connected";
         if !live {
             s.vitals = Vitals { reason: Some(status.state.clone()), ..Default::default() };
+            s.place = None;
             s.dirty = true;
         } else if s.vitals.reason.as_deref() != Some("menu") && !s.vitals.live {
             s.vitals.live = true;
@@ -203,6 +252,9 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
         }
 
         if let Some(actor) = &frame.actor {
+            if let Some(l) = actor.state.as_ref().and_then(|st| st.location.as_ref()) {
+                s.place = l.hierarchy.last().map(|n| LocName { id: n.id.clone(), display_name: n.display_name.clone() });
+            }
             if let Some(vit) = &actor.vitals {
                 v.health = vit.health.as_ref().map(Gauge::from);
                 v.oxygen = vit.oxygen.as_ref().map(Gauge::from);
@@ -328,6 +380,16 @@ fn open(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Star Citizen is running.
+pub fn game() -> bool {
+    with(|s| s.game).unwrap_or(false)
+}
+
+/// The player's vitals and place, while they are in game.
+pub fn current() -> Option<(Vitals, Option<LocName>)> {
+    with(|s| s.vitals.live.then(|| (s.vitals.clone(), s.place.clone()))).flatten()
+}
+
 pub fn shown() -> bool {
     with(|s| s.settings.shown).unwrap_or(false)
 }
@@ -371,7 +433,12 @@ pub fn set_locked(app: &AppHandle, locked: bool) {
     if let Some(w) = app.get_webview_window(WINDOW) {
         let _ = w.set_ignore_cursor_events(locked);
         if locked {
-            if let Ok(p) = w.outer_position() {
+            // Moved to another part of the screen, the cards may have to change sides.
+            let height = with(|s| s.extra.height).unwrap_or(0.0);
+            if let Some(above) = extend(&w, height) {
+                let _ = app.emit_to(WINDOW, "vitals-squad-above", above);
+            }
+            if let Some(p) = base_position(&w) {
                 with(|s| {
                     s.settings.x = Some(p.x);
                     s.settings.y = Some(p.y);
@@ -394,7 +461,33 @@ pub fn vitals_locked() -> bool {
     locked()
 }
 
+/// The squad's cards are `height` CSS pixels tall now. Returns whether they
+/// belong above the vitals.
+#[tauri::command]
+pub fn vitals_extend(app: AppHandle, height: f64) -> bool {
+    let height = height.clamp(0.0, 1000.0);
+    app.get_webview_window(WINDOW).and_then(|w| extend(&w, height)).unwrap_or(true)
+}
+
 #[tauri::command]
 pub fn vitals_lock(app: AppHandle) {
     set_locked(&app, true);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn squad_cards_go_above_unless_the_screen_ends() {
+        // Bottom left of a 1440p screen at 150 %.
+        let e = Extra::new(100.0, 1.5, 1083, 0);
+        assert_eq!((e.up, e.above()), (150, true));
+        // At the top: the window grows downwards instead.
+        let e = Extra::new(100.0, 1.5, 149, 0);
+        assert_eq!((e.up, e.above()), (0, false));
+        // A monitor that starts above the primary one.
+        assert!(Extra::new(100.0, 1.0, -500, -1080).above());
+        assert_eq!(Extra::new(0.0, 1.5, 0, 0), Extra::default());
+    }
 }

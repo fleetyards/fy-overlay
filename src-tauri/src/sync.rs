@@ -185,12 +185,14 @@ impl Queue {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
+    pub id: String,
     pub username: String,
     pub rsi_handle: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct Me {
+    id: String,
     username: String,
     #[serde(alias = "rsi_handle", rename = "rsiHandle")]
     rsi_handle: Option<String>,
@@ -276,13 +278,16 @@ struct Inner {
 
 pub struct SyncState(Arc<Mutex<Inner>>);
 
-fn file(app: &AppHandle, config: bool, name: &str) -> Option<PathBuf> {
-    let dir = if config { app.path().app_config_dir() } else { app.path().app_data_dir() }.ok()?;
+pub(crate) fn file(app: &AppHandle, config: bool, name: &str) -> Option<PathBuf> {
+    let mut dir = if config { app.path().app_config_dir() } else { app.path().app_data_dir() }.ok()?;
+    if let Some(p) = auth::profile() {
+        dir = dir.join("profiles").join(p);
+    }
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir.join(name))
 }
 
-fn load<T: for<'de> Deserialize<'de> + Default>(path: Option<PathBuf>) -> T {
+pub(crate) fn load<T: for<'de> Deserialize<'de> + Default>(path: Option<PathBuf>) -> T {
     path.and_then(|p| std::fs::read(p).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
@@ -388,6 +393,7 @@ impl Inner {
         self.account = None;
         self.queue = Queue::default();
         self.save_queue();
+        crate::squad::wake();
     }
 
     fn http(&self) -> reqwest::Client {
@@ -411,7 +417,7 @@ impl Inner {
             return Err(format!("Fleetyards: HTTP {}", res.status()));
         }
         let me: Me = res.json().await.map_err(|e| e.to_string())?;
-        self.account = Some(Account { username: me.username, rsi_handle: me.rsi_handle.filter(|h| !h.is_empty()) });
+        self.account = Some(Account { id: me.id, username: me.username, rsi_handle: me.rsi_handle.filter(|h| !h.is_empty()) });
         Ok(())
     }
 
@@ -623,6 +629,47 @@ pub fn start(app: &AppHandle) {
     });
 }
 
+/// An access token for the squad module. Refresh tokens rotate, so only this
+/// module asks for new ones.
+pub struct Token {
+    pub access: String,
+    pub scopes: Vec<String>,
+    pub user_id: String,
+}
+
+pub enum TokenError {
+    Unlinked,
+    Other(String),
+}
+
+/// `fresh`: the last token was refused, get a new one.
+pub async fn token(app: &AppHandle, fresh: bool) -> Result<Token, TokenError> {
+    let state = app.state::<SyncState>();
+    let mut s = state.0.lock().await;
+    if !s.linked {
+        return Err(TokenError::Unlinked);
+    }
+    if fresh {
+        s.tokens = None;
+    }
+    let result = s.access_token().await;
+    if !s.linked {
+        s.emit();
+        return Err(TokenError::Unlinked);
+    }
+    let access = result.map_err(TokenError::Other)?;
+    if s.account.is_none() {
+        s.load_account().await.map_err(TokenError::Other)?;
+    }
+    let scopes = s.tokens.as_ref().map(|t| t.scopes.clone()).unwrap_or_default();
+    let user_id = s.account.as_ref().map(|a| a.id.clone()).unwrap_or_default();
+    Ok(Token { access, scopes, user_id })
+}
+
+pub async fn linked(app: &AppHandle) -> bool {
+    app.state::<SyncState>().0.lock().await.linked
+}
+
 type Cmd<T> = Result<T, String>;
 
 #[tauri::command]
@@ -654,6 +701,7 @@ pub async fn sync_connect(app: AppHandle, state: tauri::State<'_, SyncState>) ->
             s.linked = true;
             let r = s.load_account().await;
             s.blocked = s.upload_blocker();
+            crate::squad::wake();
             r
         }
         Err(e) => Err(e.to_string()),

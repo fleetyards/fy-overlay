@@ -12,7 +12,8 @@ This file is the exact contract the overlay implements.
 | `src-tauri/proto/` | The game's `sc.game.telemetry.v1` service, rebuilt from `StarCitizen.exe` (`scripts/telemetry-proto`). |
 | `src-tauri/src/telemetry.rs` | Finds `StarCitizen.exe` and tries the ports it listens on: first `grpc.client.server.port` from the channel's `user.cfg`, then 2942 (the 5.0 default), then the others. Sends the passphrase 5.0.205+ asks for (see below). It reads the game version from `<channel>/build_manifest.id`. `FY_OVERLAY_TELEMETRY=host:port` skips the process lookup. |
 | `src-tauri/src/inspector.rs`, `src/TelemetryDashboard.vue` | The telemetry dashboard (tray → Telemetry dashboard): every section live, the event log, the sync records, **Record** to JSON Lines. |
-| `src-tauri/src/vitals.rs`, `src/VitalsHud.vue` | The vitals HUD. Only reads the telemetry; nothing from it is uploaded. |
+| `src-tauri/src/vitals.rs`, `src/VitalsHud.vue` | The vitals HUD. Nothing from it is uploaded, except to the player's squad while they share it. |
+| `src-tauri/src/squad.rs`, `src/components/SquadPanel.vue` | Squads: the API, the live channel, and sharing the own status (fleetyards/fleetyards#6814). |
 | `scripts/mock-game/` | A stand-in for the 5.0 API, serving a recording with the 5.0-only fields added, for testing without the game. |
 | `src-tauri/src/session.rs` | Turns frames into records: flight sessions, aUEC balance, tracked contract. Everything else in a frame is dropped. Unit tests run with `cargo test`. |
 | `src-tauri/src/auth.rs` | OAuth Authorization Code + PKCE. Refresh token in the Windows Credential Manager, access token only in memory. |

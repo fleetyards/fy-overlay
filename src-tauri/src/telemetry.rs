@@ -92,7 +92,9 @@ pub async fn run(tx: mpsc::Sender<Event>) {
                 continue;
             }
             Found::Nothing => {
-                status(TelemetryStatus { state: "not-enabled".into(), ..base }, &tx);
+                // A fixed endpoint that's gone stands for a closed game.
+                let state = if fixed.is_some() { "no-game" } else { "not-enabled" };
+                status(TelemetryStatus { state: state.into(), ..base }, &tx);
                 wait(Duration::from_secs(15)).await;
                 continue;
             }

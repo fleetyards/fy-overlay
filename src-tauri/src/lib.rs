@@ -3,6 +3,7 @@ mod data;
 mod hotkey;
 mod inspector;
 mod session;
+mod squad;
 mod sync;
 mod telemetry;
 mod vitals;
@@ -86,6 +87,13 @@ pub fn run() {
             sync::sync_choose_vehicle,
             sync::sync_add_vehicle,
             sync::sync_dismiss,
+            squad::squad_status,
+            squad::squad_refresh,
+            squad::squad_create,
+            squad::squad_join,
+            squad::squad_leave,
+            squad::squad_set_sharing,
+            squad::squad_set_location,
             inspector::telemetry_open_dashboard,
             inspector::telemetry_snapshot,
             inspector::telemetry_set_recording,
@@ -93,12 +101,14 @@ pub fn run() {
             telemetry::telemetry_set_passphrase,
             vitals::vitals_snapshot,
             vitals::vitals_locked,
-            vitals::vitals_lock
+            vitals::vitals_lock,
+            vitals::vitals_extend
         ])
         .setup(|app| {
             hotkey::install(app.handle());
             inspector::start(app.handle());
             sync::start(app.handle());
+            squad::start(app.handle());
             vitals::start(app.handle());
             // FY_OVERLAY_DASHBOARD=1 opens the telemetry dashboard at start.
             if std::env::var("FY_OVERLAY_DASHBOARD").is_ok_and(|v| v == "1") {
