@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/fleetyards/fy-overlay/compare/v0.4.0...v0.5.0) (2026-12-19)
+
+
+### Features
+
+* a main window for sync, squads and settings, and a new HUD ([#20](https://github.com/fleetyards/fy-overlay/issues/20)) ([bdad3ea](https://github.com/fleetyards/fy-overlay/commit/bdad3ea28ac39dc99fd001cdfad85dd83b3a6ebe))
+
 ## [0.4.0](https://github.com/fleetyards/fy-overlay/compare/v0.3.0...v0.4.0) (2026-12-19)
 
 
