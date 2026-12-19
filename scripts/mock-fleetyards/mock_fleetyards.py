@@ -16,6 +16,7 @@ import asyncio
 import json
 import math
 import random
+import re
 import time
 import uuid
 from datetime import datetime, timezone
@@ -183,6 +184,30 @@ async def leave(req):
     return web.Response(status=204)
 
 
+sent = {}  # (user id, second) -> messages
+
+
+def complaint(uid, data):
+    """Why the real channel would drop or cut this message, if it would."""
+    key = (uid, int(time.time()))
+    sent[key] = sent.get(key, 0) + 1
+    status = data.get("status") or {}
+    ship, place = status.get("ship"), status.get("location")
+    unknown = set(status) - set(FIELDS) | set(ship or {}) - {"className", "hull", "shields", "underFire"}
+    if sent[key] > 4:
+        return "more than 4 a second"
+    if len(json.dumps(data)) > 2048:
+        return "over 2 KB"
+    if unknown:
+        return f"unknown fields {sorted(unknown)}"
+    if status.get("condition") not in ("ok", "downed", "dead", "unknown"):
+        return "bad condition"
+    if ship and not re.fullmatch(r"[A-Za-z0-9_]{1,64}", ship["className"]):
+        return "bad ship class name"
+    if place and not re.fullmatch(r"[A-Za-z0-9_]{1,128}", place["id"]):
+        return "bad location id"
+
+
 async def publish(code, uid, status):
     status = {k: status.get(k) for k in FIELDS}
     at = now()
@@ -227,7 +252,11 @@ async def cable(req):
             elif cmd["command"] == "message" and s["code"]:
                 data = json.loads(cmd["data"])
                 if data.get("action") == "publish":
-                    await publish(s["code"], uid, data["status"])
+                    problem = complaint(uid, data)
+                    if problem:
+                        log("REFUSED status from", t["user"]["username"], "·", problem)
+                    if not problem or "more than" not in problem and "over" not in problem:
+                        await publish(s["code"], uid, data["status"])
     finally:
         sockets.remove(s)
         log("cable closed for", t["user"]["username"])

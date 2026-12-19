@@ -173,7 +173,7 @@ onUnmounted(() => unlisten?.());
         <input type="checkbox" :checked="status.settings.contract" :disabled="busy" @change="setToggle('contract', ($event.target as HTMLInputElement).checked)" />
         Tracked contract <span class="sub">(private)</span>
       </label>
-      <p class="sub">Never sent: live flight data, health, weapons, crime stat, performance, shard, your in-game name.</p>
+      <p class="sub">Never synced: live flight data, health, weapons, crime stat, performance, shard, your in-game name. Your squad sees your live status only while you share it in the squad panel.</p>
     </div>
 
     <div v-if="status.linked" class="sync__block">

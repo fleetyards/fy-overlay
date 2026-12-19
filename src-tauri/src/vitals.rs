@@ -15,6 +15,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
+use crate::session::LocName;
 use crate::telemetry::{pb, TelemetryStatus};
 
 pub const WINDOW: &str = "vitals";
@@ -100,6 +101,9 @@ struct State {
     hull_max: f32,
     shield_max: f32,
     locked: bool,
+    /// The innermost named place the player is in. Not part of [`Vitals`]:
+    /// it only leaves this module for a squad the player shares it with.
+    place: Option<LocName>,
     /// Star Citizen is running: the HUD only shows then.
     game: bool,
     settings: Settings,
@@ -163,11 +167,13 @@ pub fn status(status: &TelemetryStatus) {
         if let Some(h) = HUD.get() {
             sync_window(&h.app);
         }
+        crate::squad::game_changed(game);
     }
     with(|s| {
         let live = status.state == "connected";
         if !live {
             s.vitals = Vitals { reason: Some(status.state.clone()), ..Default::default() };
+            s.place = None;
             s.dirty = true;
         } else if s.vitals.reason.as_deref() != Some("menu") && !s.vitals.live {
             s.vitals.live = true;
@@ -203,6 +209,9 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
         }
 
         if let Some(actor) = &frame.actor {
+            if let Some(l) = actor.state.as_ref().and_then(|st| st.location.as_ref()) {
+                s.place = l.hierarchy.last().map(|n| LocName { id: n.id.clone(), display_name: n.display_name.clone() });
+            }
             if let Some(vit) = &actor.vitals {
                 v.health = vit.health.as_ref().map(Gauge::from);
                 v.oxygen = vit.oxygen.as_ref().map(Gauge::from);
@@ -326,6 +335,16 @@ fn open(app: &AppHandle) -> Result<(), String> {
     w.show().map_err(|e| e.to_string())?;
     with(|s| s.dirty = true);
     Ok(())
+}
+
+/// Star Citizen is running.
+pub fn game() -> bool {
+    with(|s| s.game).unwrap_or(false)
+}
+
+/// The player's vitals and place, while they are in game.
+pub fn current() -> Option<(Vitals, Option<LocName>)> {
+    with(|s| s.vitals.live.then(|| (s.vitals.clone(), s.place.clone()))).flatten()
 }
 
 pub fn shown() -> bool {

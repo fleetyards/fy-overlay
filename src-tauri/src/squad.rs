@@ -3,7 +3,11 @@
 //!
 //! Creating, joining and leaving go through the REST API. The members' status
 //! arrives on `SquadStatusChannel`, over a WebSocket speaking the ActionCable
-//! protocol. This module only receives; it doesn't share anything yet.
+//! protocol.
+//!
+//! The player's own status goes out on the same channel, but only while they
+//! have sharing switched on. It is off at every start, and goes off again when
+//! the game closes or the squad changes. The place is a switch of its own.
 
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -16,6 +20,8 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Error as WsError, Message};
 
+use crate::session::LocName;
+use crate::vitals::{self, Condition, Vitals};
 use crate::{auth, sync};
 
 /// The OAuth scope the squad API and the channel ask for.
@@ -25,8 +31,16 @@ const CODE_ALPHABET: &str = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const SILENCE: Duration = Duration::from_secs(15);
 /// Waits between reconnects, in seconds; the last one repeats.
 const BACKOFF: [u64; 6] = [1, 2, 5, 10, 30, 60];
-/// At most this often the panel is told about new statuses.
-const EMIT_EVERY: Duration = Duration::from_millis(250);
+/// At most this often the panel is told about new statuses, and the player's
+/// own status is looked at.
+const TICK: Duration = Duration::from_millis(250);
+/// How often the own status goes out.
+const PUBLISH_EVERY: Duration = Duration::from_secs(1);
+/// The least time between two, when something urgent changes. The server takes
+/// four a second.
+const PUBLISH_GAP: Duration = Duration::from_millis(300);
+/// The hit light blinks: "under fire" holds this long after it was last on.
+const FIRE_HOLD_MS: i64 = 5000;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Gauge {
@@ -62,6 +76,74 @@ pub struct MemberStatus {
     pub breathable: Option<bool>,
     pub ship: Option<MemberShip>,
     pub location: Option<Place>,
+}
+
+/// Three decimals are plenty, and keep the messages short.
+fn short(v: f32) -> f32 {
+    (v * 1000.0).round() / 1000.0
+}
+
+impl MemberStatus {
+    /// What the squad gets to see. Anything added here leaves the computer.
+    fn new(v: &Vitals, place: Option<LocName>, now: DateTime<Utc>) -> Self {
+        let gauge = |g: vitals::Gauge| Gauge { current: short(g.current), max: short(g.max) };
+        MemberStatus {
+            condition: match v.condition {
+                Condition::Ok => "ok",
+                Condition::Downed => "downed",
+                Condition::Dead => "dead",
+                Condition::Unknown => "unknown",
+            }
+            .into(),
+            since: v.since,
+            health: v.health.map(gauge),
+            oxygen: v.oxygen.map(gauge),
+            heart_rate: v.heart_rate.map(f32::round),
+            breathable: v.breathable,
+            ship: v.ship.as_ref().map(|s| MemberShip {
+                class_name: s.class_name.clone(),
+                hull: s.hull.map(short),
+                shields: s.shields.map(short),
+                under_fire: Some(s.last_hit.is_some_and(|t| (now - t).num_milliseconds() < FIRE_HOLD_MS)),
+            }),
+            location: place.map(|p| Place { id: p.id, display_name: Some(p.display_name).filter(|n| !n.is_empty()) }),
+        }
+    }
+
+    /// What the others should learn about at once.
+    fn urgent(&self) -> (String, bool) {
+        (self.condition.clone(), self.ship.as_ref().is_some_and(|s| s.under_fire == Some(true)))
+    }
+}
+
+/// Decides when the own status goes out.
+#[derive(Default)]
+struct Publisher {
+    last: Option<(Instant, (String, bool))>,
+}
+
+impl Publisher {
+    fn due(&mut self, status: &MemberStatus, now: Instant) -> bool {
+        let urgent = status.urgent();
+        let due = match &self.last {
+            None => true,
+            Some((at, sent)) => {
+                let since = now - *at;
+                since >= PUBLISH_EVERY || (*sent != urgent && since >= PUBLISH_GAP)
+            }
+        };
+        if due {
+            self.last = Some((now, urgent));
+        }
+        due
+    }
+}
+
+/// Kept in `squad.json`. Whether sharing is on is left out on purpose.
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+struct Settings {
+    share_location: bool,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -178,6 +260,25 @@ pub struct Status {
     pub problem: Option<String>,
     /// The connected account's user ID.
     pub me: Option<String>,
+    /// The player's own status goes to the squad.
+    pub sharing: bool,
+    /// ... with the place they are in.
+    pub share_location: bool,
+    /// Star Citizen is running; sharing needs it.
+    pub game: bool,
+    /// The game is sending the player's status, so there is something to share.
+    pub playing: bool,
+}
+
+impl Status {
+    /// Takes over a squad. Sharing was meant for the old one, so it ends when
+    /// the squad is another.
+    fn set_squad(&mut self, squad: Option<Squad>) {
+        if self.squad.as_ref().map(|q| &q.code) != squad.as_ref().map(|q| &q.code) {
+            self.sharing = false;
+        }
+        self.squad = squad;
+    }
 }
 
 struct State {
@@ -211,6 +312,16 @@ fn set_link(link: &'static str, problem: Option<String>) {
 
 fn current_code() -> Option<String> {
     with(|s| s.squad.as_ref().map(|q| q.code.clone())).flatten()
+}
+
+/// The game was started or closed. Closing it ends the sharing.
+pub fn game_changed(running: bool) {
+    with(|s| {
+        s.game = running;
+        s.playing &= running;
+        s.sharing &= running;
+    });
+    emit();
 }
 
 /// The account was connected or disconnected, or the squad changed.
@@ -262,13 +373,13 @@ fn note(e: &ApiError) {
     with(|s| match e {
         ApiError::Unlinked => {
             s.access = "unlinked";
-            s.squad = None;
+            s.set_squad(None);
             s.me = None;
         }
         ApiError::NoScope => {
             let asks = auth::scopes().split(' ').any(|x| x == SCOPE);
             s.access = if asks { "no-scope" } else { "unavailable" };
-            s.squad = None;
+            s.set_squad(None);
         }
         _ => {}
     });
@@ -310,7 +421,8 @@ async fn call(app: &AppHandle, method: reqwest::Method, path: &str) -> Result<Op
 fn store(rest: Option<RestSquad>) {
     with(|s| {
         s.access = "ready";
-        s.squad = rest.map(|r| Squad::merge(r, s.squad.as_ref(), Utc::now()));
+        let squad = rest.map(|r| Squad::merge(r, s.squad.as_ref(), Utc::now()));
+        s.set_squad(squad);
     });
     emit();
 }
@@ -326,7 +438,7 @@ async fn refresh(app: &AppHandle) -> Result<(), ApiError> {
         Err(ApiError::NotFound) => {
             with(|s| {
                 s.access = "unavailable";
-                s.squad = None;
+                s.set_squad(None);
             });
             emit();
             Err(ApiError::Other("Fleetyards doesn't offer squads yet.".into()))
@@ -398,7 +510,9 @@ async fn follow(app: &AppHandle, code: &str, fresh: bool, live: &mut bool) -> En
     let id = serde_json::json!({ "channel": "SquadStatusChannel", "code": code }).to_string();
     let mut deadline = Instant::now() + SILENCE;
     let mut dirty = false;
-    let mut tick = tokio::time::interval(EMIT_EVERY);
+    let mut confirmed = false;
+    let mut publisher = Publisher::default();
+    let mut tick = tokio::time::interval(TICK);
     let wake = &STATE.get().expect("started").wake;
     loop {
         let msg = tokio::select! {
@@ -416,8 +530,29 @@ async fn follow(app: &AppHandle, code: &str, fresh: bool, live: &mut bool) -> En
                 return End::Changed;
             }
             _ = tick.tick() => {
-                if std::mem::take(&mut dirty) {
+                let own = vitals::current();
+                let playing = own.is_some();
+                let (sharing, place, changed) = with(|s| {
+                    let changed = std::mem::replace(&mut s.playing, playing) != playing;
+                    // Never to a squad other than the one it was switched on for.
+                    let here = s.squad.as_ref().is_some_and(|q| q.code == code);
+                    (s.sharing && here, s.share_location, changed)
+                })
+                .unwrap_or_default();
+                if std::mem::take(&mut dirty) || changed {
                     emit();
+                }
+                if !(confirmed && sharing) {
+                    publisher = Publisher::default();
+                } else if let Some((v, at)) = own {
+                    let status = MemberStatus::new(&v, at.filter(|_| place), Utc::now());
+                    if publisher.due(&status, Instant::now()) {
+                        let data = serde_json::json!({ "action": "publish", "status": status }).to_string();
+                        let msg = serde_json::json!({ "command": "message", "identifier": id, "data": data }).to_string();
+                        if let Err(e) = ws.send(Message::text(msg)).await {
+                            return lost(e);
+                        }
+                    }
                 }
                 continue;
             }
@@ -439,6 +574,7 @@ async fn follow(app: &AppHandle, code: &str, fresh: bool, live: &mut bool) -> En
                     let _ = ws.close(None).await;
                     return End::Changed;
                 }
+                confirmed = true;
                 set_link("live", None);
             }
             // Not a member any more, or the squad has expired. The next round asks which.
@@ -457,7 +593,7 @@ async fn follow(app: &AppHandle, code: &str, fresh: bool, live: &mut bool) -> En
                     let q = s.squad.as_mut().filter(|q| q.code == code)?;
                     let gone = q.receive(m, Utc::now()).as_deref() == Some(a.user_id.as_str());
                     if gone {
-                        s.squad = None;
+                        s.set_squad(None);
                     }
                     Some(gone)
                 })
@@ -533,7 +669,18 @@ async fn run(app: AppHandle) {
 }
 
 pub fn start(app: &AppHandle) {
-    let status = Status { access: "unlinked", squad: None, link: "off", problem: None, me: None };
+    let settings: Settings = sync::load(sync::file(app, true, "squad.json"));
+    let status = Status {
+        access: "unlinked",
+        squad: None,
+        link: "off",
+        problem: None,
+        me: None,
+        sharing: false,
+        share_location: settings.share_location,
+        game: vitals::game(),
+        playing: false,
+    };
     let _ = STATE.set(State { app: app.clone(), status: Mutex::new(status), wake: Notify::new() });
     tauri::async_runtime::spawn(run(app.clone()));
 }
@@ -604,9 +751,109 @@ pub async fn squad_leave(app: AppHandle) -> Cmd {
     }
 }
 
+/// Switches sharing the own status with the current squad on or off.
+#[tauri::command]
+pub fn squad_set_sharing(on: bool) -> Cmd {
+    let game = vitals::game();
+    with(|s| {
+        s.game = game;
+        match (on, s.squad.is_some(), game) {
+            (false, ..) => s.sharing = false,
+            (true, true, true) => s.sharing = true,
+            (true, false, _) => return Err("Join a squad first.".to_string()),
+            (true, _, false) => return Err("Start Star Citizen first.".to_string()),
+        }
+        Ok(())
+    })
+    .unwrap_or(Ok(()))?;
+    emit();
+    snapshot()
+}
+
+#[tauri::command]
+pub fn squad_set_location(app: AppHandle, on: bool) -> Cmd {
+    with(|s| s.share_location = on);
+    if let Some(p) = sync::file(&app, true, "squad.json") {
+        let _ = std::fs::write(p, serde_json::to_vec_pretty(&Settings { share_location: on }).unwrap_or_default());
+    }
+    emit();
+    snapshot()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn vitals(now: DateTime<Utc>, hit_ms_ago: Option<i64>) -> Vitals {
+        Vitals {
+            live: true,
+            condition: Condition::Ok,
+            health: Some(vitals::Gauge { current: 81.23456, max: 100.0 }),
+            hunger: Some(vitals::Gauge { current: 0.5, max: 1.0 }),
+            heart_rate: Some(71.6),
+            radiation: Some(3.0),
+            ship: Some(vitals::Ship {
+                class_name: "ANVL_Carrack".into(),
+                hull: Some(0.5),
+                shields: None,
+                last_hit: hit_ms_ago.map(|ms| now - chrono::Duration::milliseconds(ms)),
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn only_the_documented_fields_are_shared() {
+        let now = Utc::now();
+        let json = serde_json::to_value(MemberStatus::new(&vitals(now, Some(4000)), None, now)).unwrap();
+        let keys: Vec<_> = json.as_object().unwrap().keys().map(String::as_str).collect();
+        let mut expected = ["condition", "since", "health", "oxygen", "heartRate", "breathable", "ship", "location"];
+        expected.sort();
+        let mut keys = keys;
+        keys.sort();
+        assert_eq!(keys, expected);
+        assert_eq!(json["ship"]["underFire"], true);
+        assert_eq!(json["heartRate"], 72.0);
+        assert!(json["location"].is_null());
+        let later = MemberStatus::new(&vitals(now, Some(5000)), None, now);
+        assert_eq!(later.ship.unwrap().under_fire, Some(false));
+    }
+
+    #[test]
+    fn publishes_each_second_and_at_once_when_urgent() {
+        let now = Utc::now();
+        let ok = MemberStatus::new(&vitals(now, None), None, now);
+        let down = MemberStatus { condition: "downed".into(), ..ok.clone() };
+        let t = Instant::now();
+        let at = |ms| t + Duration::from_millis(ms);
+        let mut p = Publisher::default();
+        assert!(p.due(&ok, at(0)));
+        assert!(!p.due(&ok, at(750)));
+        assert!(p.due(&ok, at(1000)));
+        assert!(!p.due(&down, at(1250)));
+        assert!(p.due(&down, at(1500)));
+        assert!(!p.due(&down, at(2000)));
+    }
+
+    #[test]
+    fn sharing_ends_with_the_squad() {
+        let squad = |code: &str| Some(Squad { code: code.into(), members: Vec::new() });
+        let mut s = Status {
+            access: "ready",
+            squad: squad("ABC234"),
+            link: "live",
+            problem: None,
+            me: None,
+            sharing: true,
+            share_location: true,
+            game: true,
+            playing: true,
+        };
+        s.set_squad(squad("ABC234"));
+        assert!(s.sharing);
+        s.set_squad(squad("XYZ789"));
+        assert!(!s.sharing);
+    }
 
     fn rest(code: &str, members: &str) -> RestSquad {
         serde_json::from_str(&format!(r#"{{"code":"{code}","createdById":"1","expiresAt":null,"members":[{members}]}}"#)).unwrap()

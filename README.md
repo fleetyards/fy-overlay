@@ -39,8 +39,9 @@ ship's hit light was last on.
 
 The squad button in the top bar creates a squad or joins one by its 6-character
 code, and shows the members' live status: condition, health, ship, hull, shields
-and "Under fire". A squad joined on the website shows up too. The overlay
-doesn't share your own status yet. It needs a Fleetyards with
+and "Under fire". A squad joined on the website shows up too. Your own
+status is only shared while you switch it on, and that ends when the game closes
+or you leave the squad; where you are is a separate switch. Squads need a Fleetyards with
 [fleetyards/fleetyards#6819](https://github.com/fleetyards/fleetyards/pull/6819);
 until then, [scripts/mock-fleetyards](scripts/mock-fleetyards/README.md) stands in.
 

@@ -92,6 +92,8 @@ pub fn run() {
             squad::squad_create,
             squad::squad_join,
             squad::squad_leave,
+            squad::squad_set_sharing,
+            squad::squad_set_location,
             inspector::telemetry_open_dashboard,
             inspector::telemetry_snapshot,
             inspector::telemetry_set_recording,

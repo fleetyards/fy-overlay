@@ -278,7 +278,7 @@ struct Inner {
 
 pub struct SyncState(Arc<Mutex<Inner>>);
 
-fn file(app: &AppHandle, config: bool, name: &str) -> Option<PathBuf> {
+pub(crate) fn file(app: &AppHandle, config: bool, name: &str) -> Option<PathBuf> {
     let mut dir = if config { app.path().app_config_dir() } else { app.path().app_data_dir() }.ok()?;
     if let Some(p) = auth::profile() {
         dir = dir.join("profiles").join(p);
@@ -287,7 +287,7 @@ fn file(app: &AppHandle, config: bool, name: &str) -> Option<PathBuf> {
     Some(dir.join(name))
 }
 
-fn load<T: for<'de> Deserialize<'de> + Default>(path: Option<PathBuf>) -> T {
+pub(crate) fn load<T: for<'de> Deserialize<'de> + Default>(path: Option<PathBuf>) -> T {
     path.and_then(|p| std::fs::read(p).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()

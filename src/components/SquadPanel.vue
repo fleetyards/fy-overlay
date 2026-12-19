@@ -26,6 +26,10 @@ interface SquadStatus {
   link: "off" | "connecting" | "live";
   problem: string | null;
   me: string | null;
+  sharing: boolean;
+  shareLocation: boolean;
+  game: boolean;
+  playing: boolean;
 }
 
 // A member quiet for longer than this has stopped sending, like on the website.
@@ -67,6 +71,23 @@ async function copy() {
   } catch {
     error.value = "Could not copy the code.";
   }
+}
+
+// Says what is going out right now, not just what is switched on.
+const shareHint = computed(() => {
+  const s = status.value;
+  if (!s?.game) return "Start Star Citizen to share your status.";
+  if (!s.sharing) return "Off: the others see you as not sharing.";
+  if (!s.playing) return "On, but the game isn't sending your status right now.";
+  if (s.link !== "live") return "On, waiting for the connection.";
+  return "Your squad sees your status.";
+});
+
+// A checkbox flips by itself; put it back if the switch didn't take.
+async function toggle(cmd: string, e: Event, value: () => boolean) {
+  const box = e.target as HTMLInputElement;
+  await call(cmd, { on: box.checked });
+  box.checked = value();
 }
 
 const link = computed(() => {
@@ -168,7 +189,29 @@ onUnmounted(() => {
           </tr>
         </tbody>
       </table>
-      <p class="sub">The overlay doesn't share your own status yet, so you show up without one.</p>
+
+      <div class="squad__block">
+        <div class="label">Sharing</div>
+        <label class="check">
+          <input
+            type="checkbox"
+            :checked="status.sharing"
+            :disabled="busy || (!status.sharing && !status.game)"
+            @change="toggle('squad_set_sharing', $event, () => !!status?.sharing)"
+          />
+          Share my live status with this squad <span class="sub">(condition, health, oxygen, pulse, ship, hull, shields)</span>
+        </label>
+        <label class="check">
+          <input
+            type="checkbox"
+            :checked="status.shareLocation"
+            :disabled="busy"
+            @change="toggle('squad_set_location', $event, () => !!status?.shareLocation)"
+          />
+          Include where I am <span class="sub">(the place's name, never coordinates)</span>
+        </label>
+        <p class="sub">{{ shareHint }} Sharing ends when the game closes or you leave the squad.</p>
+      </div>
     </template>
 
     <template v-else>
