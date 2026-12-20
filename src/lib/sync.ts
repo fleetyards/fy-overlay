@@ -10,7 +10,7 @@ export interface SyncStatus {
   outdatedLogin: boolean;
   connecting: boolean;
   account: { username: string; rsiHandle: string | null } | null;
-  settings: { enabled: boolean; wallet: boolean; contract: boolean };
+  settings: { enabled: boolean; wallet: boolean; contract: boolean; blueprints: boolean };
   telemetry: {
     state: string;
     detail: string | null;
@@ -28,6 +28,8 @@ export interface SyncStatus {
   suggestions: { className: string; name: string; model: { id: string; name: string; slug: string } }[];
   unmatched: string[];
   rejected: { name: string; startedAt: string }[];
+  blueprintChoices: { name: string; options: { slug: string; name: string; owned: boolean }[] }[];
+  blueprintSync: { at: string; ok: boolean; message: string } | null;
 }
 
 export function useSync() {

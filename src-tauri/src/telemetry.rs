@@ -45,6 +45,8 @@ pub enum Event {
     Records(Vec<Output>),
     /// The in-game player name; compared with the Fleetyards RSI handle, never uploaded.
     Player(String),
+    /// The running game's `StarCitizen.exe`.
+    Game(PathBuf),
 }
 
 /// Runs for the app's lifetime.
@@ -58,6 +60,7 @@ pub async fn run(tx: mpsc::Sender<Event>) {
             let _ = tx.try_send(Event::Status(s));
         }
     };
+    let mut last_exe = PathBuf::new();
     loop {
         // FY_OVERLAY_TELEMETRY=host:port talks to that endpoint without looking for the
         // game process: for scripts/mock-game, which serves the 5.0 API from a recording.
@@ -71,6 +74,10 @@ pub async fn run(tx: mpsc::Sender<Event>) {
             tokio::time::sleep(Duration::from_secs(10)).await;
             continue;
         };
+        if fixed.is_none() && game.exe != last_exe {
+            last_exe = game.exe.clone();
+            let _ = tx.try_send(Event::Game(last_exe.clone()));
+        }
         let build = match &fixed {
             Some(_) => Build { version: "mock".into(), channel: "mock".into() },
             None => read_build(&game.exe),
@@ -321,6 +328,11 @@ fn read_build(exe: &Path) -> Build {
 pub struct Game {
     pub pid: u32,
     pub exe: PathBuf,
+}
+
+/// A file of the game, by its name in any case.
+pub fn resolve(root: &Path, file: &str) -> PathBuf {
+    sys::resolve(root, file)
 }
 
 pub fn game_running() -> bool {

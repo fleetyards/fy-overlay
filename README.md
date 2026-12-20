@@ -28,6 +28,12 @@ else sees them. The
 contract with Fleetyards is in [docs/game-sync.md](docs/game-sync.md); the
 Fleetyards side is [fleetyards/fleetyards#6631](https://github.com/fleetyards/fleetyards/issues/6631).
 
+It also adds the blueprints you received to your hangar. It reads them from the
+game's logs (`Game.log` and `logbackups/` of LIVE and HOTFIX) when it starts and
+when the game closes, so there is no folder to drop on the website. Only the
+blueprint names leave your computer. If a name stands for more than one
+blueprint, the sync page asks which one you got.
+
 ## Squads (preview)
 
 The **Squad** page creates a squad or joins one by its 6-character
@@ -192,6 +198,8 @@ The overlay has no analytics and no ads. This is all it sends over the internet:
   whether it was LIVE or PTU. This starts once you connect, and you can switch it
   off on the sync page. Your aUEC balance and your tracked contract are off by default and only
   sent if you switch them on; they only appear in the metrics on your own hangar page. A ship is only added to your hangar when you click the button.
+- **Received blueprints:** with a connected account, the names of the blueprints in your LIVE and
+  HOTFIX game logs. The rest of a log stays on your computer. You can switch it off on the sync page.
 - **While you play in a squad:** your condition, health, oxygen,
   heart rate and ship (with hull, shields and whether it is under fire) to the squad's members, through Fleetyards. You can
   switch that off on the squad page. Where you are is only sent if you switch it on.

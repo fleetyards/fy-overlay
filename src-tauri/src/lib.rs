@@ -1,4 +1,5 @@
 mod auth;
+mod blueprints;
 mod data;
 mod hotkey;
 mod inspector;
@@ -143,6 +144,7 @@ pub fn run() {
             sync::sync_choose_vehicle,
             sync::sync_add_vehicle,
             sync::sync_dismiss,
+            sync::sync_choose_blueprint,
             squad::squad_status,
             squad::squad_refresh,
             squad::squad_create,

@@ -7,7 +7,7 @@
 //! in-game player other than the account's RSI handle are never uploaded.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,6 +18,7 @@ use tokio::sync::{mpsc, Mutex};
 use uuid::Uuid;
 
 use crate::auth::{self, AuthError, Tokens};
+use crate::blueprints;
 use crate::session::{Contract, Output, Session, Wallet};
 use crate::telemetry::{self, Event, TelemetryStatus};
 
@@ -41,12 +42,144 @@ pub struct Settings {
     pub vehicle_choices: HashMap<String, String>,
     /// Class names the user doesn't want suggested for the hangar.
     pub dismissed: HashSet<String>,
+    /// Blueprints received in game, read from its logs.
+    pub blueprints: bool,
+    /// The folder that holds LIVE and the other channels, from the last time the game ran.
+    pub game_dir: Option<PathBuf>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { enabled: true, wallet: false, contract: false, vehicle_choices: HashMap::new(), dismissed: HashSet::new() }
+        Settings {
+            enabled: true,
+            wallet: false,
+            contract: false,
+            vehicle_choices: HashMap::new(),
+            dismissed: HashSet::new(),
+            blueprints: true,
+            game_dir: None,
+        }
     }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BlueprintOption {
+    pub slug: String,
+    pub name: String,
+    #[serde(default)]
+    pub owned: bool,
+}
+
+/// A name that more than one blueprint has, such as an armour's colourways.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BlueprintChoice {
+    pub name: String,
+    pub options: Vec<BlueprintOption>,
+}
+
+#[derive(Deserialize)]
+struct NameMatch {
+    name: String,
+    blueprints: Vec<BlueprintOption>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+struct BlueprintState {
+    /// Name keys that are in the hangar, or that the user picked a blueprint for.
+    done: HashSet<String>,
+    /// Names Fleetyards doesn't know yet. Looked up again on every read, since the catalogue grows.
+    unmatched: Vec<String>,
+    /// Name keys already reported to Fleetyards as missing.
+    reported: HashSet<String>,
+    choices: Vec<BlueprintChoice>,
+    /// Logs in logbackups/ already read, with their size; the game doesn't write to them any more.
+    read: HashMap<PathBuf, u64>,
+}
+
+/// What one answer of `blueprint-imports/match` leads to.
+#[derive(Default, Debug, PartialEq)]
+struct BlueprintPlan {
+    slugs: Vec<String>,
+    /// Names that are settled: imported now or already in the hangar.
+    done: Vec<String>,
+    unmatched: Vec<String>,
+    choices: Vec<BlueprintChoice>,
+}
+
+impl BlueprintPlan {
+    fn new(matches: Vec<NameMatch>) -> Self {
+        let mut plan = BlueprintPlan::default();
+        for m in matches {
+            match m.blueprints.as_slice() {
+                [] => plan.unmatched.push(m.name),
+                [one] => {
+                    if !one.owned && !plan.slugs.contains(&one.slug) {
+                        plan.slugs.push(one.slug.clone());
+                    }
+                    plan.done.push(m.name);
+                }
+                all if all.iter().all(|b| b.owned) => plan.done.push(m.name),
+                _ => plan.choices.push(BlueprintChoice { name: m.name, options: m.blueprints }),
+            }
+        }
+        plan
+    }
+}
+
+/// What a read of the logs found.
+struct LogNames {
+    names: Vec<String>,
+    name_keys: Vec<(String, Vec<String>)>,
+    read: HashMap<PathBuf, u64>,
+}
+
+/// Reads the LIVE and HOTFIX logs under `install`, skipping backups in `read`.
+/// `extra` are names from earlier reads that are looked up again.
+fn read_logs(install: &Path, read: &HashMap<PathBuf, u64>, extra: Vec<String>) -> LogNames {
+    let channels = blueprints::channel_dirs(install);
+    let mut translation = blueprints::Translation::default();
+    for file in channels.iter().flat_map(|c| blueprints::translation_files(c)) {
+        if let Ok(f) = std::fs::File::open(&file) {
+            translation.read(f);
+        }
+    }
+    let markers = blueprints::Markers::new(&translation.markers);
+    let mut found = Vec::new();
+    let mut done = HashMap::new();
+    for channel in &channels {
+        let current = crate::telemetry::resolve(channel, "Game.log");
+        for log in blueprints::log_files(channel) {
+            let size = std::fs::metadata(&log).map(|m| m.len()).unwrap_or(0);
+            let backup = log != current;
+            if backup && read.get(&log) == Some(&size) {
+                continue;
+            }
+            match blueprints::read_log(&log, &markers) {
+                Ok(receipts) => {
+                    found.extend(receipts.into_iter().map(|r| r.name));
+                    if backup {
+                        done.insert(log, size);
+                    }
+                }
+                Err(e) => eprintln!("[sync] could not read {}: {e}", log.display()),
+            }
+        }
+    }
+    let names = blueprints::unique_names(extra.iter().chain(&found).map(String::as_str));
+    let name_keys = names.iter().filter_map(|n| Some((n.clone(), translation.keys_for(n)?.to_vec()))).collect();
+    LogNames { names, name_keys, read: done }
+}
+
+/// Where the launcher installs the game unless told otherwise.
+fn default_game_dir() -> Option<PathBuf> {
+    if cfg!(windows) {
+        let dir = PathBuf::from(r"C:\Program Files\Roberts Space Industries\StarCitizen");
+        return dir.is_dir().then_some(dir);
+    }
+    None
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -119,6 +252,7 @@ struct Queue {
     unmatched: Vec<String>,
     rejected: Vec<Rejected>,
     last_slow_flush: Option<DateTime<Utc>>,
+    blueprints: BlueprintState,
 }
 
 impl Queue {
@@ -225,6 +359,8 @@ pub struct Status {
     pub suggestions: Vec<Suggestion>,
     pub unmatched: Vec<String>,
     pub rejected: Vec<Rejected>,
+    pub blueprint_choices: Vec<BlueprintChoice>,
+    pub blueprint_sync: Option<LastSync>,
 }
 
 #[derive(Serialize)]
@@ -276,6 +412,8 @@ struct Inner {
     last_sync: Option<LastSync>,
     next_attempt: DateTime<Utc>,
     backoff: i64,
+    blueprint_sync: Option<LastSync>,
+    reading_logs: bool,
 }
 
 pub struct SyncState(Arc<Mutex<Inner>>);
@@ -343,6 +481,8 @@ impl Inner {
                 .filter(|r| (Utc::now() - r.at).num_days() < REJECTED_DAYS)
                 .cloned()
                 .collect(),
+            blueprint_choices: self.queue.blueprints.choices.clone(),
+            blueprint_sync: self.blueprint_sync.clone(),
         }
     }
 
@@ -567,6 +707,80 @@ impl Inner {
         self.save_queue();
     }
 
+    async fn put_json(&mut self, path: &str, body: serde_json::Value) -> Result<reqwest::Response, String> {
+        let token = self.access_token().await?;
+        let res = self
+            .http()
+            .put(format!("{}{path}", auth::api_base()))
+            .bearer_auth(token)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("Fleetyards is not reachable: {e}"))?;
+        match res.status().as_u16() {
+            200..=299 => Ok(res),
+            401 => {
+                self.tokens = None;
+                Err("Fleetyards refused the login; retrying with a fresh token.".into())
+            }
+            403 => Err("The login lacks the permission to change your hangar. Update its permissions above.".into()),
+            status => Err(format!("Fleetyards: HTTP {status}")),
+        }
+    }
+
+    async fn import_blueprints(&mut self, slugs: &[String], unmatched: &[String]) -> Result<usize, String> {
+        #[derive(Deserialize)]
+        struct Imported {
+            imported: usize,
+        }
+        let body = serde_json::json!({ "slugs": slugs, "unmatchedNames": unmatched });
+        let res = self.put_json("/hangar/blueprint-imports", body).await?;
+        Ok(res.json::<Imported>().await.map_err(|e| format!("unexpected answer from Fleetyards: {e}"))?.imported)
+    }
+
+    /// Looks up what the logs found and imports every name that means one blueprint.
+    async fn sync_blueprints(&mut self, found: LogNames) -> Result<String, String> {
+        let state = &self.queue.blueprints;
+        let waiting: HashSet<String> = state.choices.iter().map(|c| blueprints::name_key(&c.name)).collect();
+        let names: Vec<String> = found
+            .names
+            .into_iter()
+            .filter(|n| {
+                let key = blueprints::name_key(n);
+                !state.done.contains(&key) && !waiting.contains(&key)
+            })
+            .collect();
+        if names.is_empty() {
+            self.queue.blueprints.read.extend(found.read);
+            return Ok("no new blueprints".into());
+        }
+        let name_keys: Vec<serde_json::Value> = found
+            .name_keys
+            .iter()
+            .filter(|(n, _)| names.contains(n))
+            .map(|(name, keys)| serde_json::json!({ "name": name, "keys": keys }))
+            .collect();
+        let mut body = serde_json::json!({ "names": names });
+        if !name_keys.is_empty() {
+            body["nameKeys"] = name_keys.into();
+        }
+        let res = self.put_json("/hangar/blueprint-imports/match", body).await?;
+        let matches: Vec<NameMatch> = res.json().await.map_err(|e| format!("unexpected answer from Fleetyards: {e}"))?;
+        let plan = BlueprintPlan::new(matches);
+
+        let state = &self.queue.blueprints;
+        let report: Vec<String> = plan.unmatched.iter().filter(|n| !state.reported.contains(&blueprints::name_key(n))).cloned().collect();
+        let imported = if plan.slugs.is_empty() && report.is_empty() { 0 } else { self.import_blueprints(&plan.slugs, &report).await? };
+
+        let state = &mut self.queue.blueprints;
+        state.done.extend(plan.done.iter().map(|n| blueprints::name_key(n)));
+        state.reported.extend(report.iter().map(|n| blueprints::name_key(n)));
+        state.unmatched = plan.unmatched;
+        state.choices.extend(plan.choices);
+        state.read.extend(found.read);
+        Ok(format!("{imported} blueprint{} added to your hangar", if imported == 1 { "" } else { "s" }))
+    }
+
     /// Sessions waiting on `class` go out again with `vehicle_id`.
     fn release(&mut self, class: &str, vehicle_id: Option<&str>) {
         for i in self.queue.items.iter_mut().filter(|i| i.session.class_name == class && i.state != ItemState::Pending) {
@@ -575,6 +789,44 @@ impl Inner {
         }
         self.next_attempt = Utc::now();
     }
+}
+
+/// Reads the game logs and imports the blueprints in them. The logs run to
+/// hundreds of megabytes, so they're read without holding the lock.
+async fn read_blueprints(inner: Arc<Mutex<Inner>>) {
+    let (install, read, extra) = {
+        let mut s = inner.lock().await;
+        if !s.linked || !s.settings.blueprints || s.reading_logs {
+            return;
+        }
+        let Some(install) = s.settings.game_dir.clone().or_else(default_game_dir) else { return };
+        s.reading_logs = true;
+        (install, s.queue.blueprints.read.clone(), s.queue.blueprints.unmatched.clone())
+    };
+    let found = tauri::async_runtime::spawn_blocking(move || read_logs(&install, &read, extra)).await;
+    let mut s = inner.lock().await;
+    s.reading_logs = false;
+    let Ok(found) = found else { return };
+    // Switched off or disconnected while the logs were read.
+    if !s.linked || !s.settings.blueprints {
+        return;
+    }
+    let result = s.sync_blueprints(found).await;
+    s.blueprint_sync = Some(match result {
+        Ok(message) => LastSync { at: Utc::now(), ok: true, message },
+        Err(message) => LastSync { at: Utc::now(), ok: false, message },
+    });
+    s.save_queue();
+    s.emit();
+}
+
+fn spawn_read_blueprints(inner: &Arc<Mutex<Inner>>) {
+    tauri::async_runtime::spawn(read_blueprints(inner.clone()));
+}
+
+/// `<install>/<CHANNEL>/Bin64/StarCitizen.exe` → `<install>`.
+fn install_dir(exe: &Path) -> Option<PathBuf> {
+    Some(exe.parent()?.parent()?.parent()?.to_path_buf())
 }
 
 pub fn start(app: &AppHandle) {
@@ -595,6 +847,8 @@ pub fn start(app: &AppHandle) {
         last_sync: None,
         next_attempt: Utc::now(),
         backoff: 0,
+        blueprint_sync: None,
+        reading_logs: false,
     }));
     app.manage(SyncState(inner.clone()));
 
@@ -611,6 +865,7 @@ pub fn start(app: &AppHandle) {
             }
             s.emit();
         }
+        spawn_read_blueprints(&inner);
         let mut tick = tokio::time::interval(Duration::from_secs(60));
         loop {
             tokio::select! {
@@ -618,7 +873,21 @@ pub fn start(app: &AppHandle) {
                     let Some(ev) = ev else { break };
                     let mut s = inner.lock().await;
                     match ev {
-                        Event::Status(t) => s.telemetry = t,
+                        Event::Status(t) => {
+                            // The game closed: its last session's log is complete.
+                            if t.state == "no-game" && s.telemetry.state != "no-game" {
+                                spawn_read_blueprints(&inner);
+                            }
+                            s.telemetry = t;
+                        }
+                        Event::Game(exe) => {
+                            let dir = install_dir(&exe);
+                            if dir.is_some() && dir != s.settings.game_dir {
+                                s.settings.game_dir = dir;
+                                s.save_settings();
+                                spawn_read_blueprints(&inner);
+                            }
+                        }
                         Event::Player(p) => {
                             s.player = p;
                             s.blocked = s.upload_blocker();
@@ -726,6 +995,9 @@ pub async fn sync_connect(app: AppHandle, state: tauri::State<'_, SyncState>) ->
         Err(e) => Err(e.to_string()),
     };
     s.emit();
+    if out.is_ok() {
+        spawn_read_blueprints(&state.0);
+    }
     out.map(|_| s.status())
 }
 
@@ -746,6 +1018,7 @@ pub struct Toggles {
     enabled: bool,
     wallet: bool,
     contract: bool,
+    blueprints: bool,
 }
 
 #[tauri::command]
@@ -754,6 +1027,8 @@ pub async fn sync_set_settings(state: tauri::State<'_, SyncState>, toggles: Togg
     s.settings.enabled = toggles.enabled;
     s.settings.wallet = toggles.wallet;
     s.settings.contract = toggles.contract;
+    let read_logs = toggles.blueprints && !s.settings.blueprints;
+    s.settings.blueprints = toggles.blueprints;
     // Switching something off also drops what was waiting for it.
     if !toggles.enabled {
         s.queue.items.clear();
@@ -766,10 +1041,17 @@ pub async fn sync_set_settings(state: tauri::State<'_, SyncState>, toggles: Togg
     if !toggles.contract {
         s.queue.contract = None;
     }
+    if !toggles.blueprints {
+        s.queue.blueprints.choices.clear();
+        s.blueprint_sync = None;
+    }
     s.blocked = s.upload_blocker();
     s.save_settings();
     s.save_queue();
     s.emit();
+    if read_logs {
+        spawn_read_blueprints(&state.0);
+    }
     Ok(s.status())
 }
 
@@ -778,6 +1060,7 @@ pub async fn sync_now(state: tauri::State<'_, SyncState>) -> Cmd<Status> {
     let mut s = state.0.lock().await;
     s.flush(true).await;
     s.emit();
+    spawn_read_blueprints(&state.0);
     Ok(s.status())
 }
 
@@ -846,6 +1129,24 @@ pub async fn sync_dismiss(state: tauri::State<'_, SyncState>, class_name: String
     Ok(s.status())
 }
 
+/// `slugs`: the blueprints the user received under `name`; empty for none of them.
+#[tauri::command]
+pub async fn sync_choose_blueprint(state: tauri::State<'_, SyncState>, name: String, slugs: Vec<String>) -> Cmd<Status> {
+    let mut s = state.0.lock().await;
+    let choice = s.queue.blueprints.choices.iter().find(|c| c.name == name).cloned().ok_or("That question is gone.")?;
+    if slugs.iter().any(|slug| !choice.options.iter().any(|o| &o.slug == slug)) {
+        return Err("That blueprint isn't one of the options.".into());
+    }
+    if !slugs.is_empty() {
+        s.import_blueprints(&slugs, &[]).await?;
+    }
+    s.queue.blueprints.choices.retain(|c| c.name != name);
+    s.queue.blueprints.done.insert(blueprints::name_key(&name));
+    s.save_queue();
+    s.emit();
+    Ok(s.status())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -900,6 +1201,60 @@ mod tests {
         let (mut q, id) = queue();
         assert!(!answer(&mut q, id, r#""status":"somethingNew","candidates":[]"#));
         assert_eq!(q.pending(), 1);
+    }
+
+    /// Answers in the shape `PUT /v1/hangar/blueprint-imports/match` sends.
+    fn plan(json: &str) -> BlueprintPlan {
+        BlueprintPlan::new(serde_json::from_str(json).unwrap())
+    }
+
+    #[test]
+    fn a_name_with_one_blueprint_is_imported_unless_owned() {
+        let p = plan(
+            r#"[{"name":"5CA 'Akura'","blueprints":[{"slug":"akura","name":"5CA 'Akura'","owned":false,"wanted":true}]},
+                {"name":"Rifle","blueprints":[{"slug":"rifle","name":"Rifle","owned":true,"wanted":false}]}]"#,
+        );
+        assert_eq!(p.slugs, ["akura"]);
+        assert_eq!(p.done, ["5CA 'Akura'", "Rifle"]);
+        assert!(p.unmatched.is_empty() && p.choices.is_empty());
+    }
+
+    #[test]
+    fn a_shared_name_is_asked_about_and_an_unknown_one_reported() {
+        let p = plan(
+            r#"[{"name":"Argus Helmet","blueprints":[{"slug":"a","name":"Argus Helmet","owned":false,"wanted":false},{"slug":"b","name":"Argus Helmet","owned":true,"wanted":false}]},
+                {"name":"Owned Twice","blueprints":[{"slug":"c","name":"Owned Twice","owned":true,"wanted":false},{"slug":"d","name":"Owned Twice","owned":true,"wanted":false}]},
+                {"name":"Nothing Like It","blueprints":[]}]"#,
+        );
+        assert!(p.slugs.is_empty());
+        assert_eq!(p.choices.len(), 1);
+        assert_eq!(p.choices[0].options.len(), 2);
+        assert_eq!(p.done, ["Owned Twice"]);
+        assert_eq!(p.unmatched, ["Nothing Like It"]);
+    }
+
+    #[test]
+    fn older_settings_read_blueprints_by_default() {
+        let s: Settings = serde_json::from_str(r#"{"enabled":true,"wallet":true}"#).unwrap();
+        assert!(s.blueprints && s.wallet && !s.contract);
+    }
+
+    #[test]
+    fn reads_the_logs_of_live_and_hotfix_only() {
+        let install = std::env::temp_dir().join(format!("fy-overlay-install-{}", std::process::id()));
+        let line = |name: &str| format!("<x> [Notice] <SHUDEvent_OnNotification> Added notification \"Received Blueprint: {name}: \" [1] to queue.");
+        for (channel, name) in [("LIVE", "Aspis"), ("HOTFIX", "Aither"), ("PTU", "Ptu Only")] {
+            let dir = install.join(channel).join("logbackups");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(install.join(channel).join("Game.log"), line(name)).unwrap();
+            std::fs::write(dir.join("old.log"), line("Old")).unwrap();
+        }
+        let found = read_logs(&install, &HashMap::new(), vec!["Earlier".into()]);
+        assert_eq!(found.names, ["Earlier", "Old", "Aspis", "Aither"]);
+        // Backups are only read once; Game.log every time.
+        let again = read_logs(&install, &found.read, Vec::new());
+        assert_eq!(again.names, ["Aspis", "Aither"]);
+        std::fs::remove_dir_all(install).unwrap();
     }
 
     #[test]
