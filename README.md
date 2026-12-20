@@ -87,8 +87,25 @@ From the [latest release](https://github.com/fleetyards/fy-overlay/releases/late
 
 - `Fleetyards-Overlay.AppImage` runs on any distribution with glibc 2.35 or newer and
   updates itself. Make it executable and start it: `chmod +x Fleetyards-Overlay.AppImage`.
-- `Fleetyards-Overlay.deb` and `Fleetyards-Overlay.rpm` use your system's WebKitGTK. They don't update
-  themselves. Try them if the AppImage's windows stay empty.
+- `Fleetyards-Overlay.deb` and `Fleetyards-Overlay.rpm` use your system's WebKitGTK. Try them if the
+  AppImage's windows stay empty. To get updates with your other packages, install from the
+  repository instead:
+
+**Debian, Ubuntu and derivatives**
+
+```
+sudo mkdir -p /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/fleetyards-overlay.asc https://fleetyards.github.io/fy-overlay/fleetyards-overlay.asc
+echo "deb [signed-by=/etc/apt/keyrings/fleetyards-overlay.asc] https://fleetyards.github.io/fy-overlay/deb ./" | sudo tee /etc/apt/sources.list.d/fleetyards-overlay.list
+sudo apt update && sudo apt install fleetyards-overlay
+```
+
+**Fedora and other dnf-based distributions**
+
+```
+sudo curl -fsSLo /etc/yum.repos.d/fleetyards-overlay.repo https://fleetyards.github.io/fy-overlay/rpm/fleetyards-overlay.repo
+sudo dnf install fleetyards-overlay
+```
 
 The overlay finds Star Citizen in Wine and Proton by itself, including its telemetry port and
 passphrase. Saving the login needs a password store: GNOME Keyring, KWallet or another Secret Service.
