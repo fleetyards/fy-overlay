@@ -48,6 +48,8 @@ It is read again on every connection attempt, and only sent to the local game.
 - Nothing is collected while no account is connected or the flights toggle is off.
   Switching a toggle off drops whatever was waiting for it.
 - The aUEC balance and the tracked contract are only collected with their own toggles on.
+  Both are off by default. Fleetyards only shows them to the account owner, in the
+  metrics on their hangar page.
 - The in-game player name is never uploaded. Sessions carry it locally and are
   dropped if it isn't the account's RSI handle. With no RSI handle on the
   account, nothing is uploaded. If the game sends no name, the session is

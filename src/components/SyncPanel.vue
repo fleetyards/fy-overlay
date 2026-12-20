@@ -87,8 +87,20 @@ const lastSync = computed(() => {
 
     <h2>What is synced</h2>
     <SettingRow title="Flights and where you left your ships" hint="Private log entries and the ship's location" :on="status.settings.enabled" :disabled="busy" @change="setToggle('enabled', $event)" />
-    <SettingRow title="aUEC balance" hint="Only you see it" :on="status.settings.wallet" :disabled="busy" @change="setToggle('wallet', $event)" />
-    <SettingRow title="Tracked contract" hint="Only you see it" :on="status.settings.contract" :disabled="busy" @change="setToggle('contract', $event)" />
+    <SettingRow
+      title="aUEC balance"
+      hint="Optional, off by default. Shows your balance in the metrics on your own hangar page. Only you see it."
+      :on="status.settings.wallet"
+      :disabled="busy"
+      @change="setToggle('wallet', $event)"
+    />
+    <SettingRow
+      title="Tracked contract"
+      hint="Optional, off by default. Shows the contract you track and its progress in the metrics on your own hangar page. Only you see it."
+      :on="status.settings.contract"
+      :disabled="busy"
+      @change="setToggle('contract', $event)"
+    />
     <p class="sub never">
       Never synced: live flight data, health, weapons, crime stat, performance, shard, your in-game name. While you are in a squad, it sees your live
       status unless you switch that off on the squad page.
