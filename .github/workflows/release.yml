@@ -130,3 +130,24 @@ jobs:
           git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Packages for $TAG"
           git push --force "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" gh-pages
+
+  # Last, so the message only goes out once the downloads are there.
+  notify-discord:
+    needs: publish
+    runs-on: ubuntu-latest
+    environment: Live
+    env:
+      DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+      RELEASE_URL: ${{ github.event.release.html_url }}
+      RELEASE_BODY: ${{ github.event.release.body }}
+    steps:
+      - run: |
+          jq -n '{
+            embeds: [{
+              title: "Fleetyards Overlay \(env.TAG) released!",
+              url: env.RELEASE_URL,
+              description: "\(env.RELEASE_BODY | .[:1500])\n\n[Download for Windows and Linux](https://fleetyards.net/overlay/)",
+              color: 3066993
+            }]
+          }' > payload.json
+          curl -sSf -X POST "$DISCORD_WEBHOOK" -H "Content-Type: application/json" -d @payload.json
