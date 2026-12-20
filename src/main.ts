@@ -1,4 +1,6 @@
 import { createApp } from "vue";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import App from "./App.vue";
 import AppWindow from "./AppWindow.vue";
@@ -10,3 +12,9 @@ import "./style.css";
 // game ("main"), the vitals HUD and the telemetry dashboard.
 const WINDOWS: Record<string, object> = { app: AppWindow, telemetry: TelemetryDashboard, vitals: VitalsHud };
 createApp(WINDOWS[getCurrentWindow().label] ?? App).mount("#app");
+
+// A desktop that can't show see-through windows paints black around rounded
+// corners, so the overlays get square ones there.
+const transparent = (on: boolean) => document.documentElement.classList.toggle("opaque", !on);
+listen<boolean>("transparent", (e) => transparent(e.payload));
+invoke<boolean>("app_transparent").then(transparent);

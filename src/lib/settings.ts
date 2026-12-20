@@ -1,3 +1,5 @@
+export const LINUX = navigator.userAgent.includes("Linux");
+
 // Mirrors window::Settings in src-tauri/src/window.rs.
 export interface AppSettings {
   version: string;
@@ -13,4 +15,12 @@ export interface Hotkey {
   shift: boolean;
   alt: boolean;
   label: string;
+}
+
+// Mirrors DesktopShortcut in src-tauri/src/hotkey/linux.rs.
+export interface DesktopShortcut {
+  state: "unavailable" | "off" | "on";
+  trigger: string;
+  configurable: boolean;
+  command: string;
 }

@@ -16,6 +16,10 @@ use tonic::transport::{Channel, Endpoint};
 
 use crate::session::{Build, Output, Tracker};
 
+#[cfg_attr(windows, path = "telemetry/windows.rs")]
+#[cfg_attr(not(windows), path = "telemetry/linux.rs")]
+mod sys;
+
 pub mod pb {
     tonic::include_proto!("sc.game.telemetry.v1");
 }
@@ -124,7 +128,7 @@ struct GameConfig {
 fn read_config(exe: &Path) -> GameConfig {
     let Some(root) = exe.parent().and_then(Path::parent) else { return GameConfig::default() };
     let mut cfg = GameConfig { root: Some(root.to_path_buf()), ..Default::default() };
-    let Ok(text) = std::fs::read_to_string(root.join("user.cfg")) else { return cfg };
+    let Ok(text) = std::fs::read_to_string(sys::resolve(root, "user.cfg")) else { return cfg };
     for line in text.lines() {
         let line = line.split([';']).next().unwrap_or("").trim();
         let Some((key, value)) = line.split_once('=') else { continue };
@@ -156,7 +160,7 @@ fn pasted_entry() -> Option<keyring::Entry> {
 /// Options → Game Telemetry, then reconnects.
 #[tauri::command]
 pub fn telemetry_set_passphrase(passphrase: Option<String>) -> Result<(), String> {
-    let entry = pasted_entry().ok_or("the Windows Credential Manager is not available")?;
+    let entry = pasted_entry().ok_or("the system's password store is not available")?;
     match passphrase.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()) {
         Some(p) => entry.set_password(&p).map_err(|e| format!("could not save the passphrase: {e}"))?,
         None => {
@@ -182,7 +186,7 @@ fn passphrase(cfg: &GameConfig) -> Option<(String, &'static str)> {
     if let Some(p) = &cfg.passphrase {
         return Some((p.clone(), "user.cfg"));
     }
-    let file = cfg.root.as_ref()?.join("user/client/0/Profiles/default/attributes.xml");
+    let file = sys::resolve(cfg.root.as_ref()?, "user/client/0/Profiles/default/attributes.xml");
     let xml = std::fs::read_to_string(file).ok()?;
     let at = xml.find(r#"name="GameTelemetryPassphrase""#)?;
     let tag = &xml[at..at + xml[at..].find('>')?];
@@ -306,7 +310,7 @@ fn read_build(exe: &Path) -> Build {
         .file_name()
         .map(|n| n.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
-    let version = std::fs::read(root.join("build_manifest.id"))
+    let version = std::fs::read(sys::resolve(root, "build_manifest.id"))
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .and_then(|v| v["Data"]["Version"].as_str().map(str::to_string))
@@ -323,97 +327,7 @@ pub fn game_running() -> bool {
     sys::find_game().is_some()
 }
 
-/// Process and port lookups through the Win32 API (no netstat/tasklist windows flashing up).
-mod sys {
-    use super::Game;
-    use std::path::PathBuf;
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::NetworkManagement::IpHelper::{
-        GetExtendedTcpTable, MIB_TCP6TABLE_OWNER_PID, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
-    };
-    use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
-    };
-    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
-
-    pub fn find_game() -> Option<Game> {
-        unsafe {
-            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-            if snap == INVALID_HANDLE_VALUE {
-                return None;
-            }
-            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-            let mut found = None;
-            let mut ok = Process32FirstW(snap, &mut entry) != 0;
-            while ok {
-                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
-                if String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case("StarCitizen.exe") {
-                    found = Some(entry.th32ProcessID);
-                    break;
-                }
-                ok = Process32NextW(snap, &mut entry) != 0;
-            }
-            CloseHandle(snap);
-            let pid = found?;
-            Some(Game { pid, exe: image_path(pid).unwrap_or_default() })
-        }
-    }
-
-    fn image_path(pid: u32) -> Option<PathBuf> {
-        unsafe {
-            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if h.is_null() {
-                return None;
-            }
-            let mut buf = [0u16; 1024];
-            let mut len = buf.len() as u32;
-            let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0;
-            CloseHandle(h);
-            ok.then(|| PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])))
-        }
-    }
-
-    fn table(af: u16) -> Vec<u8> {
-        unsafe {
-            let mut size = 0u32;
-            GetExtendedTcpTable(std::ptr::null_mut(), &mut size, 0, af as u32, TCP_TABLE_OWNER_PID_LISTENER, 0);
-            let mut buf = vec![0u8; size as usize + 256];
-            size = buf.len() as u32;
-            if GetExtendedTcpTable(buf.as_mut_ptr().cast(), &mut size, 0, af as u32, TCP_TABLE_OWNER_PID_LISTENER, 0) != 0 {
-                return Vec::new();
-            }
-            buf
-        }
-    }
-
-    /// (host, port) for every TCP port the process listens on.
-    pub fn listening_ports(pid: u32) -> Vec<(String, u16)> {
-        let mut out = Vec::new();
-        unsafe {
-            let buf = table(AF_INET);
-            if !buf.is_empty() {
-                let t = &*(buf.as_ptr() as *const MIB_TCPTABLE_OWNER_PID);
-                let rows = std::slice::from_raw_parts(t.table.as_ptr(), t.dwNumEntries as usize);
-                for r in rows.iter().filter(|r| r.dwOwningPid == pid) {
-                    let addr = std::net::Ipv4Addr::from(u32::from_be(r.dwLocalAddr));
-                    let host = if addr.is_unspecified() { "127.0.0.1".to_string() } else { addr.to_string() };
-                    out.push((host, u16::from_be(r.dwLocalPort as u16)));
-                }
-            }
-            let buf = table(AF_INET6);
-            if !buf.is_empty() {
-                let t = &*(buf.as_ptr() as *const MIB_TCP6TABLE_OWNER_PID);
-                let rows = std::slice::from_raw_parts(t.table.as_ptr(), t.dwNumEntries as usize);
-                for r in rows.iter().filter(|r| r.dwOwningPid == pid) {
-                    let port = u16::from_be(r.dwLocalPort as u16);
-                    if !out.iter().any(|(_, p)| *p == port) {
-                        out.push(("[::1]".to_string(), port));
-                    }
-                }
-            }
-        }
-        out
-    }
+#[cfg(target_os = "linux")]
+pub fn game_pid() -> Option<u32> {
+    sys::find_game().map(|g| g.pid)
 }

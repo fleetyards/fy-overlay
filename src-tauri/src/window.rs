@@ -22,9 +22,7 @@ fn open_now(app: &AppHandle, page: Option<&str>) -> Result<(), String> {
         }
         let _ = w.unminimize();
         let _ = w.show();
-        if let Ok(hwnd) = w.hwnd() {
-            hotkey::take_focus(hwnd.0 as _);
-        }
+        hotkey::take_focus(&w);
         return w.set_focus().map_err(|e| e.to_string());
     }
     let url = page.map_or("index.html".into(), |p| format!("index.html#{p}"));
@@ -97,6 +95,25 @@ pub fn app_set_startup(app: AppHandle, on: bool) -> Result<Settings, String> {
 pub fn app_set_hud(app: AppHandle, on: bool) -> Settings {
     vitals::set_shown(&app, on);
     settings(&app)
+}
+
+/// Whether the desktop can show see-through windows; the overlays' corners are
+/// only round then.
+#[tauri::command(async)]
+pub fn app_transparent(app: AppHandle) -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::linux::transparent(&app);
+    #[cfg(windows)]
+    {
+        let _ = app;
+        true
+    }
+}
+
+/// For desktops that show no tray icons, like GNOME.
+#[tauri::command]
+pub fn app_quit(app: AppHandle) {
+    app.exit(0);
 }
 
 /// Unlocked, the HUD is on screen to be moved, also without the game.
