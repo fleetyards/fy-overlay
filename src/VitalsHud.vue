@@ -196,6 +196,9 @@ onUnmounted(() => {
 }
 .hud--from-top { inset: 0 0 auto; flex-direction: column-reverse; }
 .hud--unlocked { border-color: var(--hud-ink); background: rgb(18 20 23 / 0.5); cursor: move; }
+/* No see-through windows on this desktop: square, and no black gap around the frame. */
+.opaque .hud { border-radius: 0; background: rgb(18 20 23); }
+.opaque .plate { border-radius: 0; }
 .hud p { margin: 0; }
 
 .hud__move { display: flex; align-items: center; justify-content: space-between; padding: 5px 6px 5px 14px; }

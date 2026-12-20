@@ -1,7 +1,7 @@
 //! Keeps the installed overlay up to date with the latest GitHub release.
 //!
 //! An update is downloaded in the background and installed while nobody needs
-//! the overlay: Star Citizen is closed and the overlay out of sight. A Windows
+//! the overlay: Star Citizen is closed and the overlay out of sight. A desktop
 //! notification, the main window and the tray offer to install it right away. The updater plugin only accepts
 //! installers signed with the project's key (`plugins.updater` in tauri.conf.json).
 
@@ -12,7 +12,6 @@ use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
-use tauri_winrt_notification::Toast;
 use tokio::sync::Notify;
 
 use crate::{inspector, startup, sync, telemetry, window};
@@ -99,9 +98,16 @@ fn set(app: &AppHandle, f: impl FnOnce(&mut Inner)) {
 }
 
 /// Builds run from the source tree have no uninstaller next to them.
+#[cfg(windows)]
 fn installed() -> bool {
     !cfg!(debug_assertions)
         && std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").exists())
+}
+
+/// Only the AppImage replaces itself; the packages are up to the package manager.
+#[cfg(target_os = "linux")]
+fn installed() -> bool {
+    !cfg!(debug_assertions) && std::env::var_os("APPIMAGE").is_some()
 }
 
 pub fn start(app: &AppHandle) {
@@ -183,8 +189,8 @@ fn save_note(app: &AppHandle, note: &Attempt) -> bool {
     note_file(app).zip(serde_json::to_vec(note).ok()).is_some_and(|(p, json)| std::fs::write(p, json).is_ok())
 }
 
-/// A Windows notification, once per version. Windows holds it back while a game
-/// fills the screen and keeps it in the notification center.
+/// A desktop notification, once per version. Desktops hold it back while a game
+/// fills the screen and keep it in their notification center.
 fn announce(app: &AppHandle, version: &str) {
     let mut note: Attempt = sync::load(note_file(app));
     if note.notified == version {
@@ -195,29 +201,63 @@ fn announce(app: &AppHandle, version: &str) {
     } else {
         "It installs by itself while you aren't using the overlay."
     };
-    let handle = app.clone();
-    // The installer puts a shortcut with this ID into the start menu, which
-    // gives the notification its name and icon.
-    let shown = Toast::new(&app.config().identifier)
-        .title(&format!("Fleetyards Overlay {version} is ready"))
-        .text1(when)
-        .add_button("Update now", "install")
-        .add_button("What's new", "notes")
-        .on_activated(move |action| {
-            match action.as_deref() {
-                Some("install") => update_install(handle.clone()),
-                _ => window::open(&handle, Some("updates")),
-            }
-            Ok(())
-        })
-        .show();
-    match shown {
+    match notify(app, &format!("Fleetyards Overlay {version} is ready"), when) {
         Ok(()) => {
             note.notified = version.to_string();
             save_note(app, &note);
         }
         Err(e) => eprintln!("[update] notification: {e}"),
     }
+}
+
+/// Answers a click on the notification.
+fn chosen(app: &AppHandle, action: Option<&str>) {
+    match action {
+        Some("install") => update_install(app.clone()),
+        _ => window::open(app, Some("updates")),
+    }
+}
+
+#[cfg(windows)]
+fn notify(app: &AppHandle, title: &str, text: &str) -> Result<(), String> {
+    let handle = app.clone();
+    // The installer puts a shortcut with this ID into the start menu, which
+    // gives the notification its name and icon.
+    tauri_winrt_notification::Toast::new(&app.config().identifier)
+        .title(title)
+        .text1(text)
+        .add_button("Update now", "install")
+        .add_button("What's new", "notes")
+        .on_activated(move |action| {
+            chosen(&handle, action.as_deref());
+            Ok(())
+        })
+        .show()
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn notify(app: &AppHandle, title: &str, text: &str) -> Result<(), String> {
+    let mut note = notify_rust::Notification::new();
+    note.appname("Fleetyards Overlay").summary(title).body(text);
+    note.action("default", "Open").action("install", "Update now").action("notes", "What's new");
+    let app = app.clone();
+    // Both calls wait, and not for the async runtime's threads.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || match note.show() {
+        Ok(shown) => {
+            let _ = tx.send(Ok(()));
+            shown.wait_for_action(|action| {
+                if action != "__closed" {
+                    chosen(&app, Some(action));
+                }
+            });
+        }
+        Err(e) => {
+            let _ = tx.send(Err(e.to_string()));
+        }
+    });
+    rx.recv_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?
 }
 
 async fn install_when_idle(app: AppHandle) {
@@ -275,6 +315,7 @@ fn install(app: &AppHandle, quiet: bool) {
     }
 }
 
+#[cfg(windows)]
 fn run_installer(app: &AppHandle, update: &Update, bytes: &[u8], quiet: bool) -> Result<(), String> {
     // The plugin would pass on this run's arguments. Whether the overlay opens
     // afterwards depends on who asked for the update instead.
@@ -291,6 +332,21 @@ fn run_installer(app: &AppHandle, update: &Update, bytes: &[u8], quiet: bool) ->
         .map_err(|e| e.to_string())?
         .ok_or("this update is already installed")?;
     update.install(bytes).map_err(|e| e.to_string())
+}
+
+/// Replaces the AppImage and becomes the new version.
+#[cfg(target_os = "linux")]
+fn run_installer(app: &AppHandle, update: &Update, bytes: &[u8], quiet: bool) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    update.install(bytes).map_err(|e| e.to_string())?;
+    let program = std::env::var_os("APPIMAGE").ok_or("the AppImage is gone")?;
+    let mut next = std::process::Command::new(program);
+    if quiet {
+        next.arg(startup::QUIET);
+    }
+    // The same process goes on, so there are never two overlays.
+    app.cleanup_before_exit();
+    Err(format!("updated, but could not restart: {}", next.exec()))
 }
 
 /// Looks for an update now.

@@ -15,7 +15,7 @@ import SquadPanel from "./components/SquadPanel.vue";
 import SyncPanel from "./components/SyncPanel.vue";
 import UpdatePanel from "./components/UpdatePanel.vue";
 import { openUrl } from "./lib/open";
-import type { AppSettings } from "./lib/settings";
+import { LINUX, type AppSettings } from "./lib/settings";
 import { useSync } from "./lib/sync";
 import { useUpdate } from "./lib/update";
 
@@ -95,11 +95,14 @@ onUnmounted(() => unlisten.forEach((u) => u()));
           </SettingRow>
         </section>
         <section v-else-if="page === 'general'">
-          <SettingRow title="Start with Windows" hint="Waits in the tray until you need it" :on="settings.startup" @change="setStartup" />
+          <SettingRow :title="LINUX ? 'Start when you sign in' : 'Start with Windows'" hint="Waits in the tray until you need it" :on="settings.startup" @change="setStartup" />
           <p v-if="error" class="warn" role="alert">{{ error }}</p>
           <SettingRow title="Help and bug reports" hint="Open source under the GPLv3">
             <button class="btn btn--xs" @click="openUrl('https://github.com/fleetyards/fy-overlay/issues')">Report a bug</button>
             <button class="btn btn--xs btn--bare" @click="openUrl('https://github.com/fleetyards/fy-overlay')">Source code</button>
+          </SettingRow>
+          <SettingRow v-if="LINUX" title="Quit" hint="Closing this window leaves the overlay running, also on desktops without a tray">
+            <button class="btn btn--xs" @click="invoke('app_quit')">Quit the overlay</button>
           </SettingRow>
           <p class="sub legal">
             An unofficial Star Citizen fan project, not affiliated with the Cloud Imperium group of companies. Star Citizen®, Squadron 42®, Roberts

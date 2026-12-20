@@ -1,7 +1,7 @@
 //! Connects a Fleetyards account over OAuth (Authorization Code + PKCE, a
 //! public native client; RFC 8252). The browser comes back to a one-shot
-//! listener on 127.0.0.1. The refresh token is kept in the Windows Credential
-//! Manager; the access token only in memory.
+//! listener on 127.0.0.1. The refresh token is kept in the system's
+//! password store (Windows Credential Manager, Secret Service on Linux); the access token only in memory.
 
 use std::time::Duration;
 

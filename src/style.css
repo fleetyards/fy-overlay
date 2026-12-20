@@ -95,6 +95,7 @@ html, body, #app { margin: 0; height: 100%; background: transparent; overflow: h
   border-radius: var(--radius-surface);
   box-shadow: var(--shadow-surface);
 }
+.opaque .shell { border-radius: 0; }
 .shell::before,
 .shell::after {
   content: "";

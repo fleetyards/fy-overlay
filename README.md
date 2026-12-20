@@ -9,7 +9,7 @@ Connects Star Citizen to your [Fleetyards](https://fleetyards.net) hangar and yo
 
 ![The squad page](docs/images/squad.png)
 
-An unofficial fan project, for Windows.
+An unofficial fan project, for Windows and Linux (X11 and Wayland).
 
 The overlay is a separate window. It never reads the game's memory and never injects into it: live data comes from
 the local telemetry service Star Citizen offers itself, and only once you enable it. In game, use borderless windowed mode so the window can draw on top.
@@ -65,12 +65,14 @@ overlay keeps a copy, so the search also works offline. The key can be changed u
 
 ![The quick search comparing two ship guns](docs/images/search.png)
 
-## Start with Windows
+## Start with the computer
 
-**General** → **Start with Windows** (off by default) starts the overlay in the tray when
+**General** → **Start with Windows**, or **Start when you sign in** on Linux (off by default), starts the overlay in the tray when
 you sign in. Starting it again while it runs opens its window.
 
-## Install (beta, Windows)
+## Install (beta)
+
+### Windows
 
 Download `Fleetyards-Overlay-Setup.exe` from the
 [latest release](https://github.com/fleetyards/fy-overlay/releases/latest). It installs
@@ -79,9 +81,35 @@ so Windows may warn about an unknown publisher: **More info → Run anyway** sta
 it. The `.sha256` file next to it lets you check the download. To remove the
 overlay, use Windows' **Settings → Apps → Installed apps**.
 
+### Linux
+
+From the [latest release](https://github.com/fleetyards/fy-overlay/releases/latest):
+
+- `Fleetyards-Overlay.AppImage` runs on any distribution with glibc 2.35 or newer and
+  updates itself. Make it executable and start it: `chmod +x Fleetyards-Overlay.AppImage`.
+- `Fleetyards-Overlay.deb` and `Fleetyards-Overlay.rpm` use your system's WebKitGTK. They don't update
+  themselves. Try them if the AppImage's windows stay empty.
+
+The overlay finds Star Citizen in Wine and Proton by itself, including its telemetry port and
+passphrase. Saving the login needs a password store: GNOME Keyring, KWallet or another Secret Service.
+
+On **Wayland**, the overlay's own windows run through XWayland, because Wayland doesn't let a program put
+its windows on top of a game. The key for the quick search works like this:
+
+- If the game runs through XWayland, as it does by default, the key works in game right away.
+- For everywhere else, also a game on Wine's Wayland driver, the overlay asks your desktop for a shortcut
+  at the first start (KDE Plasma, GNOME 48 or newer, Hyprland).
+- If your desktop doesn't offer that, bind a key to the overlay's program with `--search` in its own
+  settings. It opens and closes the search. The **Quick search** page shows the full command.
+
+GNOME shows no tray icons without an extension. Start the overlay again to open its window;
+**General** → **Quit the overlay** ends it.
+
+### Updates
+
 From 0.3.0 on, the overlay updates itself. It looks for a new release when it
 starts and every six hours, downloads it, and installs it once Star Citizen is
-closed and the overlay is out of sight. A Windows notification tells you when one is
+closed and the overlay is out of sight. A notification tells you when one is
 ready, and **Update now** there, on the **Updates** page or in the tray menu doesn't wait. Updates that aren't
 signed with the project's key are refused.
 
@@ -89,12 +117,17 @@ Report bugs in the [issues](https://github.com/fleetyards/fy-overlay/issues).
 
 ## Development
 
-Requirements: Node 20+, Rust (stable), and the MSVC build tools on Windows.
+Requirements: Node 20+, Rust (stable), and the MSVC build tools on Windows or these packages on Ubuntu and Debian:
+`libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev`.
 
 ```
 npm install
-dev.bat          # vcvars + `tauri dev`
+dev.bat             # Windows: vcvars + `tauri dev`
+npx tauri dev       # Linux
 ```
+
+What differs between the two is in `hotkey/`, `startup/` and `telemetry/` (`windows.rs` and `linux.rs` each) and
+in `linux.rs`, all in `src-tauri/src`.
 
 `FY_OVERLAY_DATA` overrides the data source: an https base URL, or a local folder in the export layout. The format is in [issue #1](https://github.com/fleetyards/fy-overlay/issues/1).
 
@@ -102,10 +135,11 @@ dev.bat          # vcvars + `tauri dev`
 
 [release-please](https://github.com/googleapis/release-please) keeps a release pull
 request open with the next version and the changelog. Merging it creates the
-release, and the Release workflow builds the installer and attaches it. Until
+release, and the Release workflow builds the Windows installer and the Linux
+packages and attaches them. Until
 that is done, the previous release stays the latest one.
 
-The workflow signs the installer with the repository secret
+The workflow signs the installer and the AppImage with the repository secret
 `TAURI_SIGNING_PRIVATE_KEY` and adds `latest.json`, where installed overlays look
 for updates. The public key is in `src-tauri/tauri.conf.json`. If the private key
 is lost, installed overlays can't update any more, so keep a backup.
@@ -142,7 +176,7 @@ The overlay has no analytics and no ads. This is all it sends over the internet:
   switch that off on the squad page. Where you are is only sent if you switch it on.
 
 Your in-game name is never sent. The login and a pasted telemetry passphrase are kept in the
-Windows Credential Manager, and the passphrase only goes to the game on your computer. Telemetry
+Windows Credential Manager, or your desktop's password store on Linux, and the passphrase only goes to the game on your computer. Telemetry
 recordings stay on your computer. **Disconnect** on the sync page ends the
 login and deletes flights that are still waiting.
 

@@ -1,4 +1,4 @@
-# Builds the installer for a release made by release-please and attaches it.
+# Builds the installers for a release made by release-please and attaches them.
 name: Release
 
 on:
@@ -15,7 +15,7 @@ env:
 
 jobs:
   # The download page links to the latest release. Until this one has its
-  # installer, the previous release stays the latest.
+  # installers, the previous release stays the latest.
   hold:
     runs-on: ubuntu-latest
     steps:
@@ -23,7 +23,12 @@ jobs:
 
   build:
     needs: hold
-    runs-on: windows-latest
+    strategy:
+      matrix:
+        # The oldest Ubuntu there is: the AppImage only runs on systems with
+        # the same glibc or a newer one.
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
@@ -34,25 +39,56 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev xdg-utils
       - run: npm ci
       # --locked: fails when release-please missed a version.
-      # The .sig file it adds lets installed overlays check the update.
+      # The .sig files it adds let installed overlays check the update.
       - run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}' -- --locked
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
       - run: cargo test --locked --release
         working-directory: src-tauri
-      - name: Name the installer, write its checksum and the update manifest
-        # The name has no version: the download page links to
-        # releases/latest/download/Fleetyards-Overlay-Setup.exe.
+      - name: Name the files
+        # The names have no version: the download page links to
+        # releases/latest/download/<name>.
         run: |
           mkdir release
-          setup="src-tauri/target/release/bundle/nsis/Fleetyards Overlay_${TAG#v}_x64-setup.exe"
-          cp "$setup" release/Fleetyards-Overlay-Setup.exe
-          # Installed overlays read releases/latest/download/latest.json.
-          node scripts/update-manifest.mjs "$setup.sig" "${TAG#v}" \
-            "https://github.com/$GH_REPO/releases/download/$TAG/Fleetyards-Overlay-Setup.exe" release/latest.json
-          cd release && sha256sum Fleetyards-Overlay-Setup.exe > Fleetyards-Overlay-Setup.exe.sha256
+          cd src-tauri/target/release/bundle
+          out="$GITHUB_WORKSPACE/release"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp nsis/*-setup.exe "$out/Fleetyards-Overlay-Setup.exe"
+            cp nsis/*-setup.exe.sig "$out/Fleetyards-Overlay-Setup.exe.sig"
+          else
+            cp appimage/*.AppImage "$out/Fleetyards-Overlay.AppImage"
+            cp appimage/*.AppImage.sig "$out/Fleetyards-Overlay.AppImage.sig"
+            cp deb/*.deb "$out/Fleetyards-Overlay.deb"
+            cp rpm/*.rpm "$out/Fleetyards-Overlay.rpm"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ runner.os }}
+          path: release/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+      - name: Write the checksums and the update manifest
+        # Installed overlays read releases/latest/download/latest.json.
+        run: |
+          node scripts/update-manifest.mjs "${TAG#v}" "https://github.com/$GH_REPO/releases/download/$TAG" release/latest.json \
+            windows-x86_64=release/Fleetyards-Overlay-Setup.exe linux-x86_64=release/Fleetyards-Overlay.AppImage
+          cd release && rm ./*.sig
+          for f in *.exe *.AppImage *.deb *.rpm; do sha256sum "$f" > "$f.sha256"; done
       - run: gh release upload "$TAG" release/* --clobber
       - run: gh release edit "$TAG" --prerelease=false --latest

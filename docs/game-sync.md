@@ -16,7 +16,7 @@ This file is the exact contract the overlay implements.
 | `src-tauri/src/squad.rs`, `src/components/SquadPanel.vue` | Squads: the API, the live channel, and sharing the own status (fleetyards/fleetyards#6814). |
 | `scripts/mock-game/` | A stand-in for the 5.0 API, serving a recording with the 5.0-only fields added, for testing without the game. |
 | `src-tauri/src/session.rs` | Turns frames into records: flight sessions, aUEC balance, tracked contract. Everything else in a frame is dropped. Unit tests run with `cargo test`. |
-| `src-tauri/src/auth.rs` | OAuth Authorization Code + PKCE. Refresh token in the Windows Credential Manager, access token only in memory. |
+| `src-tauri/src/auth.rs` | OAuth Authorization Code + PKCE. Refresh token in the Windows Credential Manager (Secret Service on Linux), access token only in memory. |
 | `src-tauri/src/sync.rs` | Disk-backed queue, uploads, the RSI handle check, handling the per-session results. |
 | `src/components/SyncPanel.vue` | Connect/disconnect, the three toggles, status, "which ship" choices, add-to-hangar suggestions, the telemetry passphrase. |
 
@@ -26,7 +26,7 @@ Since 5.0.205 the game only answers requests with
 `authorization: Bearer <passphrase>`. The overlay uses the first one it finds:
 
 1. `FY_OVERLAY_TELEMETRY_PASSPHRASE`, for development;
-2. the one pasted under Fleetyards sync → **Passphrase…**, kept in the Windows Credential Manager;
+2. the one pasted under Fleetyards sync → **Passphrase…**, kept in the Windows Credential Manager (Secret Service on Linux);
 3. `server.game.telemetry.passphrase` in the channel's `user.cfg`;
 4. the one the game generated (Options → Game Telemetry), from the profile's `attributes.xml`.
 

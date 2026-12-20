@@ -14,7 +14,6 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Monitor, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
 
 use crate::session::LocName;
 use crate::telemetry::{pb, TelemetryStatus};
@@ -168,9 +167,21 @@ fn place(w: &WebviewWindow, anchor: Anchor, height: f64) -> Option<()> {
         .or_else(|| w.primary_monitor().ok().flatten())?;
     let px = |css: f64| (css * monitor.scale_factor()).round() as i32;
     let top = anchor.top(px(height), span(&monitor));
+    put(w, anchor.x, top, px(WIDTH), px(height))
+}
+
+/// Size and position in one step, or the HUD would jump for a moment.
+#[cfg(windows)]
+fn put(w: &WebviewWindow, x: i32, y: i32, width: i32, height: i32) -> Option<()> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
     let hwnd = w.hwnd().ok()?.0;
-    // Size and position in one step, or the HUD would jump for a moment.
-    unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), anchor.x, top, px(WIDTH), px(height), SWP_NOZORDER | SWP_NOACTIVATE) };
+    unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE) };
+    Some(())
+}
+
+#[cfg(target_os = "linux")]
+fn put(w: &WebviewWindow, x: i32, y: i32, width: i32, height: i32) -> Option<()> {
+    crate::linux::place(w, x, y, width, height);
     Some(())
 }
 
@@ -241,6 +252,13 @@ pub fn start(app: &AppHandle) {
             if let Some(v) = v {
                 let _ = h.app.emit_to(WINDOW, "vitals", v);
             }
+        }
+    });
+    #[cfg(target_os = "linux")]
+    std::thread::spawn(|| loop {
+        std::thread::sleep(Duration::from_secs(1));
+        if shown() && locked() && game() {
+            crate::linux::raise_hud();
         }
     });
 }
@@ -424,6 +442,8 @@ fn open(app: &AppHandle) -> Result<(), String> {
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    crate::linux::float(&w, locked());
     let anchor = saved_anchor(app);
     with(|s| s.anchor = anchor);
     if let Some(anchor) = anchor {
@@ -484,6 +504,13 @@ pub fn set_locked(app: &AppHandle, locked: bool) {
         if locked && !was_locked {
             if let Some(anchor) = current_anchor(&w, from_top()) {
                 save_anchor(app, anchor);
+            }
+        }
+        #[cfg(target_os = "linux")]
+        if locked != was_locked {
+            crate::linux::float(&w, locked);
+            if let (Some(anchor), Ok(size), Ok(scale)) = (with(|s| s.anchor).flatten(), w.outer_size(), w.scale_factor()) {
+                place(&w, anchor, size.height as f64 / scale);
             }
         }
     }

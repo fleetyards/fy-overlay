@@ -2,6 +2,8 @@ mod auth;
 mod data;
 mod hotkey;
 mod inspector;
+#[cfg(target_os = "linux")]
+mod linux;
 mod session;
 mod squad;
 mod startup;
@@ -24,9 +26,7 @@ static PINNED: AtomicBool = AtomicBool::new(false);
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
-        if let Ok(hwnd) = window.hwnd() {
-            hotkey::take_focus(hwnd.0 as _);
-        }
+        hotkey::take_focus(&window);
         let _ = window.set_focus();
         let _ = app.emit("overlay-shown", ());
     }
@@ -35,8 +35,7 @@ fn show(app: &AppHandle) {
 pub(crate) fn toggle(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let visible = window.is_visible().unwrap_or(false);
-        // The webview's own focus flag lags behind; ask Windows instead.
-        let focused = window.hwnd().map(|h| hotkey::is_foreground(h.0 as _)).unwrap_or(false);
+        let focused = hotkey::is_foreground(&window);
         // Pinned and behind the game: bring it back instead of hiding it.
         if visible && (focused || !PINNED.load(Ordering::Relaxed)) {
             let _ = window.hide();
@@ -94,8 +93,7 @@ fn hide_if_left(app: &AppHandle) {
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
             let Some(window) = handle.get_webview_window("main") else { return };
-            let focused = window.hwnd().map(|h| hotkey::is_foreground(h.0 as _)).unwrap_or(false);
-            if !focused && !PINNED.load(Ordering::Relaxed) {
+            if !hotkey::is_foreground(&window) && !PINNED.load(Ordering::Relaxed) {
                 let _ = window.hide();
             }
         });
@@ -117,6 +115,8 @@ fn set_pinned(pinned: bool) {
 pub fn run() {
     // Two overlays would both react to the hotkey.
     let Some(only) = startup::only() else { return };
+    #[cfg(target_os = "linux")]
+    linux::prepare();
     tauri::Builder::default()
         // Otherwise Tauri listens to raw keyboard input while the overlay has the
         // focus, and Windows then skips the hotkey's keyboard hook.
@@ -131,6 +131,10 @@ pub fn run() {
             hotkey::get_hotkey,
             hotkey::capture_hotkey,
             hotkey::set_hotkey,
+            #[cfg(target_os = "linux")]
+            hotkey::hotkey_desktop,
+            #[cfg(target_os = "linux")]
+            hotkey::hotkey_desktop_setup,
             sync::sync_status,
             sync::sync_connect,
             sync::sync_disconnect,
@@ -158,6 +162,8 @@ pub fn run() {
             window::app_settings,
             window::app_set_startup,
             window::app_set_hud,
+            window::app_quit,
+            window::app_transparent,
             window::app_move_hud,
             vitals::vitals_snapshot,
             vitals::vitals_locked,
@@ -166,6 +172,12 @@ pub fn run() {
             vitals::vitals_from_top
         ])
         .setup(move |app| {
+            #[cfg(target_os = "linux")]
+            if let Some(search) = app.get_webview_window("main") {
+                linux::prepare_search(&search);
+            }
+            #[cfg(target_os = "linux")]
+            linux::watch_transparent(app.handle());
             only.listen(app.handle());
             if !startup::quiet() {
                 window::open(app.handle(), None);
