@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.7.0](https://github.com/fleetyards/fy-overlay/compare/v0.6.0...v0.7.0) (2026-12-20)
+
+
+### Features
+
+* blueprint toggle and choices on the sync page ([a9edef4](https://github.com/fleetyards/fy-overlay/commit/a9edef4939e5aefdcc5dd917aa8b61ecc3ed6e53))
+* import blueprints from the game logs into the hangar ([a9edef4](https://github.com/fleetyards/fy-overlay/commit/a9edef4939e5aefdcc5dd917aa8b61ecc3ed6e53))
+* publish signed apt and dnf repositories on GitHub Pages ([a18869c](https://github.com/fleetyards/fy-overlay/commit/a18869c6834fcf50cbc19043fb1728888670f89f))
+* read received blueprints from Star Citizen's game logs ([a9edef4](https://github.com/fleetyards/fy-overlay/commit/a9edef4939e5aefdcc5dd917aa8b61ecc3ed6e53))
+
+
+### Bug Fixes
+
+* explain on the sync page what the aUEC balance and contract toggles do ([de39a49](https://github.com/fleetyards/fy-overlay/commit/de39a4950565868272974c4030a441b9dfcc66b9))
+* point Linux package users to the repository on the Updates page ([a18869c](https://github.com/fleetyards/fy-overlay/commit/a18869c6834fcf50cbc19043fb1728888670f89f))
+
 ## [0.6.0](https://github.com/fleetyards/fy-overlay/compare/v0.5.0...v0.6.0) (2026-12-20)
 
 
