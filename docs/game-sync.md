@@ -18,7 +18,8 @@ This file is the exact contract the overlay implements.
 | `src-tauri/src/session.rs` | Turns frames into records: flight sessions, aUEC balance, tracked contract. Everything else in a frame is dropped. Unit tests run with `cargo test`. |
 | `src-tauri/src/auth.rs` | OAuth Authorization Code + PKCE. Refresh token in the Windows Credential Manager (Secret Service on Linux), access token only in memory. |
 | `src-tauri/src/sync.rs` | Disk-backed queue, uploads, the RSI handle check, handling the per-session results. |
-| `src/components/SyncPanel.vue` | Connect/disconnect, the three toggles, status, "which ship" choices, add-to-hangar suggestions, the telemetry passphrase. |
+| `src-tauri/src/blueprints.rs` | Reads received blueprints from `Game.log` and `logbackups/`, with a translation's `global.ini` if there is one. Follows fleetyards/fleetyards `blueprintLog.ts` and `blueprintTranslation.ts`. |
+| `src/components/SyncPanel.vue` | Connect/disconnect, the toggles, status, "which ship" choices, add-to-hangar suggestions, the telemetry passphrase. |
 
 ## Telemetry passphrase
 
@@ -54,6 +55,9 @@ It is read again on every connection attempt, and only sent to the local game.
   dropped if it isn't the account's RSI handle. With no RSI handle on the
   account, nothing is uploaded. If the game sends no name, the session is
   accepted, because there is nothing to check.
+- From the game logs, only blueprint names are uploaded, and only from LIVE and
+  HOTFIX logs. The logs don't name the player in a way the overlay reads, so
+  unlike flights, blueprints aren't checked against the RSI handle.
 
 ## OAuth client
 
@@ -154,6 +158,23 @@ Before that it refuses uploads with a 400, and the sessions stay queued.
 | 403 | Asks the user to reconnect (scope missing). |
 | 404 | "Fleetyards doesn't offer game sync yet". The queue is kept. |
 | other | Shows the error and retries with backoff (5 → 60 min). The queue is kept, up to 500 sessions. |
+
+## Blueprints: `PUT /v1/hangar/blueprint-imports/match` and `PUT /v1/hangar/blueprint-imports`
+
+The same endpoints the website's log import uses (scope `hangar:write`).
+
+- **When:** at start, when the game closes, when the toggle is switched on, and on **Sync now**.
+- **Which logs:** `<install>/LIVE` and `<install>/HOTFIX`, each `Game.log` and
+  `logbackups/*.log`. `<install>` is remembered from the running game; on
+  Windows the launcher's default folder is tried before the game first runs. A log whose
+  header names another channel is skipped. A backup is read once; `Game.log` every time.
+- **Translations:** every `data/Localization/*/global.ini` adds its wording of
+  the notification and is sent as `nameKeys`.
+- **Matching:** a name with one blueprint is imported, unless it's already in the
+  hangar. A name with several is shown on the sync page, which imports the
+  picked ones. A name with none is sent once as `unmatchedNames`, and looked up
+  again on every read in case the catalogue gains it.
+- Nothing is sent when every name was handled before, so not every read leaves an import on Fleetyards.
 
 ## Disconnect
 
