@@ -9,7 +9,7 @@ import { useSync } from "../lib/sync";
 const emit = defineEmits<{ openGame: [] }>();
 const { status, error, busy, call, game } = useSync();
 
-function setToggle(key: "enabled" | "wallet" | "contract", value: boolean) {
+function setToggle(key: "enabled" | "wallet" | "contract" | "blueprints", value: boolean) {
   if (!status.value) return;
   call("sync_set_settings", { toggles: { ...status.value.settings, [key]: value } });
 }
@@ -17,6 +17,11 @@ function setToggle(key: "enabled" | "wallet" | "contract", value: boolean) {
 const lastSync = computed(() => {
   const l = status.value?.lastSync;
   return l ? `${new Date(l.at).toLocaleTimeString()} · ${l.message}` : null;
+});
+
+const blueprintSync = computed(() => {
+  const b = status.value?.blueprintSync;
+  return b ? `${new Date(b.at).toLocaleTimeString()} · ${b.message}` : null;
 });
 </script>
 
@@ -66,6 +71,27 @@ const lastSync = computed(() => {
       </div>
     </div>
 
+    <div v-if="status.blueprintChoices.length">
+      <h2>Which blueprint did you receive?</h2>
+      <div v-for="c in status.blueprintChoices" :key="c.name" class="sync__row">
+        <span>{{ c.name }}</span>
+        <button
+          v-for="o in c.options"
+          :key="o.slug"
+          class="btn btn--xs"
+          :disabled="busy"
+          :title="o.name"
+          @click="call('sync_choose_blueprint', { name: c.name, slugs: [o.slug] })"
+        >
+          {{ o.slug }}{{ o.owned ? " (in your hangar)" : "" }}
+        </button>
+        <button class="btn btn--xs" :disabled="busy" @click="call('sync_choose_blueprint', { name: c.name, slugs: c.options.filter((o) => !o.owned).map((o) => o.slug) })">
+          All of them
+        </button>
+        <button class="btn btn--xs btn--bare" :disabled="busy" @click="call('sync_choose_blueprint', { name: c.name, slugs: [] })">None</button>
+      </div>
+    </div>
+
     <div v-if="status.suggestions.length">
       <h2>Flown in game, not in your hangar</h2>
       <div v-for="s in status.suggestions" :key="s.className" class="sync__row">
@@ -101,6 +127,13 @@ const lastSync = computed(() => {
       :disabled="busy"
       @change="setToggle('contract', $event)"
     />
+    <SettingRow
+      title="Received blueprints"
+      hint="Reads Star Citizen's game logs on this computer and adds the blueprints you received on LIVE to your hangar. Only the blueprint names are sent."
+      :on="status.settings.blueprints"
+      :disabled="busy"
+      @change="setToggle('blueprints', $event)"
+    />
     <p class="sub never">
       Never synced: live flight data, health, weapons, crime stat, performance, shard, your in-game name. While you are in a squad, it sees your live
       status unless you switch that off on the squad page.
@@ -112,6 +145,7 @@ const lastSync = computed(() => {
       <p v-if="status.blocked" class="warn">{{ status.blocked }}</p>
       <p>{{ status.queued }} flight{{ status.queued === 1 ? "" : "s" }} waiting<template v-if="lastSync"> · last sync {{ lastSync }}</template></p>
       <p v-if="status.lastSync && !status.lastSync.ok" class="warn">{{ status.lastSync.message }}</p>
+      <p v-if="status.settings.blueprints && blueprintSync" :class="{ warn: !status.blueprintSync?.ok }">Blueprints · {{ blueprintSync }}</p>
       <button class="btn btn--xs" :disabled="busy || !status.settings.enabled" @click="call('sync_now')"><FaIcon :icon="faArrowsRotate" /> Sync now</button>
     </div>
 
