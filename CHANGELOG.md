@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/fleetyards/fy-overlay/compare/v0.5.0...v0.6.0) (2026-12-20)
+
+
+### Features
+
+* Linux version, for X11 and Wayland ([#22](https://github.com/fleetyards/fy-overlay/issues/22)) ([5719c6e](https://github.com/fleetyards/fy-overlay/commit/5719c6efcb6983b8e93954116d9ad244e77c69d2))
+
 ## [0.5.0](https://github.com/fleetyards/fy-overlay/compare/v0.4.0...v0.5.0) (2026-12-19)
 
 
