@@ -92,3 +92,41 @@ jobs:
           for f in *.exe *.AppImage *.deb *.rpm; do sha256sum "$f" > "$f.sha256"; done
       - run: gh release upload "$TAG" release/* --clobber
       - run: gh release edit "$TAG" --prerelease=false --latest
+
+  # The apt and dnf repositories on GitHub Pages, served from the gh-pages branch.
+  # It holds one commit, so old packages don't pile up in the history.
+  packages:
+    needs: publish
+    runs-on: ubuntu-latest
+    concurrency: gh-pages
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: Linux
+          path: release
+      - run: sudo apt-get update && sudo apt-get install -y createrepo-c rpm
+      - name: Import the signing key
+        run: |
+          echo "$REPO_GPG_PRIVATE_KEY" | gpg --batch --import
+          echo "REPO_GPG_KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }')" >> "$GITHUB_ENV"
+        env:
+          REPO_GPG_PRIVATE_KEY: ${{ secrets.REPO_GPG_PRIVATE_KEY }}
+      - name: Check out the repositories
+        run: |
+          if git ls-remote --exit-code --heads origin gh-pages; then
+            git clone --depth 1 --branch gh-pages "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" site
+          else
+            mkdir site
+          fi
+          rm -rf site/.git
+      - run: scripts/package-repos.sh "${TAG#v}" release/Fleetyards-Overlay.deb release/Fleetyards-Overlay.rpm site
+      - name: Publish
+        working-directory: site
+        run: |
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Packages for $TAG"
+          git push --force "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" gh-pages
