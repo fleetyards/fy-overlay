@@ -24,7 +24,7 @@ const title = computed(() => {
 const hint = computed(() => {
   const { state, checked } = props.update;
   if (state === "ready") return "It installs by itself once Star Citizen and this window are closed. Updating now restarts the overlay.";
-  if (state === "off") return LINUX ? "Only the AppImage does. Get new versions of the packages from the releases page." : "Only an installed overlay does.";
+  if (state === "off") return LINUX ? "Only the AppImage does. Installed from the Fleetyards repository, the package updates with your system; the README shows how to add it." : "Only an installed overlay does.";
   return checked ? `Last looked ${new Date(checked).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : "";
 });
 </script>
