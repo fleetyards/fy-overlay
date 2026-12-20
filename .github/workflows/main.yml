@@ -20,7 +20,7 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  test:
+  build:
     strategy:
       fail-fast: false
       matrix:
@@ -58,3 +58,12 @@ jobs:
             ~/.cargo/git
             src-tauri/target
           key: ${{ steps.cargo.outputs.cache-primary-key }}
+
+  # The check that main requires, for both systems.
+  test:
+    needs: build
+    # A skipped job would count as passed.
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.build.result }}" = success
