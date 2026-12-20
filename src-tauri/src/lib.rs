@@ -1,4 +1,5 @@
 mod auth;
+mod blueprints;
 mod data;
 mod hotkey;
 mod inspector;
