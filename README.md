@@ -19,8 +19,12 @@ the local telemetry service Star Citizen offers itself, and only once you enable
 With a connected Fleetyards account, the overlay reads Star Citizen's local
 telemetry service (5.0+, enable it in the game console with
 `server.game.telemetry.enabled 1`). It logs your flights on your hangar ships
-and keeps track of where you left them. The aUEC balance and the tracked
-contract are opt-in. Everything is on the **Fleetyards sync** page. The
+and keeps track of where you left them. Everything is on the **Fleetyards sync** page.
+
+The aUEC balance and the tracked contract are optional and off by default.
+Switch them on and they appear in the metrics on your own hangar page, so you
+can follow your balance and your current contract between sessions. Nobody
+else sees them. The
 contract with Fleetyards is in [docs/game-sync.md](docs/game-sync.md); the
 Fleetyards side is [fleetyards/fleetyards#6631](https://github.com/fleetyards/fleetyards/issues/6631).
 
@@ -169,8 +173,8 @@ The overlay has no analytics and no ads. This is all it sends over the internet:
 - **With a connected Fleetyards account:** your flights: the ship, your role on
   board, the times, the places you started, jumped to and left the ship, the game version and
   whether it was LIVE or PTU. This starts once you connect, and you can switch it
-  off on the sync page. Your aUEC balance and your tracked contract are only sent if you switch
-  them on. A ship is only added to your hangar when you click the button.
+  off on the sync page. Your aUEC balance and your tracked contract are off by default and only
+  sent if you switch them on; they only appear in the metrics on your own hangar page. A ship is only added to your hangar when you click the button.
 - **While you play in a squad:** your condition, health, oxygen,
   heart rate and ship (with hull, shields and whether it is under fire) to the squad's members, through Fleetyards. You can
   switch that off on the squad page. Where you are is only sent if you switch it on.
