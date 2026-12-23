@@ -15,7 +15,7 @@ use tauri::{AppHandle, Manager};
 
 /// Where Fleetyards publishes the dumps. Override with `FY_OVERLAY_DATA`
 /// (an https base URL or a local directory, e.g. the `dist-data` folder written
-/// by `npm run sample-dump`).
+/// by `pnpm sample-dump`).
 const DEFAULT_DATA_URL: &str = "https://fleetyards.net/overlay";
 const SCHEMA: u32 = 1;
 

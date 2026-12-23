@@ -36,15 +36,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.release.tag_name }}
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev xdg-utils
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
       # --locked: fails when release-please missed a version.
       # The .sig files it adds let installed overlays check the update.
-      - run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}' -- --locked
+      - run: pnpm tauri build --config src-tauri/tauri.release.conf.json -- --locked
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""

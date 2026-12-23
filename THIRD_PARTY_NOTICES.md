@@ -11,4 +11,4 @@ It bundles the following third-party assets under their own licenses.
 | "Made by the Community" logo | `docs/images/community-logo.png` | Cloud Imperium, for Star Citizen fan projects |
 | Fleetyards logo | `src/assets/logo.png`, `src-tauri/icons/*` | Fleetyards, used by the Fleetyards project |
 
-npm and Cargo dependencies keep their licenses as declared in `package-lock.json` and `src-tauri/Cargo.lock`.
+npm and Cargo dependencies keep their licenses as declared in `pnpm-lock.yaml` and `src-tauri/Cargo.lock`.
