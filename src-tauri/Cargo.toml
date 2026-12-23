@@ -11,9 +11,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
-tonic-build = { version = "0.12", default-features = false, features = ["prost"] }
-protox = "0.7"
-prost = "0.13"
+tonic-prost-build = { version = "0.14", default-features = false }
+protox = "0.10"
+prost = "0.14"
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
@@ -25,9 +25,10 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 flate2 = "1"
 sha2 = "0.10"
 hex = "0.4"
-tonic = { version = "0.12", default-features = false, features = ["transport", "codegen", "prost"] }
-prost = "0.13"
-prost-reflect = { version = "0.14", features = ["serde"] }
+tonic = { version = "0.14", default-features = false, features = ["transport", "codegen"] }
+tonic-prost = "0.14"
+prost = "0.14"
+prost-reflect = { version = "0.16", features = ["serde"] }
 tokio = { version = "1", features = ["net", "time", "sync", "io-util", "macros", "rt"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 rand = "0.8"

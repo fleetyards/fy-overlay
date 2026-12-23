@@ -8,7 +8,7 @@ fn main() {
     // every field by name without hand-written mapping.
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     std::fs::write(out.join("telemetry_descriptors.bin"), fds.encode_to_vec()).unwrap();
-    tonic_build::configure()
+    tonic_prost_build::configure()
         .build_server(false)
         .compile_fds(fds)
         .expect("telemetry codegen");
