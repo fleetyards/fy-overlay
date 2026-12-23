@@ -9,6 +9,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { faBurst, faDroplet, faHeartPulse, faTemperatureHalf, faTowerBroadcast, faUtensils } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./components/FaIcon.vue";
 import HudGauge from "./components/HudGauge.vue";
+import HudEvent from "./components/HudEvent.vue";
 import HudSquad from "./components/HudSquad.vue";
 import { level, shieldLevel, shipLabel } from "./lib/ship";
 import { elapsed as since, type SquadStatus } from "./lib/squad";
@@ -142,6 +143,7 @@ onUnmounted(() => {
     </div>
 
     <div class="plate" :class="trouble && `plate--${trouble}`">
+      <HudEvent v-if="squad" :squad="squad" :now="now" />
       <HudSquad v-if="squad" :squad="squad" :now="now" />
 
       <p v-if="waiting" class="own own--idle">{{ waiting }}</p>

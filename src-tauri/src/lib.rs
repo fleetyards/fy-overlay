@@ -5,6 +5,7 @@ mod hotkey;
 mod inspector;
 #[cfg(target_os = "linux")]
 mod linux;
+mod notify;
 mod session;
 mod squad;
 mod startup;
@@ -152,6 +153,8 @@ pub fn run() {
             squad::squad_leave,
             squad::squad_set_sharing,
             squad::squad_set_location,
+            squad::events::squad_join_event,
+            squad::events::squad_set_join_events,
             inspector::telemetry_open_dashboard,
             inspector::telemetry_snapshot,
             inspector::telemetry_set_recording,

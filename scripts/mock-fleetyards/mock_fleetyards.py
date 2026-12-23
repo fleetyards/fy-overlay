@@ -7,8 +7,8 @@ Fleetyards. See README.md.
     python mock_fleetyards.py [--port 8270] [--bots 3] [--token-ttl 7200]
 
 Any refresh token "user:<name>" logs in as that player. --bots adds players who
-join every squad and send a status once a second. POST /test/<action> (join, leave,
-revoke, drop, down, up) plays what happens outside the overlay.
+join every squad and send a status once a second. --event-in adds a fleet event the
+player is confirmed for. POST /test/<action> (join, leave, revoke, drop, down, up) plays what happens outside the overlay.
 """
 
 import argparse
@@ -19,7 +19,7 @@ import random
 import re
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
 from aiohttp import WSMsgType, web
@@ -33,10 +33,16 @@ tokens = {}  # access token -> {user, scopes, expires}
 codes = {}  # authorization code -> scopes
 squads = {}  # code -> {created_by, created_at, members: [id], statuses: {id: (status, at, monotonic)}}
 sockets = []
+event = None  # {id, title, fleet, opensAt, startsAt, endsAt}
+event_left = set()  # user ids
+
+
+def iso(at):
+    return at.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def now():
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return iso(datetime.now(timezone.utc))
 
 
 def user_for(name):
@@ -112,7 +118,10 @@ def squad_json(code):
         status, at, t = s["statuses"].get(uid, (None, None, 0))
         fresh = time.monotonic() - t < STATUS_TTL
         members.append({"user": users[uid], "status": status if fresh else None, "at": at if fresh else None})
-    return {"code": code, "createdById": s["created_by"], "createdAt": s["created_at"], "expiresAt": None, "members": members}
+    squad = {"code": code, "createdById": s["created_by"], "createdAt": s["created_at"], "expiresAt": None, "members": members}
+    if s.get("event"):
+        squad["event"] = {k: event[k] for k in ("id", "title", "endsAt")}
+    return squad
 
 
 async def broadcast(code, message):
@@ -135,6 +144,8 @@ async def remove(code, uid):
     if s and uid in s["members"]:
         s["members"].remove(uid)
         s["statuses"].pop(uid, None)
+        if s.get("event"):
+            event_left.add(uid)
         await broadcast(code, {"type": "left", "user": users[uid]})
         if not [m for m in s["members"] if m not in bots]:
             del squads[code]
@@ -182,6 +193,31 @@ async def join(req):
 async def leave(req):
     await remove(req.match_info["code"].upper(), auth(req, "game:live")["id"])
     return web.Response(status=204)
+
+
+async def events(req):
+    u = auth(req, "game:live")
+    listed = event and event["endsAt"] > now()
+    return web.json_response([{**event, "left": u["id"] in event_left}] if listed else [])
+
+
+async def join_event(req):
+    u = auth(req, "game:live")
+    if not event or req.match_info["id"] != event["id"] or not event["opensAt"] <= now() < event["endsAt"]:
+        raise web.HTTPNotFound()
+    code = next((c for c, s in squads.items() if s.get("event")), None)
+    if not code:
+        code = "".join(random.choices(ALPHABET, k=6))
+        squads[code] = {"created_by": u["id"], "created_at": now(), "members": [], "statuses": {}, "event": True}
+        for b in bots:
+            await add(code, b)
+    old = current(u["id"])
+    if old and old != code:
+        await remove(old, u["id"])
+    event_left.discard(u["id"])
+    await add(code, u["id"])
+    log(u["username"], "joined the event's squad", code)
+    return web.json_response(squad_json(code))
 
 
 sent = {}  # (user id, second) -> messages
@@ -355,7 +391,14 @@ if __name__ == "__main__":
     ap.add_argument("--scopes", default="public profile:read hangar:read game:write game:live", help="scopes of a bare refresh token")
     ap.add_argument("--bots", type=int, default=3)
     ap.add_argument("--token-ttl", type=int, default=7200, help="seconds an access token lasts")
+    ap.add_argument("--event-in", type=float, metavar="MINUTES", help="a fleet event that starts then; negative for one already running")
     args = ap.parse_args()
+    if args.event_in is not None:
+        starts = datetime.now(timezone.utc) + timedelta(minutes=args.event_in)
+        event = {
+            "id": str(uuid.uuid4()), "title": "Operation Mockingbird", "fleet": {"id": str(uuid.uuid4()), "name": "Mock Fleet", "slug": "mock"},
+            "opensAt": iso(starts - timedelta(minutes=15)), "startsAt": iso(starts), "endsAt": iso(starts + timedelta(hours=4)),
+        }
     names = ["mk_tracer", "Juno", "quiet_one", "Bex", "rho"] + [f"wing_{i}" for i in range(6, args.bots + 1)]
     for name in names[: args.bots]:
         bots[user_for(name)["id"]] = None
@@ -363,6 +406,7 @@ if __name__ == "__main__":
     app.add_routes([
         web.get("/oauth/authorize", authorize), web.post("/oauth/token", token), web.post("/oauth/revoke", revoke),
         web.get("/v1/users/me", me), web.get("/v1/squads/current", get_current), web.post("/v1/squads", create),
+        web.get("/v1/squads/events", events), web.post("/v1/squads/events/{id}/members", join_event),
         web.get("/v1/squads/{code}", show), web.post("/v1/squads/{code}/members", join),
         web.delete("/v1/squads/{code}/members/me", leave), web.get("/cable", cable), web.post("/test/{action}", test),
     ])

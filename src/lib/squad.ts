@@ -14,14 +14,33 @@ export interface SquadMember {
   at: string | null;
 }
 
+/** A fleet event the player is confirmed for. */
+export interface SquadEvent {
+  id: string;
+  occurrenceDate: string | null;
+  title: string;
+  fleet: { name: string };
+  opensAt: string;
+  startsAt: string;
+  endsAt: string;
+  left: boolean;
+}
+
 export interface SquadStatus {
   access: "unlinked" | "no-scope" | "unavailable" | "ready";
-  squad: { code: string; members: SquadMember[] } | null;
+  squad: {
+    code: string;
+    event: { id: string; occurrenceDate: string | null; title: string; endsAt: string } | null;
+    members: SquadMember[];
+  } | null;
   link: "off" | "connecting" | "live";
   problem: string | null;
   me: string | null;
   sharing: boolean;
   shareLocation: boolean;
+  shareLocationEvents: boolean;
+  joinEvents: boolean;
+  events: SquadEvent[];
   game: boolean;
   playing: boolean;
 }
@@ -67,4 +86,25 @@ export function memberView(m: SquadMember, now: number) {
     shields: s?.ship?.shields ?? null,
     underFire: !quiet && !!s?.ship?.underFire,
   };
+}
+
+/** The events that aren't over, ready to show. */
+export function eventViews(s: SquadStatus, now: number) {
+  return s.events
+    .filter((e) => new Date(e.endsAt).getTime() > now)
+    .map((e) => {
+      const minutes = Math.ceil((new Date(e.startsAt).getTime() - now) / 60_000);
+      const own = s.squad?.event;
+      return {
+        id: e.id,
+        key: `${e.id}:${e.occurrenceDate ?? ""}`,
+        title: e.title,
+        fleet: e.fleet.name,
+        when: minutes > 0 ? `in ${minutes} min` : "running",
+        running: minutes <= 0,
+        open: new Date(e.opensAt).getTime() <= now,
+        joined: !!own && own.id === e.id && own.occurrenceDate === e.occurrenceDate,
+        left: e.left,
+      };
+    });
 }
