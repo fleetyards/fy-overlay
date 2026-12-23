@@ -5,6 +5,7 @@ mod hotkey;
 mod inspector;
 #[cfg(target_os = "linux")]
 mod linux;
+mod notify;
 mod session;
 mod squad;
 mod startup;

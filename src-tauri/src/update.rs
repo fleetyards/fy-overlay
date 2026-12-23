@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Notify;
 
-use crate::{inspector, startup, sync, telemetry, window};
+use crate::{inspector, notify, startup, sync, telemetry, window};
 
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// After a failed check or download, e.g. without a connection yet.
@@ -218,46 +218,8 @@ fn chosen(app: &AppHandle, action: Option<&str>) {
     }
 }
 
-#[cfg(windows)]
 fn notify(app: &AppHandle, title: &str, text: &str) -> Result<(), String> {
-    let handle = app.clone();
-    // The installer puts a shortcut with this ID into the start menu, which
-    // gives the notification its name and icon.
-    tauri_winrt_notification::Toast::new(&app.config().identifier)
-        .title(title)
-        .text1(text)
-        .add_button("Update now", "install")
-        .add_button("What's new", "notes")
-        .on_activated(move |action| {
-            chosen(&handle, action.as_deref());
-            Ok(())
-        })
-        .show()
-        .map_err(|e| e.to_string())
-}
-
-#[cfg(target_os = "linux")]
-fn notify(app: &AppHandle, title: &str, text: &str) -> Result<(), String> {
-    let mut note = notify_rust::Notification::new();
-    note.appname("Fleetyards Overlay").summary(title).body(text);
-    note.action("default", "Open").action("install", "Update now").action("notes", "What's new");
-    let app = app.clone();
-    // Both calls wait, and not for the async runtime's threads.
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || match note.show() {
-        Ok(shown) => {
-            let _ = tx.send(Ok(()));
-            shown.wait_for_action(|action| {
-                if action != "__closed" {
-                    chosen(&app, Some(action));
-                }
-            });
-        }
-        Err(e) => {
-            let _ = tx.send(Err(e.to_string()));
-        }
-    });
-    rx.recv_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?
+    notify::show(app, title, text, &[("install", "Update now"), ("notes", "What's new")], chosen)
 }
 
 async fn install_when_idle(app: AppHandle) {
