@@ -32,7 +32,7 @@ prost-reflect = { version = "0.16", features = ["serde"] }
 tokio = { version = "1", features = ["net", "time", "sync", "io-util", "macros", "rt"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 rand = "0.8"
-base64 = "0.22"
+base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
