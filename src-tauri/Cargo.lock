@@ -1242,7 +1242,7 @@ name = "fy-overlay"
 version = "0.7.0"
 dependencies = [
  "ashpd",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "flate2",
  "futures-util",
