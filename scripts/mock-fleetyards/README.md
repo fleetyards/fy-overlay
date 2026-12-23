@@ -24,6 +24,7 @@ apart from the real ones (profile `dev`). `FY_OVERLAY_PROFILE=<name>` picks
 another profile, for a second player on the same computer.
 
 - `--bots 3`: players who join every squad and send a status each second. The last one never sends anything.
+- `--event-in 16`: a fleet event the player is confirmed for, starting in 16 minutes. Its squad opens 15 minutes before; `--event-in -5` is one already running.
 - `--token-ttl 60`: let access tokens expire quickly, to see the overlay renew them.
 - `POST /test/<action>` plays what happens elsewhere:
   - `join`: the player starts a squad on the website
