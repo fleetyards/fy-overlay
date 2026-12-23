@@ -46,7 +46,7 @@ keyring = { version = "3", features = ["windows-native"] }
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 ashpd = { version = "0.14", default-features = false, features = ["tokio", "global_shortcuts"] }
 notify-rust = "4"
-x11rb = "0.13"
+x11rb = "0.14"
 # The versions Tauri uses.
 gtk = "0.18"
 gdkx11 = "0.18"
