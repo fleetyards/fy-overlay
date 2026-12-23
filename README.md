@@ -149,13 +149,13 @@ Report bugs in the [issues](https://github.com/fleetyards/fy-overlay/issues).
 
 ## Development
 
-Requirements: Node 20+, Rust (stable), and the MSVC build tools on Windows or these packages on Ubuntu and Debian:
+Requirements: Node 20.19+ or 22.12+, [pnpm](https://pnpm.io/installation), Rust (stable), and the MSVC build tools on Windows or these packages on Ubuntu and Debian:
 `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev`.
 
 ```
-npm install
+pnpm install
 dev.bat             # Windows: vcvars + `tauri dev`
-npx tauri dev       # Linux
+pnpm tauri dev      # Linux
 ```
 
 What differs between the two is in `hotkey/`, `startup/` and `telemetry/` (`windows.rs` and `linux.rs` each) and

@@ -20,7 +20,7 @@ Works through the open Dependabot pull requests on `fleetyards/fy-overlay`. Merg
   - `tauri` exists once for npm and once for cargo, and `actions` covers all actions. These match by name only, so they **can contain majors**.
 - `main` is protected by a **ruleset** with one required check, `test`, which sums up `build (windows-latest)` and `build (ubuntu-22.04)`. The classic `branches/main/protection` API does not show it; query `repos/fleetyards/fy-overlay/rules/branches/main` instead.
 - `main` has a **merge queue** (squash). Auto-merge is **disabled**. Branches are **not** deleted on merge.
-- PR CI runs `npm run build` and `cargo test --locked`. It does **not** run `tauri build`; only the Release workflow does. See Gate C.
+- PR CI runs `pnpm build` and `cargo test --locked`. It does **not** run `tauri build`; only the Release workflow does. See Gate C.
 - PR titles are conventional commits and become the squash subject, which release-please reads. Never rewrite the title on merge.
 
 ---
@@ -86,7 +86,7 @@ Run this for every PR in a `tauri` group. For an npm PR, pass its branch as `NPM
 ```bash
 NPM_REF=main CARGO_REF=main bash -c '
   raw() { gh api -H "Accept: application/vnd.github.raw" "repos/fleetyards/fy-overlay/contents/$1?ref=$2"; }
-  raw package-lock.json "$NPM_REF" | jq -r ".packages | to_entries[] | select(.key | test(\"@tauri-apps/(api|plugin-[^/]+)$\")) | \"npm   \(.key | sub(\"node_modules/\"; \"\")) \(.value.version)\""
+  raw pnpm-lock.yaml "$NPM_REF" | sed -nE "/^packages:/,/^snapshots:/s/^  .(@tauri-apps\/(api|plugin-[^@]+))@([0-9][^:]*).:$/npm   \1 \3/p"
   raw src-tauri/Cargo.lock "$CARGO_REF" | awk -F\" "/^name = \"(tauri|tauri-plugin-.*)\"/ {n=\$2; getline; print \"cargo \" n \" \" \$2}"'
 ```
 
@@ -132,7 +132,7 @@ gh api graphql -f id="$id" \
   -f query='mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){mergeQueueEntry{position state}}}'
 ```
 
-npm PRs all touch `package-lock.json` and cargo PRs all touch `src-tauri/Cargo.lock`, so two of the same ecosystem can conflict. Enqueue one npm and one cargo PR at a time, and the next once Dependabot has rebased it and Gate B passes again. Actions PRs can go in alongside.
+npm PRs all touch `pnpm-lock.yaml` and cargo PRs all touch `src-tauri/Cargo.lock`, so two of the same ecosystem can conflict. Enqueue one npm and one cargo PR at a time, and the next once Dependabot has rebased it and Gate B passes again. Actions PRs can go in alongside.
 
 A Tauri pair from Gate C is one npm and one cargo PR: enqueue both directly after each other, and check that **both** landed. If only one did, say so prominently, because `main` can't be released until the other follows.
 

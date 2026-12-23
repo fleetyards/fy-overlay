@@ -30,10 +30,11 @@ jobs:
       - uses: actions/checkout@v7
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
-          cache: npm
+          cache: pnpm
       # Pull requests only read the cache. One they saved would be visible to
       # themselves alone, and packing it takes minutes.
       - uses: actions/cache/restore@v6
@@ -45,9 +46,9 @@ jobs:
             src-tauri/target
           key: cargo-v2-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: cargo-v2-${{ runner.os }}-
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
       # Type check and frontend build; the Rust build embeds the result.
-      - run: npm run build
+      - run: pnpm build
       - run: cargo test --locked
         working-directory: src-tauri
       - uses: actions/cache/save@v6
