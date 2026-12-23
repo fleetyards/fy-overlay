@@ -9,7 +9,6 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::OnceLock;
 
-use gtk::glib::Cast;
 use gtk::prelude::*;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use x11rb::connection::Connection;
