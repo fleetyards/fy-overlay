@@ -1,24 +1,45 @@
+<script lang="ts">
+import { level, shieldLevel, type Level } from "../lib/ship";
+import { memberView, type SquadStatus } from "../lib/squad";
+
+export type HudMember = ReturnType<typeof memberView> & { values: { key: string; value: number | null; level: Level }[] };
+</script>
+
 <script setup lang="ts">
-// The squad in the vitals HUD: one line per member who shares a status. Every
-// value has a fixed column, so it can be read at a glance.
-import { computed } from "vue";
+// The squad in the vitals HUD, for members who share a status: one line each
+// with every value in a fixed column, or a grid of small cells for a large squad.
+import { computed, ref, watch } from "vue";
 import { faBurst } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
-import { level, shieldLevel } from "../lib/ship";
-import { memberView, type SquadStatus } from "../lib/squad";
+import HudRaid from "./HudRaid.vue";
 
 const props = defineProps<{ squad: SquadStatus; now: number }>();
 
+// With the player, a team of 10.
+const MAX_ROWS = 9;
 // More would cover the game. Members who need help always make it in.
-const MAX_ROWS = 8;
+const MAX_CELLS = 40;
 
 const others = computed(() =>
   (props.squad.squad?.members ?? []).filter((m) => m.id !== props.squad.me && m.status).map((m) => memberView(m, props.now)),
 );
-const rows = computed(() => {
+
+// Back to lines only at one below the limit, or one member coming and going
+// would switch the HUD back and forth.
+const raid = ref(false);
+watch(
+  () => others.value.length,
+  (n) => {
+    if (n > MAX_ROWS) raid.value = true;
+    else if (n < MAX_ROWS) raid.value = false;
+  },
+  { immediate: true },
+);
+
+const shown = computed<HudMember[]>(() => {
   const rank = (m: (typeof others.value)[number]) => (m.needsHelp ? 0 : m.quiet ? 2 : 1);
-  const chosen = new Set([...others.value].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_ROWS));
-  // In the usual order: a line only moves when someone comes or goes.
+  const chosen = new Set([...others.value].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_CELLS));
+  // In the usual order: a member only moves when someone comes or goes.
   return others.value
     .filter((m) => chosen.has(m))
     .map((m) => ({
@@ -35,29 +56,32 @@ const num = (v: number | null) => (v === null ? "–" : Math.round(v * 100));
 </script>
 
 <template>
-  <div v-if="rows.length" class="mates">
-    <div class="mates__head caps"><span>Squad</span><span>HP</span><span>Hull</span><span>Shd</span></div>
-    <div
-      v-for="m in rows"
-      :key="m.id"
-      class="mate"
-      :class="{ 'mate--quiet': m.quiet }"
-    >
-      <span class="mate__name">{{ m.name }}</span>
-      <span
-        v-if="m.needsHelp || m.quiet"
-        class="mate__line"
-        :class="{ 'is-warn': m.state.tone === 'warning', 'is-bad': m.state.tone === 'danger' }"
-      >{{ m.state.text }} {{ m.downFor }}</span>
-      <span v-else class="mate__line" :class="{ 'is-bad': m.underFire }">
-        <FaIcon v-if="m.underFire" :icon="faBurst" class="mate__fire" /> {{ m.ship }}
-      </span>
-      <span v-for="v in m.values" :key="v.key" class="mate__value" :class="v.level && `is-${v.level}`">
-        {{ num(v.value) }}
-        <span class="mate__bar"><span :style="{ width: `${(v.value ?? 0) * 100}%` }" /></span>
-      </span>
-    </div>
-    <p v-if="others.length > rows.length" class="mates__more">+{{ others.length - rows.length }} more</p>
+  <div v-if="shown.length" class="mates">
+    <HudRaid v-if="raid" :members="shown" :total="others.length" />
+    <template v-else>
+      <div class="mates__head caps"><span>Squad</span><span>HP</span><span>Hull</span><span>Shd</span></div>
+      <div
+        v-for="m in shown"
+        :key="m.id"
+        class="mate"
+        :class="{ 'mate--quiet': m.quiet }"
+      >
+        <span class="mate__name">{{ m.name }}</span>
+        <span
+          v-if="m.needsHelp || m.quiet"
+          class="mate__line"
+          :class="{ 'is-warn': m.state.tone === 'warning', 'is-bad': m.state.tone === 'danger' }"
+        >{{ m.state.text }} {{ m.downFor }}</span>
+        <span v-else class="mate__line" :class="{ 'is-bad': m.underFire }">
+          <FaIcon v-if="m.underFire" :icon="faBurst" class="mate__fire" /> {{ m.ship }}
+        </span>
+        <span v-for="v in m.values" :key="v.key" class="mate__value" :class="v.level && `is-${v.level}`">
+          {{ num(v.value) }}
+          <span class="mate__bar"><span :style="{ width: `${(v.value ?? 0) * 100}%` }" /></span>
+        </span>
+      </div>
+    </template>
+    <p v-if="others.length > shown.length" class="mates__more">+{{ others.length - shown.length }} more</p>
   </div>
 </template>
 

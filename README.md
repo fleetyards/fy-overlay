@@ -53,7 +53,8 @@ a separate switch, off until you turn it on. If you connected your account with
 
 The HUD shows your health and oxygen, heart rate, body temperature, food and
 water, and your ship's hull and shields while you sit in one. Above that is a line
-for each squad member who shares their status. Blue bars mean all is well. Orange and
+for each squad member who shares their status. With more than 9 of them, it becomes a grid
+of small cells, up to 40, and names whoever is down above it. Blue bars mean all is well. Orange and
 red mean something is wrong, also on the bars at the frame's top and bottom edge, and "Downed",
 "Under fire", missing air and radiation only appear when they apply.
 
@@ -65,6 +66,10 @@ through it. It reads the same telemetry as the game sync and needs no Fleetyards
 The game has no event for being revived or hit: the HUD treats a clear rise in
 health while downed as revived, and shows "Under fire" until 5 seconds after the
 ship's hit light was last on.
+
+A large squad, with 24 and with 39 others:
+
+<img src="docs/images/hud-raid.png" alt="The HUD with a grid of 24 squad members: one downed, one dead, one under fire and one without a signal" width="280"> <img src="docs/images/hud-raid-40.png" alt="The same HUD with 39 squad members" width="280">
 
 ## Quick search
 
