@@ -67,6 +67,10 @@ The game has no event for being revived or hit: the HUD treats a clear rise in
 health while downed as revived, and shows "Under fire" until 5 seconds after the
 ship's hit light was last on.
 
+A large squad, with 24 and with 39 others:
+
+<img src="docs/images/hud-raid.png" alt="The HUD with a grid of 24 squad members: one downed, one dead, one under fire and one without a signal" width="280"> <img src="docs/images/hud-raid-40.png" alt="The same HUD with 39 squad members" width="280">
+
 ## Quick search
 
 Press **Insert** in game and type an item or ship name. You see its stats and can
