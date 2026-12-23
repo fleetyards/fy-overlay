@@ -1,7 +1,7 @@
 {
   "name": "fy-overlay",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "license": "GPL-3.0-only",
   "type": "module",
   "packageManager": "pnpm@12.30.1",

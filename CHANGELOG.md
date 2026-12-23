@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.8.0](https://github.com/fleetyards/fy-overlay/compare/v0.7.0...v0.8.0) (2026-12-23)
+
+
+### Features
+
+* **squads:** remind of fleet events and join their squad ([#58](https://github.com/fleetyards/fy-overlay/issues/58)) ([d9e75ce](https://github.com/fleetyards/fy-overlay/commit/d9e75ce312ddea8b2615552fd290d32dd7bc632e))
+* **squads:** show large squads as a raid frame in the vitals HUD ([#33](https://github.com/fleetyards/fy-overlay/issues/33)) ([61e07a1](https://github.com/fleetyards/fy-overlay/commit/61e07a16da0a555d83eb0ab9b477cc611abbe4e0))
+
+
+### Chores
+
+* add the deps skill for triaging Dependabot PRs ([642101a](https://github.com/fleetyards/fy-overlay/commit/642101a496a2c4aa5a8f0606d902edc37a8cf315))
+* **deps-dev:** bump vite from 7.3.8 to 8.4.4 ([#42](https://github.com/fleetyards/fy-overlay/issues/42)) ([842c249](https://github.com/fleetyards/fy-overlay/commit/842c2496130108077e2e2efeda34ebbe8859d0d0))
+* **deps:** bump base64 from 0.22.1 to 0.23.1 in /src-tauri ([#54](https://github.com/fleetyards/fy-overlay/issues/54)) ([345be0c](https://github.com/fleetyards/fy-overlay/commit/345be0c5874ab08f39212216168c38c7eb94a08f))
+* **deps:** bump cookie from 0.18.2 to 0.18.4 in /src-tauri ([#38](https://github.com/fleetyards/fy-overlay/issues/38)) ([eeb2122](https://github.com/fleetyards/fy-overlay/commit/eeb2122d21889ee974561ffb82852beb847663a3))
+* **deps:** bump rand from 0.10.3 to 0.10.5 in /src-tauri ([#57](https://github.com/fleetyards/fy-overlay/issues/57)) ([95afd4f](https://github.com/fleetyards/fy-overlay/commit/95afd4fe7820dd4f825e5331531992dc6f7c7c95))
+* **deps:** bump rand from 0.8 to 0.10 in /src-tauri ([#59](https://github.com/fleetyards/fy-overlay/issues/59)) ([e8cb223](https://github.com/fleetyards/fy-overlay/commit/e8cb2239c71ac8d425878e4ca6efced60a4349e4))
+* **deps:** bump sha2 from 0.10.9 to 0.11.3 in /src-tauri ([#55](https://github.com/fleetyards/fy-overlay/issues/55)) ([231a2a8](https://github.com/fleetyards/fy-overlay/commit/231a2a894c7f473201d410053a7c02d89a625321))
+* **deps:** bump tauri from 2.12.5 to 2.13.1 in /src-tauri ([#49](https://github.com/fleetyards/fy-overlay/issues/49)) ([babfda1](https://github.com/fleetyards/fy-overlay/commit/babfda19549c828ce2fa420d08d7708ce6f079e4))
+* **deps:** bump tauri-plugin-opener in /src-tauri in the tauri group ([#41](https://github.com/fleetyards/fy-overlay/issues/41)) ([b104620](https://github.com/fleetyards/fy-overlay/commit/b104620de3801efafad07339ea51f66e0a507e71))
+* **deps:** bump the cargo group in /src-tauri with 2 updates ([#53](https://github.com/fleetyards/fy-overlay/issues/53)) ([7c9b1d7](https://github.com/fleetyards/fy-overlay/commit/7c9b1d78a5a2a06a026fd03c6490f3e0fb793183))
+* **deps:** bump the cargo group in /src-tauri with 6 updates ([#45](https://github.com/fleetyards/fy-overlay/issues/45)) ([16dc3bd](https://github.com/fleetyards/fy-overlay/commit/16dc3bd8914887c25979ddce72a755d868365290))
+* **deps:** bump the npm group with 3 updates ([#40](https://github.com/fleetyards/fy-overlay/issues/40)) ([2271e5a](https://github.com/fleetyards/fy-overlay/commit/2271e5ad4660c06282f561f0ff9bf66013914e8a))
+* **deps:** bump the tauri group across 1 directory with 3 updates ([#39](https://github.com/fleetyards/fy-overlay/issues/39)) ([10df9ab](https://github.com/fleetyards/fy-overlay/commit/10df9abd096b1780e56c4798432f13137e0e1386))
+* **deps:** bump tonic to 0.14 with prost, prost-reflect and protox in /src-tauri ([#51](https://github.com/fleetyards/fy-overlay/issues/51)) ([73ad4d9](https://github.com/fleetyards/fy-overlay/commit/73ad4d9a4331f304363ab78599be80806d1f6a0a))
+* **deps:** bump windows-sys from 0.61.2 to 0.101.0 in /src-tauri ([#56](https://github.com/fleetyards/fy-overlay/issues/56)) ([4e472f9](https://github.com/fleetyards/fy-overlay/commit/4e472f9662ded1e8b66f39e98b642edeb401ebd7))
+* **deps:** bump x11rb from 0.13.2 to 0.14.0 in /src-tauri ([#46](https://github.com/fleetyards/fy-overlay/issues/46)) ([0c1d794](https://github.com/fleetyards/fy-overlay/commit/0c1d7945df771a01daa261f1b0f5b88d05bb474c))
+* **deps:** update Vite for GHSA-p4f5-76q4-ffq7 ([#34](https://github.com/fleetyards/fy-overlay/issues/34)) ([dab4334](https://github.com/fleetyards/fy-overlay/commit/dab4334b28ba38f8602b1f168f6f35a06db9e2b6))
+* move from npm to pnpm ([#50](https://github.com/fleetyards/fy-overlay/issues/50)) ([8a18424](https://github.com/fleetyards/fy-overlay/commit/8a18424388c0ea44a4448b166ec6f969a003adbe))
+
 ## [0.7.0](https://github.com/fleetyards/fy-overlay/compare/v0.6.0...v0.7.0) (2026-12-20)
 
 
