@@ -53,7 +53,8 @@ a separate switch, off until you turn it on. If you connected your account with
 
 The HUD shows your health and oxygen, heart rate, body temperature, food and
 water, and your ship's hull and shields while you sit in one. Above that is a line
-for each squad member who shares their status. Blue bars mean all is well. Orange and
+for each squad member who shares their status. With more than 9 of them, it becomes a grid
+of small cells, up to 40, and names whoever is down above it. Blue bars mean all is well. Orange and
 red mean something is wrong, also on the bars at the frame's top and bottom edge, and "Downed",
 "Under fire", missing air and radiation only appear when they apply.
 
