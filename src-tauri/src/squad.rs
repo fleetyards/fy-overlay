@@ -7,7 +7,8 @@
 //!
 //! The player's own status goes out on the same channel while the game sends
 //! it. They can switch that off for the squad they are in, which is remembered.
-//! The place is a switch of its own, off until they turn it on.
+//! The place is a switch of its own, off until they turn it on, and another one
+//! for the squads of fleet events, which can be much larger (squad/events.rs).
 
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -23,6 +24,10 @@ use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Error as WsError
 use crate::session::LocName;
 use crate::vitals::{self, Condition, Vitals};
 use crate::{auth, sync};
+
+pub mod events;
+
+use events::{EventRef, SquadEvent};
 
 /// The OAuth scope the squad API and the channel ask for.
 pub const SCOPE: &str = "game:live";
@@ -142,13 +147,21 @@ impl Publisher {
 }
 
 /// Kept in `squad.json`.
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Settings {
     share_location: bool,
+    share_location_events: bool,
+    join_events: bool,
     /// The squad the player switched sharing off for. Without this, a restart
     /// would share again.
     muted: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { share_location: false, share_location_events: false, join_events: true, muted: None }
+    }
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -178,12 +191,15 @@ struct RestMember {
 #[derive(Deserialize)]
 struct RestSquad {
     code: String,
+    event: Option<EventRef>,
     members: Vec<RestMember>,
 }
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Squad {
     pub code: String,
+    /// The fleet event it was opened for.
+    pub event: Option<EventRef>,
     pub members: Vec<Member>,
 }
 
@@ -213,7 +229,7 @@ impl Squad {
                 Member { id: m.user.id, username: m.user.username, status, at }
             })
             .collect();
-        let mut squad = Squad { code: rest.code, members };
+        let mut squad = Squad { code: rest.code, event: rest.event, members };
         squad.sort();
         squad
     }
@@ -272,6 +288,12 @@ pub struct Status {
     pub muted: Option<String>,
     /// ... with the place they are in.
     pub share_location: bool,
+    /// The same for the squad of an event.
+    pub share_location_events: bool,
+    /// Join the squads of events without being asked.
+    pub join_events: bool,
+    /// Events the player is confirmed for, soonest first.
+    pub events: Vec<SquadEvent>,
     /// Star Citizen is running; sharing needs it.
     pub game: bool,
     /// The game is sending the player's status, so there is something to share.
@@ -279,6 +301,33 @@ pub struct Status {
 }
 
 impl Status {
+    fn new(settings: Settings, game: bool) -> Self {
+        Status {
+            access: "unlinked",
+            squad: None,
+            link: "off",
+            problem: None,
+            me: None,
+            sharing: false,
+            muted: settings.muted,
+            share_location: settings.share_location,
+            share_location_events: settings.share_location_events,
+            join_events: settings.join_events,
+            events: Vec::new(),
+            game,
+            playing: false,
+        }
+    }
+
+    /// The switch for the place that counts in the current squad.
+    fn location_switch(&mut self) -> &mut bool {
+        if self.squad.as_ref().is_some_and(|q| q.event.is_some()) {
+            &mut self.share_location_events
+        } else {
+            &mut self.share_location
+        }
+    }
+
     /// Takes over a squad. Sharing is on in every squad but a muted one.
     fn set_squad(&mut self, squad: Option<Squad>) {
         self.sharing = squad.as_ref().is_some_and(|q| self.muted.as_ref() != Some(&q.code));
@@ -298,6 +347,8 @@ struct State {
     status: Mutex<Status>,
     /// Wakes the connection loop: the account or the squad changed.
     wake: Notify,
+    /// Wakes the look at the events, for the same reasons.
+    wake_events: Notify,
 }
 
 static STATE: OnceLock<State> = OnceLock::new();
@@ -336,6 +387,8 @@ pub fn game_changed(running: bool) {
     if running {
         // The squad may have been joined on the website since the last look.
         wake();
+    } else {
+        wake_events();
     }
 }
 
@@ -343,6 +396,13 @@ pub fn game_changed(running: bool) {
 pub fn wake() {
     if let Some(s) = STATE.get() {
         s.wake.notify_one();
+    }
+    wake_events();
+}
+
+fn wake_events() {
+    if let Some(s) = STATE.get() {
+        s.wake_events.notify_one();
     }
 }
 
@@ -389,6 +449,7 @@ fn note(e: &ApiError) {
         ApiError::Unlinked => {
             s.access = "unlinked";
             s.set_squad(None);
+            s.events.clear();
             s.me = None;
         }
         ApiError::NoScope => {
@@ -401,7 +462,7 @@ fn note(e: &ApiError) {
 }
 
 /// One call to the squad API; retried once with a fresh token after a 401.
-async fn call(app: &AppHandle, method: reqwest::Method, path: &str) -> Result<Option<RestSquad>, ApiError> {
+async fn call<T: serde::de::DeserializeOwned>(app: &AppHandle, method: reqwest::Method, path: &str) -> Result<Option<T>, ApiError> {
     let mut fresh = false;
     loop {
         let a = access(app, fresh).await.inspect_err(note)?;
@@ -551,7 +612,7 @@ async fn follow(app: &AppHandle, code: &str, fresh: bool, live: &mut bool) -> En
                     let changed = std::mem::replace(&mut s.playing, playing) != playing;
                     // This connection may still be the one of the squad before.
                     let here = s.squad.as_ref().is_some_and(|q| q.code == code);
-                    (s.sharing && here, s.share_location, changed)
+                    (s.sharing && here, *s.location_switch(), changed)
                 })
                 .unwrap_or_default();
                 if std::mem::take(&mut dirty) || changed {
@@ -616,6 +677,7 @@ async fn follow(app: &AppHandle, code: &str, fresh: bool, live: &mut bool) -> En
                 .unwrap_or(false);
                 dirty = true;
                 if gone {
+                    wake_events();
                     let _ = ws.close(None).await;
                     return End::Changed;
                 }
@@ -686,20 +748,10 @@ async fn run(app: AppHandle) {
 
 pub fn start(app: &AppHandle) {
     let settings: Settings = sync::load(sync::file(app, true, "squad.json"));
-    let status = Status {
-        access: "unlinked",
-        squad: None,
-        link: "off",
-        problem: None,
-        me: None,
-        sharing: false,
-        muted: settings.muted,
-        share_location: settings.share_location,
-        game: vitals::game(),
-        playing: false,
-    };
-    let _ = STATE.set(State { app: app.clone(), status: Mutex::new(status), wake: Notify::new() });
+    let status = Mutex::new(Status::new(settings, vitals::game()));
+    let _ = STATE.set(State { app: app.clone(), status, wake: Notify::new(), wake_events: Notify::new() });
     tauri::async_runtime::spawn(run(app.clone()));
+    tauri::async_runtime::spawn(events::run(app.clone()));
 }
 
 /// Upper case, without spaces and dashes; `None` if it can't be a squad code.
@@ -740,6 +792,8 @@ pub async fn squad_refresh(app: AppHandle) -> Cmd {
     let result = refresh(&app).await;
     if current_code() != before {
         wake();
+    } else {
+        wake_events();
     }
     match result {
         Err(ApiError::Other(m)) if with(|s| s.access == "ready").unwrap_or(false) => Err(m),
@@ -761,7 +815,7 @@ pub async fn squad_join(app: AppHandle, code: String) -> Cmd {
 #[tauri::command]
 pub async fn squad_leave(app: AppHandle) -> Cmd {
     let Some(code) = current_code() else { return snapshot() };
-    match call(&app, reqwest::Method::DELETE, &format!("/{code}/members/me")).await {
+    match call::<RestSquad>(&app, reqwest::Method::DELETE, &format!("/{code}/members/me")).await {
         // Already gone counts as left.
         Ok(_) | Err(ApiError::NotFound) => changed(Ok(None)),
         Err(e) => changed(Err(e)),
@@ -778,7 +832,12 @@ pub fn squad_set_sharing(app: AppHandle, on: bool) -> Cmd {
 }
 
 fn save(app: &AppHandle) {
-    let settings = with(|s| Settings { share_location: s.share_location, muted: s.muted.clone() });
+    let settings = with(|s| Settings {
+        share_location: s.share_location,
+        share_location_events: s.share_location_events,
+        join_events: s.join_events,
+        muted: s.muted.clone(),
+    });
     if let (Some(path), Some(settings)) = (sync::file(app, true, "squad.json"), settings) {
         if let Err(e) = std::fs::write(path, serde_json::to_vec_pretty(&settings).unwrap_or_default()) {
             eprintln!("[squad] settings: {e}");
@@ -786,9 +845,10 @@ fn save(app: &AppHandle) {
     }
 }
 
+/// Switches sharing the place on or off, for squads like the current one.
 #[tauri::command]
 pub fn squad_set_location(app: AppHandle, on: bool) -> Cmd {
-    with(|s| s.share_location = on);
+    with(|s| *s.location_switch() = on);
     save(&app);
     emit();
     snapshot()
@@ -851,19 +911,8 @@ mod tests {
 
     #[test]
     fn shares_in_every_squad_but_a_muted_one() {
-        let squad = |code: &str| Some(Squad { code: code.into(), members: Vec::new() });
-        let mut s = Status {
-            access: "ready",
-            squad: None,
-            link: "live",
-            problem: None,
-            me: None,
-            sharing: false,
-            muted: None,
-            share_location: true,
-            game: true,
-            playing: true,
-        };
+        let squad = |code: &str| Some(Squad { code: code.into(), event: None, members: Vec::new() });
+        let mut s = Status::new(Settings::default(), true);
         assert!(s.set_sharing(true).is_err() && !s.sharing);
         s.set_squad(squad("ABC234"));
         assert!(s.sharing);
@@ -883,6 +932,26 @@ mod tests {
         assert!(s.sharing);
         s.set_squad(None);
         assert!(!s.sharing);
+    }
+
+    #[test]
+    fn the_place_has_a_switch_of_its_own_in_event_squads() {
+        let event = EventRef { id: "1".into(), occurrence_date: None, title: "Op".into(), ends_at: Utc::now() };
+        let mut s = Status::new(Settings { share_location: true, ..Default::default() }, true);
+        assert!(*s.location_switch());
+        s.set_squad(Some(Squad { code: "ABC234".into(), event: Some(event), members: Vec::new() }));
+        assert!(!*s.location_switch());
+        *s.location_switch() = true;
+        s.set_squad(None);
+        *s.location_switch() = false;
+        assert!(s.share_location_events && !s.share_location);
+    }
+
+    #[test]
+    fn older_settings_keep_what_they_had() {
+        let s: Settings = serde_json::from_str(r#"{"share_location":true,"muted":"ABC234"}"#).unwrap();
+        assert!(s.share_location && !s.share_location_events && s.join_events);
+        assert_eq!(s.muted.as_deref(), Some("ABC234"));
     }
 
     fn rest(code: &str, members: &str) -> RestSquad {

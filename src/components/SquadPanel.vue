@@ -5,6 +5,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { faBurst, faCheck, faCopy, faPlus, faRightFromBracket, faRightToBracket } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
 import SettingRow from "./SettingRow.vue";
+import SquadEvents from "./SquadEvents.vue";
 import { memberView, type SquadStatus } from "../lib/squad";
 
 const emit = defineEmits<{ openSync: [] }>();
@@ -62,6 +63,12 @@ const link = computed(() => {
   return { tone: "neutral", text: status.value?.problem ? "Reconnecting" : "Connecting" };
 });
 
+const place = computed(() => {
+  const s = status.value;
+  if (s?.squad?.event) return { on: s.shareLocationEvents, hint: "The place's name, never coordinates. Only for the squads of events" };
+  return { on: !!s?.shareLocation, hint: "The place's name, never coordinates" };
+});
+
 const percent = (v: number | null) => (v === null ? "–" : `${Math.round(v * 100)} %`);
 const rows = computed(() =>
   (status.value?.squad?.members ?? []).map((m) => ({ ...memberView(m, now.value), me: m.id === status.value?.me })),
@@ -94,8 +101,8 @@ onUnmounted(() => {
 
     <template v-else-if="status.squad">
       <div class="squad__block squad__head">
-        <div>
-          <div class="label">Join code</div>
+        <div class="squad__id">
+          <div class="label" :title="status.squad.event?.title">{{ status.squad.event ? `Join code · ${status.squad.event.title}` : "Join code" }}</div>
           <div class="squad__code">{{ status.squad.code }}</div>
         </div>
         <button class="btn btn--xs squad__copy" @click="copy"><FaIcon :icon="copied ? faCheck : faCopy" /> {{ copied ? "Copied" : "Copy" }}</button>
@@ -133,8 +140,8 @@ onUnmounted(() => {
       <SettingRow title="Share my live status with this squad" :hint="shareHint" :on="status.sharing" :disabled="busy" @change="call('squad_set_sharing', { on: $event })" />
       <SettingRow
         title="Include where I am"
-        hint="The place's name, never coordinates"
-        :on="status.shareLocation"
+        :hint="place.hint"
+        :on="place.on"
         :disabled="busy"
         @change="call('squad_set_location', { on: $event })"
       />
@@ -162,6 +169,15 @@ onUnmounted(() => {
       <p v-if="status.problem" class="warn">{{ status.problem }}</p>
     </template>
 
+    <SquadEvents
+      v-if="status.access === 'ready'"
+      :status="status"
+      :now="now"
+      :busy="busy"
+      @join="call('squad_join_event', { id: $event })"
+      @auto="call('squad_set_join_events', { on: $event })"
+    />
+
     <p v-if="error" class="warn" role="alert">{{ error }}</p>
   </section>
   <p v-else class="state">Loading…</p>
@@ -186,6 +202,9 @@ onUnmounted(() => {
   align-items: center;
   gap: 12px;
 }
+.squad__id { min-width: 0; }
+.squad__id .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.squad__head > :not(.squad__id) { flex-shrink: 0; }
 .squad__spacer { flex: 1; }
 .squad__copy { min-width: 84px; }
 .squad__code {

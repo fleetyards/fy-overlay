@@ -41,9 +41,17 @@ code, and shows the members' live status: condition, health, ship, hull, shields
 and "Under fire". The vitals HUD shows them in game, and the squad button in the
 quick search opens the same list. A squad joined on the website shows up too.
 
+Fleet events have a squad too. From 15 minutes before the start, the overlay reminds you of
+an event you're confirmed for with a notification and in the HUD. While you play, it also joins the
+event's squad for you, where everybody confirmed for the event meets. It leaves you in the squad
+you're in, if any, and doesn't bring you back into one you left. Switch
+**Join the squads of my events by itself** off on the Squad page to join by hand. An event
+without an end counts as over after 4 hours. You stay in its squad until you leave, or until you
+start the game more than 2 hours after the event's end.
+
 In a squad, the others see your own status by itself while you play. Switch it off in
 the list of members and it stays off for that squad, also after a restart. Where you are is
-a separate switch, off until you turn it on. If you connected your account with
+a separate switch, off until you turn it on, with one of its own for the squads of events. If you connected your account with
 0.1.0, choose **Update permissions** on the sync page once. For testing,
 [scripts/mock-fleetyards](scripts/mock-fleetyards/README.md) stands in for Fleetyards.
 
@@ -208,6 +216,8 @@ The overlay has no analytics and no ads. This is all it sends over the internet:
 - **While you play in a squad:** your condition, health, oxygen,
   heart rate and ship (with hull, shields and whether it is under fire) to the squad's members, through Fleetyards. You can
   switch that off on the squad page. Where you are is only sent if you switch it on.
+  For a fleet event you're confirmed for, the overlay joins the squad by itself unless you switch that off,
+  so the event's other confirmed members see the same.
 
 Your in-game name is never sent. The login and a pasted telemetry passphrase are kept in the
 Windows Credential Manager, or your desktop's password store on Linux, and the passphrase only goes to the game on your computer. Telemetry

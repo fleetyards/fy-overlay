@@ -14,6 +14,7 @@ This file is the exact contract the overlay implements.
 | `src-tauri/src/inspector.rs`, `src/TelemetryDashboard.vue` | The telemetry dashboard (tray → Telemetry dashboard): every section live, the event log, the sync records, **Record** to JSON Lines. |
 | `src-tauri/src/vitals.rs`, `src/VitalsHud.vue` | The vitals HUD. Nothing from it is uploaded, except to the player's squad, unless they switch that off. |
 | `src-tauri/src/squad.rs`, `src/components/SquadPanel.vue` | Squads: the API, the live channel, and sharing the own status (fleetyards/fleetyards#6814). |
+| `src-tauri/src/squad/events.rs`, `src/components/SquadEvents.vue`, `src/components/HudEvent.vue` | Fleet events: the reminder, and joining an event's squad (`GET /v1/squads/events`, `POST /v1/squads/events/{id}/members`). |
 | `scripts/mock-game/` | A stand-in for the 5.0 API, serving a recording with the 5.0-only fields added, for testing without the game. |
 | `src-tauri/src/session.rs` | Turns frames into records: flight sessions, aUEC balance, tracked contract. Everything else in a frame is dropped. Unit tests run with `cargo test`. |
 | `src-tauri/src/auth.rs` | OAuth Authorization Code + PKCE. Refresh token in the Windows Credential Manager (Secret Service on Linux), access token only in memory. |
