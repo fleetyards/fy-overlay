@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { IconDefinition } from "@fortawesome/fontawesome-common-types";
+import type { IconDefinition } from "@fortawesome/free-solid-svg-icons";
 
 // Font Awesome Free icons as inline SVG. fleetyards.net uses Font Awesome Pro,
 // whose files can't ship in this (to be open-sourced) repo.
