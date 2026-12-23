@@ -1,0 +1,29 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Date: Wed, 23 Dec 2026 21:40:20 +0000
+Label: Fleetyards Overlay
+Origin: Fleetyards
+MD5Sum:
+ 7345a914ed50d8df986276682f8c0dfe             1310 Packages
+ 43eeb96b55582cd98409121aa05d166b              662 Packages.gz
+ b01aeee765e27c07d6ee01d5d008d63b               83 Release
+SHA1:
+ 51f147c966bee092c0b567961c3744be371cf4b7             1310 Packages
+ 06392dfcf28c30b4b9d9b3186503bab0e645457a              662 Packages.gz
+ 68f2c1d6d7a556484dedd4a2a662a9318a7fe754               83 Release
+SHA256:
+ 74bb442f87d8e254065273361e1bf77466cc73517a00857b0c401a5defa18945             1310 Packages
+ db515929ad3e0a20b5088a0a61d1ef9e55aa62d2fb7fc069fcaf7800a71f7d36              662 Packages.gz
+ cd537c27e80c1f77f2866301114f926d681ae35afd6e65c05140ee7a3d94acf0               83 Release
+SHA512:
+ 959068d7a32a561e97bd4f323ef46a3bd8d0e736fb03b0824d7769f3027f1f8bdf741b2ab2d33aaa5605d4b29005d02c378bd703e197478db1e6679cb9a09efe             1310 Packages
+ 571e8bdbd539925be48f5c8271693fd98638fa4e66d3c5cb65f67bea5fc8e50cb76a23252b8d2ed612e546bbed201546ef68cc43e65007098b1771d3008cd670              662 Packages.gz
+ 6b31894a4a5d6b8e0b79931c72be565096b2837125f67eccf8416eebbf5829ac8781263ff246b81fb286ff8cd6f8ecdbf143ee55daf29e87ec1a81c07b706bbd               83 Release
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQRWgznfh43u6GIOhZ8Mv/9ccDVVUgUCayw/xAAKCRAMv/9ccDVV
+UnLsAP4h1zG5Lizx4FenLNxy2MuDVu6cwQu6lUa2QMvw+fkduQD+OJYwAaH4LULc
+9ufKF5B8NCBeiBhoSYvnD/GOK2mEnQM=
+=x38C
+-----END PGP SIGNATURE-----
