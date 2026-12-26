@@ -1,5 +1,6 @@
 mod auth;
 mod blueprints;
+mod dashboard;
 mod data;
 mod hotkey;
 mod inspector;
@@ -155,6 +156,8 @@ pub fn run() {
             squad::squad_set_location,
             squad::events::squad_join_event,
             squad::events::squad_set_join_events,
+            dashboard::dashboard_open,
+            dashboard::dashboard_snapshot,
             inspector::telemetry_open_dashboard,
             inspector::telemetry_snapshot,
             inspector::telemetry_set_recording,
@@ -189,17 +192,19 @@ pub fn run() {
             }
             hotkey::install(app.handle());
             inspector::start(app.handle());
+            dashboard::start(app.handle());
             sync::start(app.handle());
             squad::start(app.handle());
             vitals::start(app.handle());
-            // FY_OVERLAY_DASHBOARD=1 opens the telemetry dashboard at start.
+            // FY_OVERLAY_DASHBOARD=1 opens the telemetry inspector at start.
             if std::env::var("FY_OVERLAY_DASHBOARD").is_ok_and(|v| v == "1") {
                 let _ = inspector::telemetry_open_dashboard(app.handle().clone());
             }
 
             let open_item = MenuItem::with_id(app, "open", "Open Fleetyards Overlay", true, None::<&str>)?;
             let show_item = MenuItem::with_id(app, "show", format!("Item search ({})", hotkey::label()), true, None::<&str>)?;
-            let telemetry_item = MenuItem::with_id(app, "telemetry", "Telemetry dashboard", true, None::<&str>)?;
+            let dashboard_item = MenuItem::with_id(app, "dashboard", "Dashboard", true, None::<&str>)?;
+            let telemetry_item = MenuItem::with_id(app, "telemetry", "Telemetry inspector", true, None::<&str>)?;
             let vitals_item = CheckMenuItem::with_id(app, "vitals", "Vitals HUD", true, vitals::shown(), None::<&str>)?;
             let vitals_move_item = MenuItem::with_id(app, "vitals-move", "Move vitals HUD", true, None::<&str>)?;
             let update_item = MenuItem::with_id(app, "update", "", true, None::<&str>)?;
@@ -209,6 +214,7 @@ pub fn run() {
                 &[
                     &open_item,
                     &show_item,
+                    &dashboard_item,
                     &vitals_item,
                     &vitals_move_item,
                     &telemetry_item,
@@ -226,11 +232,19 @@ pub fn run() {
                     "open" => window::open(app, None),
                     // These create a window. Tauri warns that doing so in an
                     // event handler can deadlock on Windows, so use a thread.
+                    "dashboard" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || {
+                            if let Err(e) = dashboard::dashboard_open(app) {
+                                eprintln!("[dashboard] {e}");
+                            }
+                        });
+                    }
                     "telemetry" => {
                         let app = app.clone();
                         std::thread::spawn(move || {
                             if let Err(e) = inspector::telemetry_open_dashboard(app) {
-                                eprintln!("[telemetry] dashboard: {e}");
+                                eprintln!("[telemetry] inspector: {e}");
                             }
                         });
                     }
@@ -268,8 +282,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| match event {
-            // The dashboard is an ordinary window: it closes for real and never auto-hides.
+            // These are ordinary windows: they close for real and never auto-hide.
             WindowEvent::Destroyed if window.label() == inspector::WINDOW => inspector::window_closed(),
+            WindowEvent::Destroyed if window.label() == dashboard::WINDOW => dashboard::window_closed(),
             // So does the main window; a hotkey being recorded there would stay paused.
             WindowEvent::Destroyed if window.label() == window::WINDOW => hotkey::capture_hotkey(false),
             WindowEvent::Moved(_) if window.label() == vitals::WINDOW => vitals::moved(window.app_handle()),

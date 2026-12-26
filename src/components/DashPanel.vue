@@ -1,0 +1,50 @@
+<script setup lang="ts">
+// The web app's dashboard panel: a slim Panel with a divided metric heading.
+defineProps<{ title: string; meta?: string | null }>();
+</script>
+
+<template>
+  <section class="dpanel">
+    <h2 class="dpanel__head">
+      <span class="dpanel__title"><span class="dot" />{{ title }}</span>
+      <span v-if="meta" class="dpanel__meta" :title="meta">{{ meta }}</span>
+    </h2>
+    <div class="dpanel__body"><slot /></div>
+  </section>
+</template>
+
+<style scoped>
+.dpanel {
+  min-width: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-edge);
+  border-radius: 12px;
+  box-shadow: 0 6px 20px -14px rgb(0 0 0 / 0.9);
+}
+.dpanel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 14px 16px;
+  font-weight: 400;
+  line-height: 1.5;
+  background: rgb(0 0 0 / 0.12);
+  border-bottom: 1px solid var(--color-edge-soft);
+  border-radius: 11px 11px 0 0;
+}
+.dpanel__title {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 11px;
+  font-family: var(--orbitron);
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--color-lifted);
+}
+.dpanel__meta { min-width: 0; overflow: hidden; font-size: 0.8125rem; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-dim); }
+.dpanel__body { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 18px; }
+</style>

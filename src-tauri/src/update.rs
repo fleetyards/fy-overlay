@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Notify;
 
-use crate::{inspector, notify, startup, sync, telemetry, window};
+use crate::{dashboard, inspector, notify, startup, sync, telemetry, window};
 
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// After a failed check or download, e.g. without a connection yet.
@@ -253,7 +253,7 @@ async fn install_when_idle(app: AppHandle) {
 
 async fn in_use(app: &AppHandle) -> bool {
     let visible = app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(true));
-    visible || window::in_use(app) || inspector::busy() || sync::connecting(app).await || telemetry::game_running()
+    visible || window::in_use(app) || inspector::busy() || dashboard::busy() || sync::connecting(app).await || telemetry::game_running()
 }
 
 /// Ends the overlay and starts the installer, which starts the new version.

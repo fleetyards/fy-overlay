@@ -17,11 +17,12 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import JsonTree from "./components/JsonTree.vue";
 import FaIcon from "./components/FaIcon.vue";
+import { connection, connectionHint, type TelemetryStatus } from "./lib/telemetry";
 import logo from "./assets/logo.png";
 
 interface Entry { at: string; value: unknown }
 interface Snapshot {
-  status: { state: string; detail: string | null; port: number | null; gameVersion: string | null; channel: string | null; ship: string | null };
+  status: TelemetryStatus;
   frames: number;
   rate: number;
   lastFrameSections: string[];
@@ -50,26 +51,8 @@ const sections = computed(() => {
 const isOpen = (key: string) => open.value[key] ?? true;
 const toggle = (key: string) => (open.value = { ...open.value, [key]: !isOpen(key) });
 
-// Status colours mean state only (Fleetyards pills).
-const STATE: Record<string, { label: string; tone: string }> = {
-  connected: { label: "Connected", tone: "success" },
-  "not-enabled": { label: "Telemetry off", tone: "warning" },
-  passphrase: { label: "Passphrase needed", tone: "warning" },
-  error: { label: "Stream stopped", tone: "danger" },
-  "no-game": { label: "Game not running", tone: "neutral" },
-};
-const state = computed(() => {
-  const t = snap.value?.status.state ?? "";
-  return STATE[t] ?? { label: t || "Starting", tone: "neutral" };
-});
-const hint = computed(() => {
-  const t = snap.value?.status;
-  if (!t) return null;
-  if (t.state === "not-enabled") return "Open the in-game console and enter server.game.telemetry.enabled 1.";
-  if (t.state === "passphrase") return `The game wants its telemetry passphrase (Options → Game Telemetry). ${t.detail ?? ""}`;
-  if (t.state === "error") return t.detail;
-  return null;
-});
+const state = computed(() => connection(snap.value?.status));
+const hint = computed(() => connectionHint(snap.value?.status));
 const build = computed(() => {
   const t = snap.value?.status;
   // 5.0.205.24958 → 5.0.205; the full number is in the tooltip.

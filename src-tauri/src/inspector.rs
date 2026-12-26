@@ -1,8 +1,8 @@
-//! The telemetry dashboard: a separate window that shows everything the game's
+//! The telemetry inspector: a separate window that shows everything the game's
 //! telemetry stream sends, for checking what the game exposes (#6631).
 //!
 //! Frames are only converted to JSON while the window is open or a recording
-//! is running, so the dashboard costs nothing otherwise. The window only reads:
+//! is running, so the inspector costs nothing otherwise. The window only reads:
 //! it never triggers game actions.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -75,7 +75,7 @@ struct Inspector {
 
 static INSPECTOR: OnceLock<Inspector> = OnceLock::new();
 
-fn to_json<M: Message>(msg: &M, name: &str) -> Value {
+pub fn to_json<M: Message>(msg: &M, name: &str) -> Value {
     let Some(i) = INSPECTOR.get() else { return Value::Null };
     let Some(desc) = i.pool.get_message_by_name(&format!("sc.game.telemetry.v1.{name}")) else { return Value::Null };
     let Ok(dynamic) = DynamicMessage::decode(desc, msg.encode_to_vec().as_slice()) else { return Value::Null };
@@ -186,7 +186,7 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
     });
 }
 
-/// The dashboard is open or a recording is running.
+/// The inspector is open or a recording is running.
 pub fn busy() -> bool {
     with(|s| s.open || s.recording.is_some()).unwrap_or(false)
 }

@@ -2,7 +2,7 @@
 
 Stands in for the game, to test the overlay without it. The PTU opens the local
 telemetry API again as of 5.0.205, after it was off in 5.0.202 and 5.0.203. The
-mock asks for no passphrase, unlike the game. It replays a recording made with the telemetry dashboard (**Record**) and
+mock asks for no passphrase, unlike the game. It replays a recording made with the telemetry inspector (**Record**) and
 adds the 5.0-only fields:
 - header and game state;
 - player name;
@@ -16,7 +16,7 @@ pip install grpcio protobuf
 python mock_game.py "%APPDATA%\net.fleetyards.overlay\telemetry-recordings\<file>.jsonl" --player <your RSI handle>
 ```
 
-Then start the overlay against it, with the dashboard open:
+Then start the overlay against it, with the inspector open:
 
 ```bat
 set FY_OVERLAY_TELEMETRY=127.0.0.1:2942

@@ -1,7 +1,7 @@
 """A stand-in for Star Citizen's 5.0 local telemetry service (sc.game.telemetry.v1).
 
 No 5.0 build currently opens the API, so this serves it from a recording made
-with the overlay's telemetry dashboard (● Record). It upgrades each frame with
+with the overlay's telemetry inspector (● Record). It upgrades each frame with
 the 5.0-only fields, so the overlay can be tested end to end:
 - header (sequence, game time) and game state;
 - player name;

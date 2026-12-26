@@ -1,0 +1,413 @@
+<script setup lang="ts">
+// The dashboard for a second screen (src-tauri/src/dashboard.rs): flight, ship,
+// quantum travel, weapons, the player and where they are.
+import { computed, onMounted, onUnmounted, ref, shallowRef } from "vue";
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { faThumbtack, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import DashBar from "./components/DashBar.vue";
+import DashPanel from "./components/DashPanel.vue";
+import FaIcon from "./components/FaIcon.vue";
+import WarpField from "./components/WarpField.vue";
+import logo from "./assets/logo.png";
+import { level, shieldLevel, shipLabel } from "./lib/ship";
+import {
+  connection,
+  connectionHint,
+  distance,
+  enumLabel,
+  fraction,
+  share,
+  weaponLabel,
+  type DashboardSnapshot,
+} from "./lib/telemetry";
+
+const snap = shallowRef<DashboardSnapshot | null>(null);
+const onTop = ref(false);
+let unlisten: UnlistenFn | null = null;
+
+const state = computed(() => connection(snap.value?.status));
+const hint = computed(() => connectionHint(snap.value?.status));
+const vehicle = computed(() => snap.value?.sections.vehicle?.state);
+const actor = computed(() => snap.value?.sections.actor);
+const weapons = computed(() => snap.value?.sections.weapons);
+const debug = computed(() => snap.value?.sections.game?.debug);
+const instruments = computed(() => vehicle.value?.flight?.instruments);
+
+const waiting = computed(() => {
+  if (actor.value || vehicle.value) return null;
+  return snap.value?.status.state === "connected" ? "Waiting for you to enter the game." : "Your flight shows up here once you're in game.";
+});
+
+const place = computed(() => {
+  const l = actor.value?.state?.location;
+  const names = (l?.hierarchy ?? []).map((p) => p.display_name).filter(Boolean);
+  return { name: names.at(-1) ?? "Unknown", path: names.slice(0, -1).join(" › "), jurisdiction: l?.jurisdiction?.display_name, armistice: !!l?.armistice_zone };
+});
+
+const tiles = computed(() => {
+  const i = instruments.value;
+  if (!i) return [];
+  const fixed = (v: number | undefined, digits = 0) => (typeof v === "number" ? v.toFixed(digits) : "–");
+  const altitude = distance(i.altitude) ?? { value: "–", unit: "" };
+  return [
+    { label: "Speed", value: fixed(i.speed), unit: "m/s" },
+    { label: "Altitude", ...altitude },
+    { label: "Vertical", value: fixed(i.vertical_speed_indicator), unit: "m/s" },
+    { label: "Heading", value: `${fixed(i.heading)}°`, unit: "" },
+    { label: "G-force", value: fixed(i.g_meter?.current, 1), unit: "g" },
+    { label: "Mode", value: enumLabel(vehicle.value?.master_mode?.mode, "VEHICLE_MASTER_MODE") ?? "–", unit: "" },
+  ];
+});
+
+/** A bar if the value is a share, else the number as the game sends it. */
+function amount(label: string, v: number | undefined) {
+  const value = fraction(v);
+  return { label, value, text: value === null && typeof v === "number" ? v.toFixed(0) : null, level: shieldLevel(value) };
+}
+const fuel = computed(() => {
+  const i = instruments.value;
+  if (!i) return [];
+  const bars = [amount("Hydrogen", i.hydrogen_fuel)];
+  if (i.quantum_fuel !== undefined) bars.push(amount("Quantum fuel", i.quantum_fuel));
+  if (i.boost) bars.push({ ...amount("Boost", i.boost.reserves), level: i.boost.critical ? "bad" : "" });
+  return bars;
+});
+
+const LIGHTS: Record<string, string> = {
+  pwr: "Power", wpn: "Weapons", thr: "Thrusters", shld: "Shields", cool: "Coolers",
+  qdrv: "Quantum drive", radr: "Radar", prox: "Proximity", hit: "Hit", misl: "Missile",
+};
+const warnings = computed(() =>
+  Object.entries(vehicle.value?.annunciators ?? {})
+    .map(([key, value]) => ({ key, label: LIGHTS[key] ?? key, major: value.includes("_MAJOR_"), minor: value.includes("_MINOR_") }))
+    .filter((l) => l.major || l.minor),
+);
+const systems = computed(() =>
+  Object.entries(vehicle.value?.power ?? {}).map(([key, on]) => ({ key, on, label: key[0].toUpperCase() + key.slice(1).replace(/_/g, " ") })),
+);
+const condition = computed(() => {
+  const f = vehicle.value?.flight?.state;
+  return f ? (f.is_landed ? "Landed" : "In flight") : null;
+});
+const parts = computed(() => {
+  const v = vehicle.value;
+  return [
+    { label: "Gear", value: enumLabel(v?.flight?.state?.gear, "VEHICLE_COMPONENT_DEPLOYMENT_STATE") },
+    { label: "Doors", value: enumLabel(v?.doors?.open_state, "DOOR_OPEN_STATE") },
+    { label: "Lights", value: v?.lights_enabled ? "On" : "Off" },
+  ].filter((r) => r.value);
+});
+
+const quantum = computed(() => {
+  const q = vehicle.value?.quantum_travel;
+  if (!q) return null;
+  const left = q.eta_seconds === undefined ? null : Math.max(0, Math.round(q.eta_seconds));
+  const d = distance(q.remaining_distance_m);
+  return {
+    state: enumLabel(q.state, "QUANTUM_TRAVEL_STATE") ?? "–",
+    destination: q.destination?.display_name || null,
+    eta: left === null ? "–" : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`,
+    distance: d ? `${d.value} ${d.unit}` : "–",
+    spool: fraction(q.spool_ratio),
+    calibration: fraction(q.calibration_ratio),
+  };
+});
+
+/** The running jump: 0–1 of the way, by distance if the game sends it, else by time. */
+const jump = computed(() => {
+  const start = snap.value?.jump;
+  const q = vehicle.value?.quantum_travel;
+  if (!start || !q || q.state !== "QUANTUM_TRAVEL_STATE_TRAVELING") return null;
+  const left =
+    start.distanceM > 0 && q.remaining_distance_m !== undefined
+      ? q.remaining_distance_m / start.distanceM
+      : start.etaSeconds > 0 && q.eta_seconds !== undefined
+        ? q.eta_seconds / start.etaSeconds
+        : null;
+  return { done: left === null ? null : Math.min(1, Math.max(0, 1 - left)) };
+});
+
+const vitals = computed(() => {
+  const v = actor.value?.vitals;
+  if (!v) return [];
+  return [
+    { label: "Health", value: share(v.health) },
+    { label: "Oxygen", value: share(v.oxygen) },
+    { label: "Food", value: share(v.hunger) },
+    { label: "Water", value: share(v.thirst) },
+  ].map((b) => ({ ...b, level: level(b.value) }));
+});
+const contract = computed(() => actor.value?.state?.tracked_contract?.details);
+
+const performance = computed(() => {
+  const d = debug.value;
+  if (!d) return [];
+  return [
+    { label: "FPS", value: d.fps.toFixed(0) },
+    { label: "Frame time", value: `${d.frame_time_ms.toFixed(1)} ms` },
+    d.server && { label: "Server FPS", value: d.server.fps.toFixed(0) },
+    d.network && { label: "Ping", value: `${d.network.ping_ms.toFixed(0)} ms` },
+    d.network && { label: "Packet loss", value: `${d.network.packet_loss_percent.toFixed(1)} %` },
+    d.vram && { label: "Video memory", value: `${(d.vram.used_mb / 1024).toFixed(1)} of ${(d.vram.budget_mb / 1024).toFixed(1)} GB` },
+  ].filter((r) => !!r);
+});
+
+async function toggleTop() {
+  onTop.value = !onTop.value;
+  await getCurrentWindow().setAlwaysOnTop(onTop.value);
+}
+
+onMounted(async () => {
+  document.documentElement.classList.add("dashboard");
+  unlisten = await listen<DashboardSnapshot>("dashboard", (e) => (snap.value = e.payload));
+  snap.value = await invoke<DashboardSnapshot>("dashboard_snapshot");
+});
+onUnmounted(() => unlisten?.());
+</script>
+
+<template>
+  <div class="board" :class="{ 'board--jump': jump }">
+    <Transition name="fade">
+      <div v-if="jump" class="board__stars"><WarpField /></div>
+    </Transition>
+    <header class="board__head">
+      <img :src="logo" alt="" />
+      <h1>{{ vehicle ? shipLabel(vehicle.class_name) : actor ? "On foot" : "Dashboard" }}</h1>
+      <span v-if="actor" class="board__place" :title="place.path">{{ place.name }}</span>
+      <span class="board__spacer" />
+      <span class="status" :class="`status--${state.tone}`">{{ state.label }}</span>
+      <button class="btn btn--xs" :class="{ active: onTop }" :aria-pressed="onTop" title="Always on top" @click="toggleTop">
+        <FaIcon :icon="faThumbtack" />
+      </button>
+    </header>
+
+    <main class="board__body">
+      <div v-if="hint" class="notice" role="status"><FaIcon :icon="faTriangleExclamation" class="notice__icon" /> {{ hint }}</div>
+      <p v-else-if="waiting" class="board__empty">{{ waiting }}</p>
+
+      <div v-if="tiles.length" class="hero">
+        <div v-for="(t, i) in tiles" :key="t.label" class="tile" :class="{ 'tile--primary': i === 0 }">
+          <div class="tile__label">{{ t.label }}</div>
+          <div class="tile__value">{{ t.value }} <span v-if="t.unit" class="unit">{{ t.unit }}</span></div>
+        </div>
+      </div>
+
+      <section v-if="jump && quantum" class="jump" aria-label="Quantum travel">
+        <div class="jump__label">Quantum travel to</div>
+        <div class="jump__name">{{ quantum.destination ?? "Unknown destination" }}</div>
+        <div class="jump__eta">{{ quantum.eta }}</div>
+        <div
+          v-if="jump.done !== null"
+          class="jump__track"
+          role="progressbar"
+          aria-label="Way covered"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="Math.round(jump.done * 100)"
+        >
+          <div class="jump__fill" :style="{ width: `${jump.done * 100}%` }" />
+        </div>
+        <div class="jump__foot">
+          <span>{{ jump.done === null ? "" : `${Math.floor(jump.done * 100)} %` }}</span><span>{{ quantum.distance }} to go</span>
+        </div>
+      </section>
+
+      <!-- Fixed columns: a panel that grows never moves another one sideways. -->
+      <div class="board__grid">
+        <div v-if="vehicle" class="board__column">
+          <DashPanel title="Ship" :meta="condition">
+            <DashBar label="Hull" :value="fraction(vehicle.health)" :level="level(fraction(vehicle.health))" />
+            <DashBar v-if="vehicle.shields" label="Shields" :value="fraction(vehicle.shields.level)" :level="shieldLevel(fraction(vehicle.shields.level))" />
+            <div v-if="(vehicle.shields?.faces.length ?? 0) > 1" class="faces" title="Each side of the shields">
+              <DashBar v-for="(f, i) in vehicle.shields!.faces" :key="i" :label="`${i + 1}`" :value="fraction(f)" :level="shieldLevel(fraction(f))" />
+            </div>
+            <div v-if="warnings.length" class="chips">
+              <span v-for="w in warnings" :key="w.key" class="chip" :class="w.major ? 'chip--bad' : 'chip--warn'">{{ w.label }}</span>
+            </div>
+            <div class="list">
+              <div v-for="r in parts" :key="r.label" class="row"><span class="row__label">{{ r.label }}</span><span class="row__value">{{ r.value }}</span></div>
+            </div>
+          </DashPanel>
+
+          <DashPanel v-if="systems.length" title="Power">
+            <div class="chips">
+              <span v-for="s in systems" :key="s.key" class="chip" :class="s.on ? 'chip--on' : 'chip--off'">{{ s.label }}{{ s.on ? "" : " off" }}</span>
+            </div>
+          </DashPanel>
+
+          <DashPanel v-if="weapons?.weapons.length || weapons?.countermeasures.length" title="Weapons" :meta="weapons.preset_name">
+            <div class="list">
+              <div v-for="(w, i) in weapons.weapons" :key="i" class="row">
+                <span class="row__name">{{ weaponLabel(w.name) }}</span>
+                <span class="row__value" :class="{ dim: !w.ready_to_fire }">{{ !w.is_powered ? "No power" : w.ready_to_fire ? "Ready" : "Not ready" }}</span>
+              </div>
+              <div v-for="c in weapons.countermeasures" :key="c.type" class="row">
+                <span class="row__name">{{ enumLabel(c.type, "COUNTERMEASURE_TYPE") ?? "Countermeasures" }}</span><span class="row__value">{{ c.amount }}</span>
+              </div>
+            </div>
+          </DashPanel>
+        </div>
+
+        <div v-if="quantum || fuel.length || performance.length" class="board__column" :class="{ 'board__column--last': !vehicle }">
+          <DashPanel v-if="quantum && !jump" title="Quantum travel" :meta="quantum.state">
+            <p class="lead">{{ quantum.destination ?? "No destination" }}</p>
+            <template v-if="quantum.destination">
+              <div class="list">
+                <div class="row"><span class="row__label">Arrival in</span><span class="row__value">{{ quantum.eta }}</span></div>
+                <div class="row"><span class="row__label">Distance</span><span class="row__value">{{ quantum.distance }}</span></div>
+              </div>
+              <DashBar label="Spool" :value="quantum.spool" />
+              <DashBar label="Calibration" :value="quantum.calibration" />
+            </template>
+          </DashPanel>
+
+          <DashPanel v-if="fuel.length" title="Fuel and boost">
+            <DashBar v-for="b in fuel" :key="b.label" v-bind="b" />
+          </DashPanel>
+
+          <DashPanel v-if="performance.length" title="Performance">
+            <div class="list">
+              <div v-for="r in performance" :key="r.label" class="row"><span class="row__label">{{ r.label }}</span><span class="row__value">{{ r.value }}</span></div>
+            </div>
+          </DashPanel>
+        </div>
+
+        <div v-if="actor" class="board__column">
+          <DashPanel title="You" :meta="actor.vitals ? `${Math.round(actor.vitals.heart_rate)} bpm` : null">
+            <DashBar v-for="b in vitals" :key="b.label" v-bind="b" />
+            <div class="list">
+              <div v-if="actor.environment" class="row">
+                <span class="row__label">Outside</span>
+                <span class="row__value">{{ actor.environment.external_temperature.toFixed(0) }} °C, {{ actor.environment.breathable_atmosphere ? "breathable" : "no air" }}</span>
+              </div>
+              <div class="row"><span class="row__label">Crime stat</span><span class="row__value">{{ actor.state?.crime_stat ?? 0 }}</span></div>
+            </div>
+          </DashPanel>
+
+          <DashPanel title="Location">
+            <div>
+              <p class="lead">{{ place.name }}</p>
+              <p v-if="place.path" class="sub">{{ place.path }}</p>
+            </div>
+            <div class="list">
+              <div v-if="place.jurisdiction" class="row"><span class="row__label">Jurisdiction</span><span class="row__value">{{ place.jurisdiction }}</span></div>
+              <div class="row"><span class="row__label">Armistice zone</span><span class="row__value">{{ place.armistice ? "Yes" : "No" }}</span></div>
+            </div>
+          </DashPanel>
+
+          <DashPanel v-if="contract" title="Contract" :meta="contract.giver_name">
+            <div>
+              <p class="lead">{{ contract.title }}</p>
+              <p v-if="contract.current_objective" class="sub">{{ contract.current_objective.text }}</p>
+            </div>
+            <div v-if="contract.objectives_total" class="list">
+              <div class="row"><span class="row__label">Objectives</span><span class="row__value">{{ contract.objectives_completed }} of {{ contract.objectives_total }}</span></div>
+            </div>
+          </DashPanel>
+        </div>
+      </div>
+    </main>
+  </div>
+</template>
+
+<style scoped>
+.board { position: relative; display: flex; flex-direction: column; height: 100%; color: var(--color-text); background: var(--color-background); }
+.board p { margin: 0; }
+.board__stars { position: absolute; top: 0; left: 0; right: 0; height: min(560px, 100%); }
+.board__head,
+.board__body { position: relative; }
+.board__head { display: flex; align-items: center; gap: 12px; padding: 12px 21px; }
+.fade-enter-active,
+.fade-leave-active { transition: opacity 0.6s ease; }
+.fade-enter-from,
+.fade-leave-to { opacity: 0; }
+.board__head img { width: 30px; height: 30px; }
+.board__head h1 { flex: none; margin: 0; font-family: var(--orbitron); font-size: 1.125rem; letter-spacing: 0.08em; white-space: nowrap; color: #fff; }
+.board__place { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-dim); }
+.board__spacer { flex: 1; }
+.board__body { display: block; flex: 1; padding: 9px 21px 21px; overflow-y: auto; border-top: 0; }
+.board--jump .tile { background: rgb(26 29 33 / 0.7); }
+.board__empty { padding: 60px 0; text-align: center; color: var(--color-text-dim); }
+.board__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 21px; align-items: start; }
+.board__column { display: flex; flex-direction: column; gap: 21px; min-width: 0; }
+.board__column--last { order: 1; }
+
+.hero { grid-template-columns: repeat(6, 1fr); margin-bottom: 21px; }
+@media (max-width: 900px) { .hero { grid-template-columns: repeat(3, 1fr); } }
+
+/* The one thing on the page with a glow, in the middle of the stars. */
+.jump {
+  margin-bottom: 21px;
+  padding: 21px;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 40%, rgb(66 139 202 / 0.26), rgb(8 18 30 / 0.5) 70%);
+  border: 1px solid rgb(146 188 224 / 0.55);
+  border-radius: 12px;
+  box-shadow: 0 0 42px -6px rgb(66 139 202 / 0.6), inset 0 0 36px -12px rgb(146 188 224 / 0.5);
+}
+.jump__label { font-family: var(--orbitron); font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-primary-tint); }
+.jump__name { margin-top: 4px; overflow: hidden; font-size: 1.125rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; color: #fff; }
+.jump__eta {
+  margin: 10px 0 18px;
+  font-family: var(--orbitron);
+  font-size: 44px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  text-shadow: 0 0 24px rgb(66 139 202 / 0.9);
+}
+.jump__track { height: 10px; background: rgb(146 188 224 / 0.18); border-radius: 5px; }
+.jump__fill {
+  height: 100%;
+  min-width: 10px;
+  background: linear-gradient(90deg, rgb(66 139 202 / 0.35), var(--color-primary) 60%, #fff);
+  border-radius: 5px;
+  box-shadow: 0 0 16px rgb(66 139 202 / 0.9);
+  transition: width 0.15s linear;
+}
+.jump__foot { display: flex; justify-content: space-between; margin-top: 10px; font-size: 0.8125rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-primary-tint); }
+
+.faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 10px 18px; }
+.lead { font-size: 0.9375rem; font-weight: 600; color: var(--color-lifted); }
+
+.list .row:first-child { padding-top: 0; }
+.list .row:last-child { padding-bottom: 0; border-bottom: 0; }
+.row__name { min-width: 0; overflow: hidden; font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
+.row__value.dim { color: var(--color-text-dim); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 3px 8px; font-size: 0.75rem; white-space: nowrap; color: var(--color-lifted); background: var(--color-gray-black); border: 1px solid var(--color-edge-soft); border-radius: 4px; }
+.chip--on { background: rgb(66 139 202 / 0.2); border-color: rgb(66 139 202 / 0.4); }
+.chip--off { color: var(--color-text-dim); }
+.chip--warn { color: #ff862e; background: rgb(250 104 0 / 0.2); border-color: rgb(250 104 0 / 0.4); }
+.chip--bad { color: #eb8c95; background: rgb(220 53 69 / 0.2); border-color: rgb(220 53 69 / 0.4); }
+
+/* base/Pill */
+.status { flex: none; padding: 6px 10px; font-size: 0.9375rem; line-height: 1; white-space: nowrap; border: 1px solid; border-radius: 4px; }
+.status--success { color: #a3d7a3; background: rgb(92 184 92 / 0.2); border-color: rgb(92 184 92 / 0.4); }
+.status--warning { color: #ff862e; background: rgb(250 104 0 / 0.2); border-color: rgb(250 104 0 / 0.4); }
+.status--danger { color: #eb8c95; background: rgb(220 53 69 / 0.2); border-color: rgb(220 53 69 / 0.4); }
+.status--neutral { color: var(--color-text); background: rgb(122 130 136 / 0.18); border-color: rgb(122 130 136 / 0.4); }
+
+/* base/Alert, warning */
+.notice {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-bottom: 21px;
+  padding: 12px 16px;
+  line-height: 1.45;
+  background: color-mix(in srgb, var(--color-gray-light) 12%, rgb(39 43 48 / 0.5));
+  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
+  border-radius: 10px;
+}
+.notice::before,
+.notice::after { content: ""; position: absolute; left: max(10px, 12%); right: max(10px, 12%); height: 3px; background: var(--color-warning); }
+.notice::before { top: -1px; border-radius: 0 0 3px 3px; }
+.notice::after { bottom: -1px; border-radius: 3px 3px 0 0; }
+.notice__icon { flex: none; font-size: 1.6em; color: var(--color-warning); }
+</style>
