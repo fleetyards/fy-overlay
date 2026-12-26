@@ -168,9 +168,11 @@ onUnmounted(() => unlisten?.());
 </script>
 
 <template>
-  <div class="board">
+  <div class="board" :class="{ 'board--jump': jump }">
+    <Transition name="fade">
+      <div v-if="jump" class="board__stars"><WarpField /></div>
+    </Transition>
     <header class="board__head">
-      <Transition name="fade"><WarpField v-if="jump" /></Transition>
       <img :src="logo" alt="" />
       <h1>{{ vehicle ? shipLabel(vehicle.class_name) : actor ? "On foot" : "Dashboard" }}</h1>
       <span v-if="actor" class="board__place" :title="place.path">{{ place.name }}</span>
@@ -193,16 +195,9 @@ onUnmounted(() => unlisten?.());
       </div>
 
       <section v-if="jump && quantum" class="jump" aria-label="Quantum travel">
-        <div class="jump__head">
-          <div class="jump__to">
-            <div class="tile__label">Quantum travel</div>
-            <div class="jump__name">{{ quantum.destination ?? "Unknown destination" }}</div>
-          </div>
-          <div class="jump__left">
-            <div class="tile__label">Arrival in</div>
-            <div class="tile__value">{{ quantum.eta }}</div>
-          </div>
-        </div>
+        <div class="jump__label">Quantum travel to</div>
+        <div class="jump__name">{{ quantum.destination ?? "Unknown destination" }}</div>
+        <div class="jump__eta">{{ quantum.eta }}</div>
         <div
           v-if="jump.done !== null"
           class="jump__track"
@@ -213,6 +208,9 @@ onUnmounted(() => unlisten?.());
           :aria-valuenow="Math.round(jump.done * 100)"
         >
           <div class="jump__fill" :style="{ width: `${jump.done * 100}%` }" />
+        </div>
+        <div class="jump__foot">
+          <span>{{ jump.done === null ? "" : `${Math.floor(jump.done * 100)} %` }}</span><span>{{ quantum.distance }} to go</span>
         </div>
       </section>
 
@@ -253,7 +251,7 @@ onUnmounted(() => unlisten?.());
         </div>
 
         <div v-if="quantum || fuel.length || performance.length" class="board__column" :class="{ 'board__column--last': !vehicle }">
-          <DashPanel v-if="quantum" title="Quantum travel" :meta="quantum.state">
+          <DashPanel v-if="quantum && !jump" title="Quantum travel" :meta="quantum.state">
             <p class="lead">{{ quantum.destination ?? "No destination" }}</p>
             <template v-if="quantum.destination">
               <div class="list">
@@ -315,10 +313,12 @@ onUnmounted(() => unlisten?.());
 </template>
 
 <style scoped>
-.board { display: flex; flex-direction: column; height: 100%; color: var(--color-text); background: var(--color-background); }
+.board { position: relative; display: flex; flex-direction: column; height: 100%; color: var(--color-text); background: var(--color-background); }
 .board p { margin: 0; }
-.board__head { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 21px; overflow: hidden; }
-.board__head > :not(canvas) { position: relative; }
+.board__stars { position: absolute; top: 0; left: 0; right: 0; height: min(560px, 100%); }
+.board__head,
+.board__body { position: relative; }
+.board__head { display: flex; align-items: center; gap: 12px; padding: 12px 21px; }
 .fade-enter-active,
 .fade-leave-active { transition: opacity 0.6s ease; }
 .fade-enter-from,
@@ -327,7 +327,8 @@ onUnmounted(() => unlisten?.());
 .board__head h1 { flex: none; margin: 0; font-family: var(--orbitron); font-size: 1.125rem; letter-spacing: 0.08em; white-space: nowrap; color: #fff; }
 .board__place { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-dim); }
 .board__spacer { flex: 1; }
-.board__body { display: block; flex: 1; padding: 21px; overflow-y: auto; }
+.board__body { display: block; flex: 1; padding: 9px 21px 21px; overflow-y: auto; border-top: 0; }
+.board--jump .tile { background: rgb(26 29 33 / 0.7); }
 .board__empty { padding: 60px 0; text-align: center; color: var(--color-text-dim); }
 .board__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 21px; align-items: start; }
 .board__column { display: flex; flex-direction: column; gap: 21px; min-width: 0; }
@@ -336,14 +337,38 @@ onUnmounted(() => unlisten?.());
 .hero { grid-template-columns: repeat(6, 1fr); margin-bottom: 21px; }
 @media (max-width: 900px) { .hero { grid-template-columns: repeat(3, 1fr); } }
 
-.jump { margin-bottom: 21px; padding: 12px 14px 14px; background: var(--color-gray-black); border: 1px solid var(--color-edge-soft); border-radius: 8px; }
-.jump__head { display: flex; justify-content: space-between; gap: 21px; margin-bottom: 12px; }
-.jump__to { min-width: 0; }
-.jump__name { overflow: hidden; font-size: 0.9375rem; font-weight: 600; line-height: 19px; text-overflow: ellipsis; white-space: nowrap; color: var(--color-lifted); }
-.jump__left { flex: none; text-align: right; }
-.jump__left .tile__value { justify-content: flex-end; font-size: 19px; }
-.jump__track { height: 8px; overflow: hidden; background: var(--color-edge-faint); border-radius: 4px; }
-.jump__fill { height: 100%; background: linear-gradient(90deg, rgb(66 139 202 / 0.55), var(--color-primary)); border-radius: 4px; transition: width 0.15s linear; }
+/* The one thing on the page with a glow, in the middle of the stars. */
+.jump {
+  margin-bottom: 21px;
+  padding: 21px;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 40%, rgb(66 139 202 / 0.26), rgb(8 18 30 / 0.5) 70%);
+  border: 1px solid rgb(146 188 224 / 0.55);
+  border-radius: 12px;
+  box-shadow: 0 0 42px -6px rgb(66 139 202 / 0.6), inset 0 0 36px -12px rgb(146 188 224 / 0.5);
+}
+.jump__label { font-family: var(--orbitron); font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-primary-tint); }
+.jump__name { margin-top: 4px; overflow: hidden; font-size: 1.125rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; color: #fff; }
+.jump__eta {
+  margin: 10px 0 18px;
+  font-family: var(--orbitron);
+  font-size: 44px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  text-shadow: 0 0 24px rgb(66 139 202 / 0.9);
+}
+.jump__track { height: 10px; background: rgb(146 188 224 / 0.18); border-radius: 5px; }
+.jump__fill {
+  height: 100%;
+  min-width: 10px;
+  background: linear-gradient(90deg, rgb(66 139 202 / 0.35), var(--color-primary) 60%, #fff);
+  border-radius: 5px;
+  box-shadow: 0 0 16px rgb(66 139 202 / 0.9);
+  transition: width 0.15s linear;
+}
+.jump__foot { display: flex; justify-content: space-between; margin-top: 10px; font-size: 0.8125rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-primary-tint); }
 
 .faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 10px 18px; }
 .lead { font-size: 0.9375rem; font-weight: 600; color: var(--color-lifted); }

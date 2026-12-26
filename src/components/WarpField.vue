@@ -1,12 +1,12 @@
 <script setup lang="ts">
-// Stars rushing past, as a backdrop for a header during quantum travel.
+// Stars rushing past, as a backdrop during quantum travel.
 import { onMounted, onUnmounted, useTemplateRef } from "vue";
 
-const COUNT = 140;
+const COUNT = 260;
 /** Depth a star covers per second; it starts at 1 and passes the viewer at 0. */
 const SPEED = 0.55;
 /** How far back in time a star's trail reaches, in seconds. */
-const TRAIL = 0.09;
+const TRAIL = 0.11;
 const NEAR = 0.04;
 
 const canvas = useTemplateRef<HTMLCanvasElement>("canvas");
@@ -77,12 +77,11 @@ onUnmounted(() => {
 
 <style scoped>
 .warp {
-  position: absolute;
-  inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
   pointer-events: none;
-  /* Faint at the ends, where a header has its title and buttons. */
-  mask-image: linear-gradient(90deg, rgb(0 0 0 / 0.22) 22%, #000 45%, #000 62%, rgb(0 0 0 / 0.22) 82%);
+  /* Bright around the middle, gone before the edges, so it never ends in a line. */
+  mask-image: radial-gradient(ellipse 62% 50% at 50% 50%, #000 35%, rgb(0 0 0 / 0.3) 75%, transparent 100%);
 }
 </style>
