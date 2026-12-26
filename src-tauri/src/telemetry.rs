@@ -54,6 +54,7 @@ pub async fn run(tx: mpsc::Sender<Event>) {
     let mut last = TelemetryStatus::default();
     let mut status = |s: TelemetryStatus, tx: &mpsc::Sender<Event>| {
         crate::inspector::status(&s);
+        crate::dashboard::status(&s);
         crate::vitals::status(&s);
         if s != last {
             last = s.clone();
@@ -270,6 +271,7 @@ async fn stream(mut client: Client, pass: Option<&str>, build: Build, port: u16,
             msg = stream.message() => match msg {
                 Ok(Some(frame)) => {
                     crate::inspector::frame(&frame);
+                    crate::dashboard::frame(&frame);
                     crate::vitals::frame(&frame);
                     let out = tracker.on_frame(Utc::now(), &frame);
                     if !out.is_empty() {

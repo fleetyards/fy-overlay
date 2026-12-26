@@ -1,0 +1,184 @@
+//! The dashboard: a window for a second screen with the player's flight, ship,
+//! location and vitals. Unlike the telemetry inspector it shows what is true
+//! right now, so the ship goes once the player leaves its seat.
+//!
+//! Frames are only converted while the window is open. Nothing here is uploaded.
+
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::{Map, Value};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+use crate::inspector;
+use crate::telemetry::{pb, TelemetryStatus};
+
+pub const WINDOW: &str = "dashboard";
+const SECTIONS: [&str; 4] = ["vehicle", "weapons", "actor", "game"];
+
+#[derive(Serialize, Clone, Default)]
+pub struct Snapshot {
+    status: TelemetryStatus,
+    /// The latest of each of [`SECTIONS`], named like in the game's API.
+    sections: Map<String, Value>,
+}
+
+#[derive(Default)]
+struct State {
+    open: bool,
+    dirty: bool,
+    snap: Snapshot,
+}
+
+impl State {
+    fn status(&mut self, status: &TelemetryStatus) {
+        if status.state != "connected" {
+            self.snap.sections.clear();
+        }
+        self.snap.status = status.clone();
+        self.dirty = true;
+    }
+
+    /// Takes over the sections of a frame; `seated` is None when it doesn't say.
+    fn update(&mut self, sections: Map<String, Value>, in_game: bool, seated: Option<bool>) {
+        for (key, mut value) in sections {
+            if !SECTIONS.contains(&key.as_str()) {
+                continue;
+            }
+            // The balance has no place on a screen others may see.
+            if let Some(actor) = value.get_mut("state").filter(|_| key == "actor").and_then(Value::as_object_mut) {
+                actor.remove("uec_balance");
+            }
+            self.snap.sections.insert(key, value);
+        }
+        if !in_game {
+            self.snap.sections.retain(|key, _| key == "game");
+        } else if seated == Some(false) {
+            self.snap.sections.retain(|key, _| key != "vehicle" && key != "weapons");
+        }
+        self.dirty = true;
+    }
+}
+
+struct Dashboard {
+    app: AppHandle,
+    state: Mutex<State>,
+}
+
+static DASHBOARD: OnceLock<Dashboard> = OnceLock::new();
+
+fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
+    let mut s = DASHBOARD.get()?.state.lock().ok()?;
+    Some(f(&mut s))
+}
+
+pub fn start(app: &AppHandle) {
+    let _ = DASHBOARD.set(Dashboard { app: app.clone(), state: Mutex::default() });
+    tauri::async_runtime::spawn(async {
+        let mut tick = tokio::time::interval(Duration::from_millis(100));
+        loop {
+            tick.tick().await;
+            let Some(d) = DASHBOARD.get() else { continue };
+            let snap = with(|s| (s.open && std::mem::take(&mut s.dirty)).then(|| s.snap.clone())).flatten();
+            if let Some(snap) = snap {
+                let _ = d.app.emit_to(WINDOW, "dashboard", snap);
+            }
+        }
+    });
+}
+
+pub fn status(status: &TelemetryStatus) {
+    with(|s| s.status(status));
+}
+
+pub fn frame(frame: &pb::TelemetryStreamResponse) {
+    if !busy() {
+        return;
+    }
+    let Value::Object(sections) = inspector::to_json(frame, "TelemetryStreamResponse") else { return };
+    let in_game = frame
+        .game
+        .as_ref()
+        .is_none_or(|g| g.state == pb::GameState::InGame as i32 || g.state == pb::GameState::Unspecified as i32);
+    let seated = frame
+        .actor
+        .as_ref()
+        .map(|a| a.state.as_ref().is_some_and(|st| st.crew_role != pb::ActorCrewRole::Unspecified as i32));
+    with(|s| s.update(sections, in_game, seated));
+}
+
+pub fn busy() -> bool {
+    with(|s| s.open).unwrap_or(false)
+}
+
+pub fn window_closed() {
+    with(|s| {
+        s.open = false;
+        // Reopened, it would show where the player was back then.
+        s.snap.sections.clear();
+    });
+}
+
+/// Async on purpose: creating a window in a synchronous command freezes the app on Windows.
+#[tauri::command(async)]
+pub fn dashboard_open(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window(WINDOW) {
+        let _ = w.unminimize();
+        let _ = w.show();
+        return w.set_focus().map_err(|e| e.to_string());
+    }
+    WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::App("index.html".into()))
+        .title("Fleetyards Overlay · Dashboard")
+        .inner_size(1100.0, 780.0)
+        .min_inner_size(520.0, 400.0)
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn dashboard_snapshot() -> Snapshot {
+    with(|s| {
+        s.open = true;
+        s.snap.clone()
+    })
+    .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn sections(v: Value) -> Map<String, Value> {
+        v.as_object().unwrap().clone()
+    }
+
+    fn keys(s: &State) -> Vec<&str> {
+        s.snap.sections.keys().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn the_ship_goes_when_the_player_leaves_it() {
+        let mut s = State::default();
+        let flying = json!({"vehicle": {}, "weapons": {}, "actor": {}, "game": {}, "header": {}});
+        s.update(sections(flying), true, Some(true));
+        assert_eq!(keys(&s), ["actor", "game", "vehicle", "weapons"]);
+        s.update(sections(json!({"game": {}})), true, None);
+        assert_eq!(keys(&s).len(), 4);
+        s.update(sections(json!({"actor": {}})), true, Some(false));
+        assert_eq!(keys(&s), ["actor", "game"]);
+        s.update(sections(json!({"game": {}})), false, None);
+        assert_eq!(keys(&s), ["game"]);
+        s.status(&TelemetryStatus { state: "no-game".into(), ..Default::default() });
+        assert!(keys(&s).is_empty());
+    }
+
+    #[test]
+    fn the_balance_is_left_out() {
+        let mut s = State::default();
+        s.update(sections(json!({"actor": {"state": {"uec_balance": 5, "crime_stat": 1}}})), true, None);
+        assert_eq!(s.snap.sections["actor"], json!({"state": {"crime_stat": 1}}));
+    }
+}

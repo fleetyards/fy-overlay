@@ -79,6 +79,12 @@ A large squad, with 24 and with 39 others:
 
 <img src="docs/images/hud-raid.png" alt="The HUD with a grid of 24 squad members: one downed, one dead, one under fire and one without a signal" width="280"> <img src="docs/images/hud-raid-40.png" alt="The same HUD with 39 squad members" width="280">
 
+## Dashboard (preview)
+
+A window for your second screen: speed, altitude and heading, hull, shields and warning lights, fuel, quantum travel,
+weapons, your vitals, location and contract, and how the game runs. Open it from the tray or under **Game connection**;
+the pin keeps it on top. It reads the same telemetry as the HUD, needs no Fleetyards account, and nothing on it is uploaded.
+
 ## Quick search
 
 Press **Insert** in game and type an item or ship name. You see its stats and can

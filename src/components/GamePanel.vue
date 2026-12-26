@@ -56,6 +56,11 @@ async function save(value: string | null) {
       </li>
     </ol>
 
+    <h2>On a second screen</h2>
+    <SettingRow title="Dashboard" hint="Your flight, ship, location and vitals, live">
+      <button class="btn btn--xs" @click="invoke('dashboard_open')">Open</button>
+    </SettingRow>
+
     <h2>For the curious</h2>
     <SettingRow title="Telemetry inspector" hint="Everything the game sends, live. Recordings you make there stay on this computer.">
       <button class="btn btn--xs" @click="invoke('telemetry_open_dashboard')">Open</button>

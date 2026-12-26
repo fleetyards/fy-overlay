@@ -75,7 +75,7 @@ struct Inspector {
 
 static INSPECTOR: OnceLock<Inspector> = OnceLock::new();
 
-fn to_json<M: Message>(msg: &M, name: &str) -> Value {
+pub fn to_json<M: Message>(msg: &M, name: &str) -> Value {
     let Some(i) = INSPECTOR.get() else { return Value::Null };
     let Some(desc) = i.pool.get_message_by_name(&format!("sc.game.telemetry.v1.{name}")) else { return Value::Null };
     let Ok(dynamic) = DynamicMessage::decode(desc, msg.encode_to_vec().as_slice()) else { return Value::Null };
