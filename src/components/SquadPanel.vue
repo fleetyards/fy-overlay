@@ -6,7 +6,7 @@ import { faBurst, faCheck, faCopy, faPlus, faRightFromBracket, faRightToBracket 
 import FaIcon from "./FaIcon.vue";
 import SettingRow from "./SettingRow.vue";
 import SquadEvents from "./SquadEvents.vue";
-import { memberView, type SquadStatus } from "../lib/squad";
+import { byShip, memberView, type SquadStatus } from "../lib/squad";
 
 const emit = defineEmits<{ openSync: [] }>();
 
@@ -73,6 +73,7 @@ const percent = (v: number | null) => (v === null ? "–" : `${Math.round(v * 10
 const rows = computed(() =>
   (status.value?.squad?.members ?? []).map((m) => ({ ...memberView(m, now.value), me: m.id === status.value?.me })),
 );
+const groups = computed(() => byShip(rows.value));
 
 onMounted(async () => {
   timer = window.setInterval(() => (now.value = Date.now()), 1000);
@@ -115,22 +116,27 @@ onUnmounted(() => {
       <table class="members">
         <thead>
           <tr class="label">
-            <th>{{ rows.length }} member{{ rows.length === 1 ? "" : "s" }}</th>
+            <th class="name">{{ rows.length }} member{{ rows.length === 1 ? "" : "s" }}</th>
             <th>State</th>
             <th class="num">Health</th>
             <th>Ship</th>
-            <th />
             <th class="num">Hull</th>
             <th class="num">Shields</th>
           </tr>
         </thead>
-        <tbody>
-          <tr v-for="m in rows" :key="m.id" :class="{ quiet: m.quiet }">
+        <tbody v-for="g in groups" :key="g.key">
+          <tr class="ship">
+            <th colspan="6" scope="rowgroup">
+              {{ g.label }}
+              <span v-if="g.key" class="sub">{{ g.aboard }} of {{ g.members.length }} aboard</span>
+            </th>
+          </tr>
+          <tr v-for="m in g.members" :key="m.id" :class="{ quiet: m.quiet }">
             <td class="name" :title="m.name">{{ m.name }}<span v-if="m.me" class="sub"> (you)</span></td>
             <td><span class="pill" :class="`pill--${m.state.tone}`">{{ m.state.text }}</span></td>
             <td class="num">{{ percent(m.health) }}</td>
-            <td class="name" :title="m.ship">{{ m.ship }}</td>
-            <td><span class="fire" :class="{ 'fire--on': m.underFire }"><FaIcon :icon="faBurst" /> Under fire</span></td>
+            <td v-if="m.underFire" class="fire"><FaIcon :icon="faBurst" /> Under fire</td>
+            <td v-else>{{ !m.shared ? "–" : m.onFoot ? "On foot" : "Aboard" }}</td>
             <td class="num">{{ percent(m.hull) }}</td>
             <td class="num">{{ percent(m.shields) }}</td>
           </tr>
@@ -245,14 +251,17 @@ onUnmounted(() => {
 .members th { padding: 6px 8px 6px 0; font-weight: 400; text-align: left; white-space: nowrap; }
 .members th:nth-child(2) { width: 118px; }
 .members th:nth-child(3) { width: 74px; }
-.members th:nth-child(5) { width: 112px; }
-.members th:nth-child(6) { width: 66px; }
-.members th:nth-child(7) { width: 78px; }
+.members th:nth-child(4) { width: 112px; }
+.members th:nth-child(5) { width: 58px; }
+.members th:nth-child(6) { width: 78px; }
 .members td { height: 34px; padding: 0 8px 0 0; border-top: 1px solid var(--color-edge-faint); white-space: nowrap; }
+.members .ship th { padding-top: 14px; font-family: var(--orbitron); font-size: 12px; letter-spacing: 0.06em; color: var(--color-lifted); }
+.members .ship .sub { margin-left: 8px; font-family: "Open Sans", sans-serif; letter-spacing: 0; }
 .members .num { text-align: right; }
 .members td.num { color: var(--color-lifted); }
 .members .num + td, .members .num + th:not(.num) { padding-left: 14px; }
-.name { overflow: hidden; text-overflow: ellipsis; color: var(--color-lifted); }
+.name { overflow: hidden; text-overflow: ellipsis; }
+td.name { color: var(--color-lifted); }
 .quiet td { opacity: 0.6; }
 
 .pill {
@@ -274,6 +283,5 @@ onUnmounted(() => {
 .pill--danger { color: #f0838e; border-color: rgb(220 53 69 / 0.5); background: rgb(220 53 69 / 0.14); }
 .pill--neutral { color: var(--color-text); border-color: var(--color-edge); background: rgb(122 130 136 / 0.12); }
 
-.fire { visibility: hidden; font-weight: 600; color: #f0838e; }
-.fire--on { visibility: visible; }
+.fire { font-weight: 600; color: #f0838e; }
 </style>
