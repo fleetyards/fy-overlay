@@ -55,7 +55,7 @@ const shareHint = computed(() => {
   if (!s.game) return "On: your squad sees your status once you're in game.";
   if (!s.playing) return "On, but the game isn't sending your status right now.";
   if (s.link !== "live") return "On, waiting for the connection.";
-  return "Your squad sees your condition, health, oxygen, pulse, ship, hull and shields.";
+  return "Your squad sees your condition, health, oxygen, pulse, ship, hull and shields, and the time left in a quantum jump.";
 });
 
 const link = computed(() => {
@@ -65,8 +65,8 @@ const link = computed(() => {
 
 const place = computed(() => {
   const s = status.value;
-  if (s?.squad?.event) return { on: s.shareLocationEvents, hint: "The place's name, never coordinates. Only for the squads of events" };
-  return { on: !!s?.shareLocation, hint: "The place's name, never coordinates" };
+  if (s?.squad?.event) return { on: s.shareLocationEvents, hint: "Names of places and of quantum destinations, never coordinates. Only for the squads of events" };
+  return { on: !!s?.shareLocation, hint: "Names of places and of quantum destinations, never coordinates" };
 });
 
 const percent = (v: number | null) => (v === null ? "–" : `${Math.round(v * 100)} %`);
@@ -132,7 +132,10 @@ onUnmounted(() => {
             </th>
           </tr>
           <tr v-for="m in g.members" :key="m.id" :class="{ quiet: m.quiet }">
-            <td class="name" :title="m.name">{{ m.name }}<span v-if="m.me" class="sub"> (you)</span></td>
+            <td class="name" :title="m.name">{{ m.name }}<span v-if="m.me" class="sub"> (you)</span>
+              <div v-if="m.jump" class="where"><span class="where__name">{{ m.jump.to ? `To ${m.jump.to}` : "Quantum travel" }}</span><span>{{ m.jump.left }}</span></div>
+              <div v-else-if="m.place" class="where"><span class="where__name">{{ m.place }}</span></div>
+            </td>
             <td><span class="pill" :class="`pill--${m.state.tone}`">{{ m.state.text }}</span></td>
             <td class="num">{{ percent(m.health) }}</td>
             <td v-if="m.underFire" class="fire"><FaIcon :icon="faBurst" /> Under fire</td>
@@ -145,7 +148,7 @@ onUnmounted(() => {
 
       <SettingRow title="Share my live status with this squad" :hint="shareHint" :on="status.sharing" :disabled="busy" @change="call('squad_set_sharing', { on: $event })" />
       <SettingRow
-        title="Include where I am"
+        title="Include where I am and where I'm going"
         :hint="place.hint"
         :on="place.on"
         :disabled="busy"
@@ -155,9 +158,9 @@ onUnmounted(() => {
 
     <template v-else>
       <p class="squad__block sub">
-        In a squad, the others see your live status while you play: condition, health, oxygen, pulse and ship<template
+        In a squad, the others see your live status while you play: condition, health, oxygen, pulse, ship and the time left in a quantum jump<template
           v-if="status.shareLocation"
-          >, and where you are</template
+          >, and where you are and are going</template
         >. You can switch that off at any time.
       </p>
       <div class="squad__block">
@@ -262,6 +265,8 @@ onUnmounted(() => {
 .members .num + td, .members .num + th:not(.num) { padding-left: 14px; }
 .name { overflow: hidden; text-overflow: ellipsis; }
 td.name { color: var(--color-lifted); }
+.where { display: flex; gap: 8px; padding-bottom: 6px; font-size: 12px; line-height: 15px; color: var(--color-text-dim, #959595); }
+.where__name { overflow: hidden; text-overflow: ellipsis; }
 .quiet td { opacity: 0.6; }
 
 .pill {

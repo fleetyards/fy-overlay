@@ -12,7 +12,7 @@ import HudGauge from "./components/HudGauge.vue";
 import HudEvent from "./components/HudEvent.vue";
 import HudSquad from "./components/HudSquad.vue";
 import { level, shieldLevel, shipLabel } from "./lib/ship";
-import { elapsed as since, type SquadStatus } from "./lib/squad";
+import { elapsed as since, remaining, type Place, type SquadStatus } from "./lib/squad";
 import "./hud.css";
 
 interface Gauge { current: number; max: number }
@@ -31,7 +31,7 @@ interface Vitals {
   radiation: number | null;
   ship: { className: string; hull: number | null; shields: number | null; lastHit: string | null } | null;
   /** Only on this HUD, never sent to the squad. */
-  jump: { destination: string | null; started: string; arrives: string | null } | null;
+  jump: { destination: Place | null; started: string; arrives: string | null } | null;
   place: string | null;
 }
 
@@ -95,12 +95,13 @@ const jump = computed(() => {
   const j = v.value?.jump;
   if (!j) return null;
   const arrives = j.arrives ? new Date(j.arrives).getTime() : null;
-  if (arrives === null) return { name: j.destination ?? "Quantum travel", left: "", done: null };
+  const name = j.destination?.displayName ?? "Quantum travel";
+  const left = remaining(arrives, now.value);
+  if (arrives === null) return { name, left, done: null };
   const started = new Date(j.started).getTime();
-  const left = Math.max(0, Math.ceil((arrives - now.value) / 1000));
   return {
-    name: j.destination ?? "Quantum travel",
-    left: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`,
+    name,
+    left,
     done: arrives > started ? Math.min(1, Math.max(0, (now.value - started) / (arrives - started))) : 1,
   };
 });

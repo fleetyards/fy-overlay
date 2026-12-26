@@ -2,6 +2,11 @@
 // the squad panel and the vitals HUD.
 import { shipLabel } from "./ship";
 
+export interface Place {
+  id: string;
+  displayName: string | null;
+}
+
 export interface SquadMember {
   id: string;
   username: string;
@@ -10,6 +15,10 @@ export interface SquadMember {
     since: string | null;
     health: { current: number; max: number } | null;
     ship: { className: string; hull: number | null; shields: number | null; underFire: boolean | null } | null;
+    /** Only from members who share where they are. */
+    location: Place | null;
+    /** Only while travelling; the destination like the location. */
+    quantumTravel: { etaSeconds: number | null; destination: Place | null } | null;
   } | null;
   at: string | null;
   /** Class name of the ship they are in, or were in last. */
@@ -57,11 +66,16 @@ const STATES = {
   unknown: { tone: "neutral", text: "Unknown" },
 } as const;
 
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
 /** m:ss since `since`, or "" without one. */
 export function elapsed(since: string | null | undefined, now: number): string {
-  if (!since) return "";
-  const s = Math.max(0, Math.floor((now - new Date(since).getTime()) / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  return since ? clock(Math.max(0, Math.floor((now - new Date(since).getTime()) / 1000))) : "";
+}
+
+/** m:ss until `at`, or "" without one. */
+export function remaining(at: number | null, now: number): string {
+  return at === null ? "" : clock(Math.max(0, Math.ceil((at - now) / 1000)));
 }
 
 /** One member, ready to show. Fractions are 0–1, null when unknown. */
@@ -73,6 +87,8 @@ export function memberView(m: SquadMember, now: number) {
     : quiet
       ? { tone: "neutral", text: "No signal" }
       : (STATES[s.condition] ?? STATES.unknown);
+  const travel = quiet ? null : s?.quantumTravel;
+  const arrives = travel && m.at && travel.etaSeconds !== null ? new Date(m.at).getTime() + travel.etaSeconds * 1000 : null;
   return {
     id: m.id,
     name: m.username,
@@ -87,7 +103,31 @@ export function memberView(m: SquadMember, now: number) {
     hull: s?.ship?.hull ?? null,
     shields: s?.ship?.shields ?? null,
     underFire: !quiet && !!s?.ship?.underFire,
+    place: s?.location?.displayName ?? null,
+    jump: travel ? { to: travel.destination?.displayName ?? null, arrives, left: remaining(arrives, now) } : null,
   };
+}
+
+// The same jump arrives at the same time for everybody, but for the way the news takes.
+const SAME_JUMP_MS = 5000;
+
+/**
+ * Where a ship is or is going, if that is the same for everybody on it. Two
+ * ships of a type are one group, so with any doubt there is no answer.
+ */
+export function whereabouts(members: ReturnType<typeof memberView>[]): { name: string; left: string } | null {
+  const aboard = members.filter((m) => !m.quiet && (!m.onFoot || m.jump));
+  if (!aboard.length) return null;
+  const jumps = aboard.flatMap((m) => m.jump ?? []);
+  if (jumps.length) {
+    const arrivals = jumps.flatMap((j) => j.arrives ?? []);
+    const names = new Set(jumps.flatMap((j) => j.to ?? []));
+    const together = Math.max(...arrivals) - Math.min(...arrivals) <= SAME_JUMP_MS;
+    if (jumps.length < aboard.length || names.size > 1 || (jumps.length > 1 && (arrivals.length < jumps.length || !together))) return null;
+    return { name: [...names][0] ?? "Quantum travel", left: jumps[0].left };
+  }
+  const place = aboard[0].place;
+  return place && aboard.every((m) => m.place === place) ? { name: place, left: "" } : null;
 }
 
 /**
