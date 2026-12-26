@@ -32,9 +32,10 @@ import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import dracoJs from "three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url";
 import dracoWasm from "three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url";
+import type { View } from "../lib/board";
 import type { Level } from "../lib/ship";
 
-const props = defineProps<{ slug: string; name: string; image: string | null; landed: boolean; hull: Level; shields: number | null; hit: boolean }>();
+const props = defineProps<{ slug: string; name: string; image: string | null; landed: boolean; hull: Level; shields: number | null; hit: boolean; view: View | null }>();
 
 const COLORS: Record<Level, string> = { "": "#428bca", warn: "#fa6800", bad: "#dc3545" };
 const FRAME_MS = 1000 / 30;
@@ -42,6 +43,18 @@ const FRAME_MS = 1000 / 30;
 const EDGE_ANGLE = 20;
 /** Finding the edges of a larger mesh would hold up the window. */
 const EDGE_POINT_LIMIT = 500_000;
+
+/** Where the camera stands. The nose points to -Z; from above and below it is to the left, as in the pictures. */
+const FROM: Record<View, [number, number, number]> = {
+  angled: [-1.9, 1.5, -2.2],
+  "angled-rear": [-1.9, 1.5, 2.2],
+  top: [-0.001, 1, 0],
+  bottom: [-0.001, -1, 0],
+  side: [-1, 0, 0],
+  front: [0, 0, -1],
+  rear: [0, 0, 1],
+};
+const DISTANCE = 3.27;
 
 const canvas = useTemplateRef<HTMLCanvasElement>("canvas");
 const state = ref<"loading" | "ready" | "failed">("loading");
@@ -52,7 +65,6 @@ function start(el: HTMLCanvasElement) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   const scene = new Scene();
   const camera = new PerspectiveCamera(32, 1, 0.01, 100);
-  camera.position.set(1.9, 1.15, 2.4);
   const light = new DirectionalLight("#ffffff", 2.2);
   light.position.set(2, 4, 3);
   scene.add(new AmbientLight("#ffffff", 0.7), light);
@@ -63,6 +75,13 @@ function start(el: HTMLCanvasElement) {
   controls.enablePan = false;
   controls.enableDamping = true;
   controls.autoRotateSpeed = 1.2;
+
+  const look = () => {
+    camera.position.fromArray(props.view ? FROM[props.view] : [1.9, 1.15, 2.4]).setLength(DISTANCE);
+    controls.update();
+  };
+  look();
+  const unwatchView = watch(() => props.view, look);
 
   const color = new Color(COLORS[props.hull]);
   const target = new Color(color);
@@ -174,7 +193,7 @@ function start(el: HTMLCanvasElement) {
     if (!onScreen || !ship || now - last < FRAME_MS - 2) return;
     const passed = Math.min(0.1, (now - last) / 1000);
     last = now;
-    controls.autoRotate = !still.matches;
+    controls.autoRotate = !props.view && !still.matches;
     controls.update(passed);
     const ease = 1 - Math.exp(-passed * 5);
     color.lerp(target.set(COLORS[props.hull]), ease);
@@ -198,6 +217,7 @@ function start(el: HTMLCanvasElement) {
   return () => {
     request++;
     unwatch();
+    unwatchView();
     cancelAnimationFrame(raf);
     resize.disconnect();
     seen.disconnect();

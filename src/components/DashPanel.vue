@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // The web app's dashboard panel: a slim Panel with a divided metric heading.
-defineProps<{ title: string; meta?: string | null; flush?: boolean }>();
+defineProps<{ title: string; meta?: string | null; flush?: boolean; bare?: boolean }>();
 </script>
 
 <template>
-  <section class="dpanel">
-    <h2 class="dpanel__head">
+  <section class="dpanel" :class="{ 'dpanel--bare': bare }" :aria-label="bare ? title : undefined">
+    <h2 v-if="!bare || $slots.tools" class="dpanel__head">
       <span class="dpanel__title"><span class="dot" />{{ title }}</span>
       <span v-if="$slots.tools" class="dpanel__tools"><slot name="tools" /></span>
       <span v-if="meta" class="dpanel__meta" :title="meta">{{ meta }}</span>
@@ -51,7 +51,11 @@ defineProps<{ title: string; meta?: string | null; flush?: boolean }>();
   color: var(--color-lifted);
 }
 .dpanel__meta { min-width: 0; overflow: hidden; font-size: 0.8125rem; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-dim); }
+.dpanel__title:has(+ .dpanel__tools) { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
 .dpanel__tools { display: flex; flex: none; gap: 2px; margin: -5px -8px -5px 0; }
 .dpanel__body { display: flex; flex: 1 1 auto; min-height: 0; overflow-y: auto; flex-direction: column; gap: 10px; padding: 14px 18px 18px; }
+.dpanel--bare { position: relative; background: none; border-color: transparent; box-shadow: none; }
+/* Only there while editing: over the picture, or its size would change. */
+.dpanel--bare .dpanel__head { position: absolute; z-index: 1; top: 0; left: 0; right: 0; border-bottom: 0; }
 .dpanel__body--flush { padding: 0; overflow: hidden; border-radius: 0 0 11px 11px; }
 </style>

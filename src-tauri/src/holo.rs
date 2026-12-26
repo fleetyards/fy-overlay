@@ -1,9 +1,10 @@
-//! The 3D model of the ship the player is in, from Fleetyards.
+//! The 3D model and the pictures of the ship the player is in, from Fleetyards.
 //!
 //! The item data knows which ship a class name belongs to. Its model is a few
 //! megabytes, so the last ones stay in the cache, and without a network the
 //! cached one is used.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -83,6 +84,8 @@ struct Media {
     holo_lite: Option<MediaFile>,
     landed_holo: Option<MediaFile>,
     landed_holo_lite: Option<MediaFile>,
+    #[serde(flatten)]
+    others: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -100,6 +103,30 @@ impl Media {
             flight
         }
     }
+}
+
+/// The sides there are pictures of, as the dashboard and the API call them.
+const VIEWS: [(&str, &str); 7] = [
+    ("angled", "angledView"),
+    ("angled-rear", "angledRearView"),
+    ("top", "topView"),
+    ("bottom", "bottomView"),
+    ("side", "portView"),
+    ("front", "frontView"),
+    ("rear", "rearView"),
+];
+
+/// The address of each side's picture. Not every ship has all of them, landed or in color.
+fn views(media: &Media, landed: bool) -> BTreeMap<&'static str, String> {
+    let url = |key: &str| {
+        let file = media.others.get(key)?;
+        ["largeUrl", "url"].iter().find_map(|k| file.get(k)?.as_str()).map(String::from)
+    };
+    let picture = |key: &str| {
+        let on_gear = format!("landed{}{}Colored", key[..1].to_uppercase(), &key[1..]);
+        landed.then(|| url(&on_gear)).flatten().or_else(|| url(&format!("{key}Colored"))).or_else(|| url(key))
+    };
+    VIEWS.iter().filter_map(|(view, key)| Some((*view, picture(key)?))).collect()
 }
 
 fn valid_slug(slug: &str) -> bool {
@@ -149,14 +176,15 @@ async fn download(url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+async fn model(slug: &str) -> Result<Model, String> {
+    let res = get(&format!("{}/models/{slug}", auth::api_base())).await?;
+    res.json().await.map_err(|e| e.to_string())
+}
+
 async fn load(dir: &Path, slug: &str, landed: bool) -> Result<Vec<u8>, String> {
     // Two underscores: a slug has none, so no ship's prefix fits another's file.
     let prefix = format!("{slug}__{}__", if landed { "landed" } else { "flight" });
-    let model = match get(&format!("{}/models/{slug}", auth::api_base())).await {
-        Ok(res) => res.json::<Model>().await.map_err(|e| e.to_string()),
-        Err(e) => Err(e),
-    };
-    let model = match model {
+    let model = match model(slug).await {
         Ok(m) => m,
         Err(e) => return cached(dir, &prefix).and_then(|p| read(&p)).ok_or(e),
     };
@@ -193,6 +221,14 @@ pub async fn holo_model(app: AppHandle, slug: String, landed: bool) -> Result<ta
     load(&dir, &slug, landed).await.map(tauri::ipc::Response::new)
 }
 
+#[tauri::command]
+pub async fn holo_views(slug: String, landed: bool) -> Result<BTreeMap<&'static str, String>, String> {
+    if !valid_slug(&slug) {
+        return Err("not a ship".into());
+    }
+    Ok(views(&model(&slug).await?.media, landed))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,10 +257,27 @@ mod tests {
     #[test]
     fn falls_back_to_the_flight_model() {
         let file = |id: &str| Some(MediaFile { url: String::new(), signed_id: id.into() });
-        let media = |landed_holo| Media { holo: file("holo"), holo_lite: file("lite"), landed_holo, landed_holo_lite: None };
+        let media = |landed_holo| Media { holo: file("holo"), holo_lite: file("lite"), landed_holo, landed_holo_lite: None, others: Default::default() };
         assert_eq!(media(None).pick(true).unwrap().signed_id, "lite");
         assert_eq!(media(file("landed")).pick(true).unwrap().signed_id, "landed");
         assert_eq!(media(file("landed")).pick(false).unwrap().signed_id, "lite");
+    }
+
+    #[test]
+    fn picks_the_best_picture_of_each_side() {
+        let file = |url: &str| serde_json::json!({ "url": url, "signedId": "x" });
+        let media: Media = serde_json::from_value(serde_json::json!({
+            "holo": file("holo"),
+            "topView": file("top"),
+            "topViewColored": { "url": "top-color", "largeUrl": "top-large", "signedId": "x" },
+            "landedTopViewColored": file("top-landed"),
+            "portView": file("side"),
+            "rearView": null,
+        }))
+        .unwrap();
+        let of = |landed| views(&media, landed).into_iter().collect::<Vec<_>>();
+        assert_eq!(of(false), [("side", "side".to_string()), ("top", "top-large".to_string())]);
+        assert_eq!(of(true), [("side", "side".to_string()), ("top", "top-landed".to_string())]);
     }
 
     #[test]

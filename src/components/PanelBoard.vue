@@ -2,10 +2,10 @@
 // The dashboard's panels, laid out by src/lib/board.ts. While editing, they are
 // dragged by their heading and sized by their corner, or both with arrow keys.
 import { computed, onMounted, onUnmounted, reactive, ref, useTemplateRef } from "vue";
-import { faEyeSlash, faListCheck, faUpDownLeftRight } from "@fortawesome/free-solid-svg-icons";
+import { faEyeSlash, faListCheck, faSquare, faUpDownLeftRight } from "@fortawesome/free-solid-svg-icons";
 import DashPanel from "./DashPanel.vue";
 import FaIcon from "./FaIcon.vue";
-import { COLUMNS, GAP, MIN_HEIGHT, PANELS, drop, fit, minColumns, place, shift, sizeOf, squeeze, type Cell, type PanelId } from "../lib/board";
+import { COLUMNS, GAP, MIN_HEIGHT, PANELS, VIEWS, drop, fit, isPicture, minColumns, place, shift, sizeOf, squeeze, type Cell, type PanelId } from "../lib/board";
 
 export interface PanelState {
   shown: boolean;
@@ -175,12 +175,15 @@ onUnmounted(() => watcher.disconnect());
           height: cell.h === null ? undefined : `${cell.h}px`,
         }"
       >
-        <DashPanel :title="panel.title" :meta="editing ? null : state.meta" :flush="panel.id === 'holo' && state.shown">
+        <DashPanel :title="panel.title" :meta="editing ? null : state.meta" :flush="isPicture(panel.id) && state.shown" :bare="cell.bare && (state.shown || editing)">
           <template v-if="editing" #tools>
             <button v-if="wide" class="btn btn--xs btn--bare cell__move" :aria-label="`Move ${panel.title} with the arrow keys`" title="Drag to move" @keydown="moveKey($event, cell)">
               <FaIcon :icon="faUpDownLeftRight" />
             </button>
-            <button v-if="panel.items.length" class="btn btn--xs btn--bare" :class="{ active: options === panel.id }" :aria-expanded="options === panel.id" :aria-label="`What ${panel.title} shows`" title="What it shows" @click="options = options === panel.id ? null : panel.id">
+            <button v-if="isPicture(panel.id)" class="btn btn--xs btn--bare" :class="{ active: !cell.bare }" :aria-pressed="!cell.bare" :aria-label="`Panel around ${panel.title}`" title="With or without the panel" @click="change(panel.id, { bare: !cell.bare })">
+              <FaIcon :icon="faSquare" />
+            </button>
+            <button v-if="panel.items.length || panel.id === 'holo'" class="btn btn--xs btn--bare" :class="{ active: options === panel.id }" :aria-expanded="options === panel.id" :aria-label="`What ${panel.title} shows`" title="What it shows" @click="options = options === panel.id ? null : panel.id">
               <FaIcon :icon="faListCheck" />
             </button>
             <button class="btn btn--xs btn--bare" :aria-label="`Hide ${panel.title}`" title="Hide" @click="change(panel.id, { hidden: true })"><FaIcon :icon="faEyeSlash" /></button>
@@ -189,6 +192,9 @@ onUnmounted(() => watcher.disconnect());
           <p v-else class="cell__empty">{{ panel.empty }}</p>
         </DashPanel>
         <div v-if="editing && options === panel.id" class="cell__options" role="group" :aria-label="`What ${panel.title} shows`">
+          <template v-if="panel.id === 'holo'">
+            <label v-for="v in [{ view: null, title: 'Turning' }, ...VIEWS]" :key="v.title"><input type="radio" name="holo-view" :checked="cell.view === v.view" @change="change(panel.id, { view: v.view })" /> {{ v.title }}</label>
+          </template>
           <label v-for="item in panel.items" :key="item"><input type="checkbox" :checked="!cell.off.includes(item)" @change="toggleItem(cell, item)" /> {{ item }}</label>
         </div>
         <button
