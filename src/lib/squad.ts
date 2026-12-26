@@ -12,6 +12,8 @@ export interface SquadMember {
     ship: { className: string; hull: number | null; shields: number | null; underFire: boolean | null } | null;
   } | null;
   at: string | null;
+  /** Class name of the ship they are in, or were in last. */
+  lastShip: string | null;
 }
 
 /** A fleet event the player is confirmed for. */
@@ -82,10 +84,29 @@ export function memberView(m: SquadMember, now: number) {
     health: s?.health && s.health.max > 0 ? Math.min(1, s.health.current / s.health.max) : null,
     ship: s ? (s.ship ? shipLabel(s.ship.className) : "On foot") : "–",
     onFoot: !s?.ship,
+    lastShip: m.lastShip,
     hull: s?.ship?.hull ?? null,
     shields: s?.ship?.shields ?? null,
     underFire: !quiet && !!s?.ship?.underFire,
   };
+}
+
+/**
+ * Members by the ship they are in or were in last, those without one at the
+ * end. The status only carries the type of ship, so two crews in the same type
+ * end up together.
+ */
+export function byShip<T extends { lastShip: string | null; onFoot: boolean; quiet: boolean }>(members: T[]) {
+  const groups = new Map<string | null, T[]>();
+  for (const m of members) groups.set(m.lastShip, [...(groups.get(m.lastShip) ?? []), m]);
+  return [...groups]
+    .map(([ship, list]) => ({
+      key: ship ?? "",
+      label: ship ? shipLabel(ship) : "No ship yet",
+      aboard: list.filter((m) => !m.onFoot && !m.quiet).length,
+      members: list,
+    }))
+    .sort((a, b) => Number(!a.key) - Number(!b.key) || a.label.localeCompare(b.label));
 }
 
 /** The events that aren't over, ready to show. */
