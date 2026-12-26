@@ -92,10 +92,10 @@ pub struct Vitals {
 /// on while the player is out of their seat and the game says nothing about it.
 #[derive(Serialize, Clone, Default, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
-struct Jump {
-    destination: Option<String>,
-    started: DateTime<Utc>,
-    arrives: Option<DateTime<Utc>>,
+pub struct Jump {
+    pub destination: Option<LocName>,
+    pub started: DateTime<Utc>,
+    pub arrives: Option<DateTime<Utc>>,
 }
 
 /// What the HUD window gets: the vitals and what only the player themselves sees.
@@ -106,6 +106,14 @@ pub struct Hud {
     jump: Option<Jump>,
     /// The place and the one around it, "Area18 · ArcCorp".
     place: Option<String>,
+}
+
+/// What there is to share with a squad. The places in it need the player's consent.
+#[derive(Clone, Default)]
+pub struct Own {
+    pub vitals: Vitals,
+    pub place: Option<LocName>,
+    pub jump: Option<Jump>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -178,7 +186,7 @@ impl State {
         }
         let jump = self.jump.get_or_insert_with(|| Jump { started: now, ..Default::default() });
         if let Some(d) = q.destination.as_ref().filter(|d| !d.display_name.is_empty()) {
-            jump.destination = Some(d.display_name.clone());
+            jump.destination = Some(LocName { id: d.id.clone(), display_name: d.display_name.clone() });
         }
         if let Some(eta) = q.eta_seconds.filter(|s| s.is_finite() && (0.0..86_400.0).contains(s)) {
             let at = now + chrono::Duration::milliseconds((eta * 1000.0) as i64);
@@ -573,9 +581,9 @@ pub fn game() -> bool {
     with(|s| s.game).unwrap_or(false)
 }
 
-/// The player's vitals and place, while they are in game.
-pub fn current() -> Option<(Vitals, Option<LocName>)> {
-    with(|s| s.vitals.live.then(|| (s.vitals.clone(), s.place.clone()))).flatten()
+/// The player's state, while they are in game.
+pub fn current() -> Option<Own> {
+    with(|s| s.vitals.live.then(|| Own { vitals: s.vitals.clone(), place: s.place.clone(), jump: s.jump.clone() })).flatten()
 }
 
 pub fn shown() -> bool {
@@ -755,7 +763,7 @@ mod tests {
         assert_eq!(s.jump, None);
         s.travel(Some(&quantum(Traveling, Some(60.0))), at(0));
         s.travel(Some(&quantum(Traveling, Some(49.5))), at(10));
-        let jump = Jump { destination: Some("Baijini Point".into()), started: at(0), arrives: Some(at(60)) };
+        let jump = Jump { destination: Some(LocName { id: "x".into(), display_name: "Baijini Point".into() }), started: at(0), arrives: Some(at(60)) };
         assert_eq!(s.jump, Some(jump.clone()));
         s.travel(Some(&quantum(Traveling, Some(45.0))), at(20));
         assert_eq!(s.jump, Some(Jump { arrives: Some(at(65)), ..jump }));

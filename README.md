@@ -50,8 +50,8 @@ without an end counts as over after 4 hours. You stay in its squad until you lea
 start the game more than 2 hours after the event's end.
 
 In a squad, the others see your own status by itself while you play. Switch it off in
-the list of members and it stays off for that squad, also after a restart. Where you are is
-a separate switch, off until you turn it on, with one of its own for the squads of events. If you connected your account with
+the list of members and it stays off for that squad, also after a restart. Where you are and
+where you're going is a separate switch, off until you turn it on, with one of its own for the squads of events. If you connected your account with
 0.1.0, choose **Update permissions** on the sync page once. For testing,
 [scripts/mock-fleetyards](scripts/mock-fleetyards/README.md) stands in for Fleetyards.
 
@@ -68,7 +68,10 @@ red mean something is wrong, also on the bars at the frame's top and bottom edge
 
 During a quantum jump it also names the destination and counts down to the arrival, unless you
 switch that off. **Where I am** adds the name of the place you're in. It is off at first, as others can read it
-on a stream. Your squad doesn't see either; sharing your place with it is a switch of its own.
+on a stream. Neither switch changes what your squad sees.
+
+A squad's ship is followed by the time left in its quantum jump, or by the place it's in, once everybody on it
+shares the same one. The names only come from members who share where they are.
 
 Switch it on under **Vitals HUD** or in the tray. It shows while Star Citizen is
 running, in the bottom left corner until you choose **Move**, which also works
@@ -225,8 +228,8 @@ The overlay has no analytics and no ads. This is all it sends over the internet:
 - **Received blueprints:** with a connected account, the names of the blueprints in your LIVE and
   HOTFIX game logs. The rest of a log stays on your computer. You can switch it off on the sync page.
 - **While you play in a squad:** your condition, health, oxygen,
-  heart rate and ship (with hull, shields and whether it is under fire) to the squad's members, through Fleetyards. You can
-  switch that off on the squad page. Where you are is only sent if you switch it on.
+  heart rate, ship (with hull, shields and whether it is under fire) and the time left in a quantum jump to the squad's members, through Fleetyards. You can
+  switch that off on the squad page. Where you are and the jump's destination are only sent if you switch it on.
   For a fleet event you're confirmed for, the overlay joins the squad by itself unless you switch that off,
   so the event's other confirmed members see the same.
 

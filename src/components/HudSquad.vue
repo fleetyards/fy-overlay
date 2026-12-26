@@ -1,6 +1,6 @@
 <script lang="ts">
 import { level, shieldLevel, type Level } from "../lib/ship";
-import { byShip, memberView, type SquadStatus } from "../lib/squad";
+import { byShip, memberView, whereabouts, type SquadStatus } from "../lib/squad";
 
 export type HudMember = ReturnType<typeof memberView> & { values: { key: string; value: number | null; level: Level }[] };
 </script>
@@ -53,7 +53,7 @@ const shown = computed<HudMember[]>(() => {
     }));
 });
 
-const groups = computed(() => byShip(shown.value));
+const groups = computed(() => byShip(shown.value).map((g) => ({ ...g, where: g.key ? whereabouts(g.members) : null })));
 
 const num = (v: number | null) => (v === null ? "–" : Math.round(v * 100));
 </script>
@@ -64,7 +64,10 @@ const num = (v: number | null) => (v === null ? "–" : Math.round(v * 100));
     <template v-else>
       <div v-for="(g, i) in groups" :key="g.key" class="crew">
         <div class="crew__head caps">
-          <span class="crew__ship">{{ g.label }}</span>
+          <span class="crew__ship" :class="{ 'crew__ship--where': g.where }">
+            <span class="crew__name">{{ g.label }}</span>
+            <template v-if="g.where"><span class="crew__place">{{ g.where.name }}</span><span v-if="g.where.left" class="crew__left">{{ g.where.left }}</span></template>
+          </span>
           <template v-if="i === 0"><span>HP</span><span>Hull</span><span>Shd</span></template>
         </div>
         <div v-for="m in g.members" :key="m.id" class="mate" :class="{ 'mate--quiet': m.quiet }">
@@ -102,9 +105,15 @@ const num = (v: number | null) => (v === null ? "–" : Math.round(v * 100));
 }
 .crew__head { color: var(--hud-dim); }
 .crew__head.caps { letter-spacing: 0.06em; }
-.crew__ship { grid-column: 1; overflow: hidden; line-height: 13px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-/* Without the columns' names beside it, the ship has the whole line. */
-.crew__ship:last-child { grid-column: 1 / -1; }
+.crew__ship { display: flex; grid-column: 1; gap: 8px; align-items: baseline; line-height: 13px; text-align: left; white-space: nowrap; }
+.crew__name { overflow: hidden; text-overflow: ellipsis; }
+.crew__place { flex: 1 1 0; min-width: 45%; overflow: hidden; font-family: "Open Sans", sans-serif; font-size: 12px; letter-spacing: 0; text-align: right; text-overflow: ellipsis; text-transform: none; }
+.crew__left { flex: none; font-size: 12px; letter-spacing: 0; color: var(--hud-ink); }
+/* Without the columns' names beside it, the ship has the whole line. With a place it needs it, and they go below. */
+.crew__ship:last-child,
+.crew__ship--where { grid-column: 1 / -1; }
+.crew__ship--where + span { grid-column: 2; margin-top: 7px; }
+.crew__ship--where ~ span { margin-top: 7px; }
 
 .mate { min-height: 21px; }
 .mate--quiet { opacity: 0.65; }

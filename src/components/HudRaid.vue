@@ -5,14 +5,16 @@
 // moving a cell.
 import { computed } from "vue";
 import type { HudMember } from "./HudSquad.vue";
-import { crews } from "../lib/squad";
+import { crews, whereabouts } from "../lib/squad";
 
 const props = defineProps<{ members: HudMember[]; total: number }>();
 
 const MAX_NAMED = 3;
 
 const down = computed(() => props.members.filter((m) => m.needsHelp).slice(0, MAX_NAMED));
-const groups = computed(() => crews(props.members));
+const groups = computed(() =>
+  crews(props.members).map((g) => ({ ...g, left: (g.key && whereabouts(g.members)?.left) || "" })),
+);
 </script>
 
 <template>
@@ -24,7 +26,7 @@ const groups = computed(() => crews(props.members));
       </div>
     </div>
     <div v-for="(g, i) in groups" :key="g.key" class="raid__crew">
-      <div class="raid__head caps"><span class="raid__ship">{{ g.label }}</span><span v-if="i === 0">{{ total }}</span></div>
+      <div class="raid__head caps"><span class="raid__ship">{{ g.label }}</span><span v-if="g.left" class="raid__left" title="Quantum travel">{{ g.left }}</span><span v-if="i === 0">{{ total }}</span></div>
       <div class="raid__grid">
         <div
           v-for="m in g.members"
@@ -61,6 +63,8 @@ const groups = computed(() => crews(props.members));
 .raid__crew { display: grid; gap: 5px; }
 .raid__ship { overflow: hidden; line-height: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .raid__head { display: flex; gap: 10px; justify-content: space-between; color: var(--hud-dim); }
+.raid__ship { margin-right: auto; }
+.raid__left { flex: none; color: var(--hud-ink); }
 .raid__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 
 .cell {

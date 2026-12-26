@@ -22,7 +22,7 @@ use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Error as WsError, Message};
 
 use crate::session::LocName;
-use crate::vitals::{self, Condition, Vitals};
+use crate::vitals::{self, Condition};
 use crate::{auth, sync};
 
 pub mod events;
@@ -71,6 +71,20 @@ pub struct Place {
     pub display_name: Option<String>,
 }
 
+impl From<LocName> for Place {
+    fn from(p: LocName) -> Self {
+        Place { id: p.id, display_name: Some(p.display_name).filter(|n| !n.is_empty()) }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct QuantumTravel {
+    /// What is left when this is sent: the members' clocks may differ.
+    pub eta_seconds: Option<f32>,
+    pub destination: Option<Place>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MemberStatus {
@@ -83,6 +97,8 @@ pub struct MemberStatus {
     pub breathable: Option<bool>,
     pub ship: Option<MemberShip>,
     pub location: Option<Place>,
+    /// Only while travelling.
+    pub quantum_travel: Option<QuantumTravel>,
 }
 
 /// Three decimals are plenty, and keep the messages short.
@@ -92,7 +108,9 @@ fn short(v: f32) -> f32 {
 
 impl MemberStatus {
     /// What the squad gets to see. Anything added here leaves the computer.
-    fn new(v: &Vitals, place: Option<LocName>, now: DateTime<Utc>) -> Self {
+    /// `places`: the player also shares where they are and where they are going.
+    fn new(own: vitals::Own, places: bool, now: DateTime<Utc>) -> Self {
+        let v = own.vitals;
         let gauge = |g: vitals::Gauge| Gauge { current: short(g.current), max: short(g.max) };
         MemberStatus {
             condition: match v.condition {
@@ -113,7 +131,11 @@ impl MemberStatus {
                 shields: s.shields.map(short),
                 under_fire: Some(s.last_hit.is_some_and(|t| (now - t).num_milliseconds() < FIRE_HOLD_MS)),
             }),
-            location: place.map(|p| Place { id: p.id, display_name: Some(p.display_name).filter(|n| !n.is_empty()) }),
+            location: own.place.filter(|_| places).map(Place::from),
+            quantum_travel: own.jump.map(|j| QuantumTravel {
+                eta_seconds: j.arrives.map(|at| short((at - now).num_milliseconds().max(0) as f32 / 1000.0)),
+                destination: j.destination.filter(|_| places).map(Place::from),
+            }),
         }
     }
 
@@ -625,7 +647,7 @@ async fn follow(app: &AppHandle, code: &str, fresh: bool, live: &mut bool) -> En
             _ = tick.tick() => {
                 let own = vitals::current();
                 let playing = own.is_some();
-                let (sharing, place, changed) = with(|s| {
+                let (sharing, places, changed) = with(|s| {
                     let changed = std::mem::replace(&mut s.playing, playing) != playing;
                     // This connection may still be the one of the squad before.
                     let here = s.squad.as_ref().is_some_and(|q| q.code == code);
@@ -637,8 +659,8 @@ async fn follow(app: &AppHandle, code: &str, fresh: bool, live: &mut bool) -> En
                 }
                 if !(confirmed && sharing) {
                     publisher = Publisher::default();
-                } else if let Some((v, at)) = own {
-                    let status = MemberStatus::new(&v, at.filter(|_| place), Utc::now());
+                } else if let Some(own) = own {
+                    let status = MemberStatus::new(own, places, Utc::now());
                     if publisher.due(&status, Instant::now()) {
                         let data = serde_json::json!({ "action": "publish", "status": status }).to_string();
                         let msg = serde_json::json!({ "command": "message", "identifier": id, "data": data }).to_string();
@@ -875,8 +897,8 @@ pub fn squad_set_location(app: AppHandle, on: bool) -> Cmd {
 mod tests {
     use super::*;
 
-    fn vitals(now: DateTime<Utc>, hit_ms_ago: Option<i64>) -> Vitals {
-        Vitals {
+    fn own(now: DateTime<Utc>, hit_ms_ago: Option<i64>) -> vitals::Own {
+        let vitals = vitals::Vitals {
             live: true,
             condition: Condition::Ok,
             health: Some(vitals::Gauge { current: 81.23456, max: 100.0 }),
@@ -890,15 +912,19 @@ mod tests {
                 last_hit: hit_ms_ago.map(|ms| now - chrono::Duration::milliseconds(ms)),
             }),
             ..Default::default()
-        }
+        };
+        let name = |n: &str| Some(LocName { id: n.replace(' ', ""), display_name: n.into() });
+        let arrives = Some(now + chrono::Duration::milliseconds(83_400));
+        let jump = vitals::Jump { destination: name("Baijini Point"), started: now, arrives };
+        vitals::Own { vitals, place: name("Area18"), jump: Some(jump) }
     }
 
     #[test]
     fn only_the_documented_fields_are_shared() {
         let now = Utc::now();
-        let json = serde_json::to_value(MemberStatus::new(&vitals(now, Some(4000)), None, now)).unwrap();
+        let json = serde_json::to_value(MemberStatus::new(own(now, Some(4000)), false, now)).unwrap();
         let keys: Vec<_> = json.as_object().unwrap().keys().map(String::as_str).collect();
-        let mut expected = ["condition", "since", "health", "oxygen", "heartRate", "breathable", "ship", "location"];
+        let mut expected = ["condition", "since", "health", "oxygen", "heartRate", "breathable", "ship", "location", "quantumTravel"];
         expected.sort();
         let mut keys = keys;
         keys.sort();
@@ -906,14 +932,28 @@ mod tests {
         assert_eq!(json["ship"]["underFire"], true);
         assert_eq!(json["heartRate"], 72.0);
         assert!(json["location"].is_null());
-        let later = MemberStatus::new(&vitals(now, Some(5000)), None, now);
+        let later = MemberStatus::new(own(now, Some(5000)), false, now);
         assert_eq!(later.ship.unwrap().under_fire, Some(false));
+    }
+
+    #[test]
+    fn places_are_only_shared_with_consent() {
+        let now = Utc::now();
+        let share = |places| serde_json::to_value(MemberStatus::new(own(now, None), places, now)).unwrap();
+        let json = share(false);
+        assert_eq!(json["quantumTravel"], serde_json::json!({ "etaSeconds": 83.4f32, "destination": null }));
+        assert!(!json.to_string().contains("Baijini") && !json.to_string().contains("Area18"));
+        let json = share(true);
+        assert_eq!(json["quantumTravel"]["destination"], serde_json::json!({ "id": "BaijiniPoint", "displayName": "Baijini Point" }));
+        assert_eq!(json["location"]["displayName"], "Area18");
+        let landed = MemberStatus::new(vitals::Own { jump: None, ..own(now, None) }, true, now);
+        assert_eq!(landed.quantum_travel, None);
     }
 
     #[test]
     fn publishes_each_second_and_at_once_when_urgent() {
         let now = Utc::now();
-        let ok = MemberStatus::new(&vitals(now, None), None, now);
+        let ok = MemberStatus::new(own(now, None), false, now);
         let down = MemberStatus { condition: "downed".into(), ..ok.clone() };
         let t = Instant::now();
         let at = |ms| t + Duration::from_millis(ms);
