@@ -30,6 +30,9 @@ interface Vitals {
   breathable: boolean | null;
   radiation: number | null;
   ship: { className: string; hull: number | null; shields: number | null; lastHit: string | null } | null;
+  /** Only on this HUD, never sent to the squad. */
+  jump: { destination: string | null; started: string; arrives: string | null } | null;
+  place: string | null;
 }
 
 // Shown while the HUD is moved without the game, so its size can be seen.
@@ -47,6 +50,8 @@ const EXAMPLE: Vitals = {
   breathable: true,
   radiation: 0,
   ship: { className: "ANVL_Carrack", hull: 1, shields: 1, lastHit: null },
+  jump: null,
+  place: null,
 };
 
 const latest = shallowRef<Vitals | null>(null);
@@ -85,6 +90,20 @@ const condition = computed(() => {
 const elapsed = computed(() => since(v.value?.since, now.value));
 
 const shipName = computed(() => shipLabel(v.value?.ship?.className ?? ""));
+
+const jump = computed(() => {
+  const j = v.value?.jump;
+  if (!j) return null;
+  const arrives = j.arrives ? new Date(j.arrives).getTime() : null;
+  if (arrives === null) return { name: j.destination ?? "Quantum travel", left: "", done: null };
+  const started = new Date(j.started).getTime();
+  const left = Math.max(0, Math.ceil((arrives - now.value) / 1000));
+  return {
+    name: j.destination ?? "Quantum travel",
+    left: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`,
+    done: arrives > started ? Math.min(1, Math.max(0, (now.value - started) / (arrives - started))) : 1,
+  };
+});
 
 // The hit light blinks while hits land: hold the warning 5 s after the last one.
 const underFire = computed(() => {
@@ -154,6 +173,12 @@ onUnmounted(() => {
           <span v-if="airless">No breathable air</span>
           <span v-if="(v.radiation ?? 0) > 0">Radiation {{ v.radiation?.toFixed(2) }}</span>
         </p>
+
+        <div v-if="jump" class="jump" title="Quantum travel">
+          <div class="jump__line"><span class="jump__name">{{ jump.name }}</span><span class="jump__left">{{ jump.left }}</span></div>
+          <div v-if="jump.done !== null" class="jump__track"><div class="jump__fill" :style="{ width: `${jump.done * 100}%` }" /></div>
+        </div>
+        <p v-if="v.place" class="place">{{ v.place }}</p>
 
         <div v-if="v.ship" class="vessel">
           <div class="ship">
@@ -243,6 +268,15 @@ onUnmounted(() => {
 .condition.is-warn { animation: hud-breathe 1.4s ease-in-out infinite; }
 .condition span { color: var(--hud-ink); }
 .alerts { display: flex; justify-content: center; gap: 14px; font-size: 13px; line-height: 17px; white-space: nowrap; }
+
+.jump { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.jump__line { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; line-height: 17px; white-space: nowrap; }
+.jump__name { min-width: 0; overflow: hidden; font-size: 14px; text-overflow: ellipsis; }
+.jump__left { flex: none; font-family: var(--hud-display); font-size: 14px; }
+.jump__track { height: 3px; overflow: hidden; background: var(--hud-off); border-radius: 2px; }
+.jump__fill { height: 100%; background: var(--hud-bar); border-radius: 2px; transition: width 1s linear; }
+@media (prefers-reduced-motion: reduce) { .jump__fill { transition: none; } }
+.place { overflow: hidden; line-height: 17px; text-align: center; text-overflow: ellipsis; white-space: nowrap; color: var(--hud-dim); }
 
 /* The name stays in the middle when "Under fire" comes up beside it, as long as both fit. */
 .ship { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: center; line-height: 17px; white-space: nowrap; }

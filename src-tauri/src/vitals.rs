@@ -88,6 +88,26 @@ pub struct Vitals {
     pub ship: Option<Ship>,
 }
 
+/// A running quantum jump. Times instead of what is left, so the countdown goes
+/// on while the player is out of their seat and the game says nothing about it.
+#[derive(Serialize, Clone, Default, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+struct Jump {
+    destination: Option<String>,
+    started: DateTime<Utc>,
+    arrives: Option<DateTime<Utc>>,
+}
+
+/// What the HUD window gets: the vitals and what only the player themselves sees.
+#[derive(Serialize, Clone, Default)]
+pub struct Hud {
+    #[serde(flatten)]
+    vitals: Vitals,
+    jump: Option<Jump>,
+    /// The place and the one around it, "Area18 · ArcCorp".
+    place: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Settings {
     shown: bool,
@@ -96,6 +116,10 @@ struct Settings {
     y: Option<i32>,
     #[serde(default)]
     from_top: bool,
+    #[serde(default)]
+    hide_quantum: bool,
+    #[serde(default)]
+    show_place: bool,
 }
 
 #[derive(Default)]
@@ -115,12 +139,55 @@ struct State {
     /// The innermost named place the player is in. Not part of [`Vitals`]:
     /// it only leaves this module for a squad the player shares it with.
     place: Option<LocName>,
+    /// The same place for the HUD, see [`Hud::place`].
+    place_label: Option<String>,
+    jump: Option<Jump>,
     /// Star Citizen is running: the HUD only shows then.
     game: bool,
     settings: Settings,
 }
 
+/// How far the arrival has to move before the HUD hears of it.
+const ARRIVAL_STEP: chrono::Duration = chrono::Duration::seconds(1);
+
+fn place_label(hierarchy: &[pb::LocationName]) -> Option<String> {
+    let mut names: Vec<&str> = hierarchy.iter().map(|n| n.display_name.trim()).filter(|n| !n.is_empty()).collect();
+    names.dedup();
+    let label: Vec<&str> = names.into_iter().rev().take(2).collect();
+    (!label.is_empty()).then(|| label.join(" · "))
+}
+
 impl State {
+    fn hud(&self) -> Hud {
+        Hud {
+            vitals: self.vitals.clone(),
+            jump: self.jump.clone().filter(|_| !self.settings.hide_quantum),
+            place: self.place_label.clone().filter(|_| self.settings.show_place),
+        }
+    }
+
+    fn travel(&mut self, quantum: Option<&pb::VehicleQuantumTravel>, now: DateTime<Utc>) {
+        let Some(q) = quantum else {
+            // Out of the seat: on until it should be there.
+            self.jump = self.jump.take().filter(|j| j.arrives.is_some_and(|at| now < at));
+            return;
+        };
+        if q.state != pb::QuantumTravelState::Traveling as i32 {
+            self.jump = None;
+            return;
+        }
+        let jump = self.jump.get_or_insert_with(|| Jump { started: now, ..Default::default() });
+        if let Some(d) = q.destination.as_ref().filter(|d| !d.display_name.is_empty()) {
+            jump.destination = Some(d.display_name.clone());
+        }
+        if let Some(eta) = q.eta_seconds.filter(|s| s.is_finite() && (0.0..86_400.0).contains(s)) {
+            let at = now + chrono::Duration::milliseconds((eta * 1000.0) as i64);
+            if jump.arrives.is_none_or(|old| (at - old).abs() >= ARRIVAL_STEP) {
+                jump.arrives = Some(at);
+            }
+        }
+    }
+
     fn set_condition(&mut self, condition: Condition, since: Option<DateTime<Utc>>) {
         self.vitals.condition = condition;
         self.vitals.since = since;
@@ -265,12 +332,12 @@ pub fn moved(app: &AppHandle) {
     }
 }
 
-struct Hud {
+struct Window {
     app: AppHandle,
     state: Mutex<State>,
 }
 
-static HUD: OnceLock<Hud> = OnceLock::new();
+static HUD: OnceLock<Window> = OnceLock::new();
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     let h = HUD.get()?;
@@ -298,7 +365,7 @@ pub fn start(app: &AppHandle) {
         .and_then(|f| std::fs::read_to_string(f).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
-    let _ = HUD.set(Hud {
+    let _ = HUD.set(Window {
         app: app.clone(),
         state: Mutex::new(State { locked: true, settings, ..Default::default() }),
     });
@@ -308,7 +375,7 @@ pub fn start(app: &AppHandle) {
         loop {
             tick.tick().await;
             let Some(h) = HUD.get() else { continue };
-            let v = with(|s| std::mem::take(&mut s.dirty).then(|| s.vitals.clone())).flatten();
+            let v = with(|s| std::mem::take(&mut s.dirty).then(|| s.hud())).flatten();
             if let Some(v) = v {
                 let _ = h.app.emit_to(WINDOW, "vitals", v);
             }
@@ -337,6 +404,8 @@ pub fn status(status: &TelemetryStatus) {
         if !live {
             s.vitals = Vitals { reason: Some(status.state.clone()), ..Default::default() };
             s.place = None;
+            s.place_label = None;
+            s.jump = None;
             s.dirty = true;
         } else if s.vitals.reason.as_deref() != Some("menu") && !s.vitals.live {
             s.vitals.live = true;
@@ -358,7 +427,7 @@ fn ratio(raw: f32, max_seen: &mut f32) -> f32 {
 pub fn frame(frame: &pb::TelemetryStreamResponse) {
     let now = Utc::now();
     with(|s| {
-        let before = s.vitals.clone();
+        let before = (s.vitals.clone(), s.jump.clone(), s.place_label.clone());
         let v = &mut s.vitals;
 
         if let Some(g) = &frame.game {
@@ -371,6 +440,7 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
 
         if let Some(actor) = &frame.actor {
             if let Some(l) = actor.state.as_ref().and_then(|st| st.location.as_ref()) {
+                s.place_label = place_label(&l.hierarchy);
                 s.place = l.hierarchy.last().map(|n| LocName { id: n.id.clone(), display_name: n.display_name.clone() });
             }
             if let Some(vit) = &actor.vitals {
@@ -393,6 +463,11 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
             let events: Vec<i32> = frame.events.iter().flat_map(|e| &e.events).map(|ev| ev.r#type).collect();
             let health = frame.actor.as_ref().and_then(|a| a.vitals.as_ref()).and_then(|v| v.health.as_ref());
             s.update_condition(&events, health.map(Gauge::from), now);
+        }
+        if s.vitals.live && s.vitals.condition != Condition::Dead {
+            s.travel(frame.vehicle.as_ref().and_then(|f| f.state.as_ref()).and_then(|vs| vs.quantum_travel.as_ref()), now);
+        } else {
+            s.jump = None;
         }
         let v = &mut s.vitals;
 
@@ -427,7 +502,7 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
             _ => {}
         }
 
-        if *v != before {
+        if (&s.vitals, &s.jump, &s.place_label) != (&before.0, &before.1, &before.2) {
             s.dirty = true;
         }
     });
@@ -532,6 +607,30 @@ pub fn set_shown(app: &AppHandle, on: bool) {
     save_settings();
 }
 
+pub fn quantum_shown() -> bool {
+    with(|s| !s.settings.hide_quantum).unwrap_or(true)
+}
+
+pub fn set_quantum_shown(on: bool) {
+    with(|s| {
+        s.settings.hide_quantum = !on;
+        s.dirty = true;
+    });
+    save_settings();
+}
+
+pub fn place_shown() -> bool {
+    with(|s| s.settings.show_place).unwrap_or(false)
+}
+
+pub fn set_place_shown(on: bool) {
+    with(|s| {
+        s.settings.show_place = on;
+        s.dirty = true;
+    });
+    save_settings();
+}
+
 /// Unlocked, the HUD takes the mouse so it can be dragged; locked, clicks go to the game.
 pub fn set_locked(app: &AppHandle, locked: bool) {
     let was_locked = with(|s| std::mem::replace(&mut s.locked, locked)).unwrap_or(true);
@@ -555,8 +654,8 @@ pub fn set_locked(app: &AppHandle, locked: bool) {
 }
 
 #[tauri::command]
-pub fn vitals_snapshot() -> Vitals {
-    with(|s| s.vitals.clone()).unwrap_or_default()
+pub fn vitals_snapshot() -> Hud {
+    with(|s| s.hud()).unwrap_or_default()
 }
 
 #[tauri::command]
@@ -639,6 +738,55 @@ mod tests {
         let revived = [(&[][..], None), (&[E::ActorDowned], Some(12.0)), (&[], Some(8.0)), (&[], Some(15.0)), (&[], Some(18.0))];
         assert_eq!(conditions(&revived), [Unknown, Downed, Downed, Downed, Up]);
         assert_eq!(conditions(&[(&[E::ActorDowned], Some(9.0)), (&[], Some(0.0)), (&[E::ActorDowned], Some(0.0))]), [Downed, Dead, Dead]);
+    }
+
+    fn quantum(state: pb::QuantumTravelState, eta: Option<f32>) -> pb::VehicleQuantumTravel {
+        let destination = Some(pb::LocationName { id: "x".into(), display_name: "Baijini Point".into() });
+        pb::VehicleQuantumTravel { state: state as i32, eta_seconds: eta, destination, ..Default::default() }
+    }
+
+    #[test]
+    fn a_jump_counts_on_without_the_seat() {
+        use pb::QuantumTravelState::{Aligning, Cooldown, Traveling};
+        let start = Utc::now();
+        let at = |s: i64| start + chrono::Duration::seconds(s);
+        let mut s = State::default();
+        s.travel(Some(&quantum(Aligning, Some(60.0))), at(0));
+        assert_eq!(s.jump, None);
+        s.travel(Some(&quantum(Traveling, Some(60.0))), at(0));
+        s.travel(Some(&quantum(Traveling, Some(49.5))), at(10));
+        let jump = Jump { destination: Some("Baijini Point".into()), started: at(0), arrives: Some(at(60)) };
+        assert_eq!(s.jump, Some(jump.clone()));
+        s.travel(Some(&quantum(Traveling, Some(45.0))), at(20));
+        assert_eq!(s.jump, Some(Jump { arrives: Some(at(65)), ..jump }));
+        s.travel(None, at(64));
+        assert!(s.jump.is_some());
+        s.travel(None, at(65));
+        assert_eq!(s.jump, None);
+        s.travel(Some(&quantum(Traveling, None)), at(70));
+        assert!(s.jump.is_some());
+        s.travel(Some(&quantum(Cooldown, None)), at(71));
+        assert_eq!(s.jump, None);
+    }
+
+    #[test]
+    fn jump_and_place_follow_their_settings() {
+        let old: Settings = serde_json::from_str(r#"{"shown":true,"x":1,"y":2}"#).unwrap();
+        let mut s = State { settings: old, place_label: Some("Area18".into()), jump: Some(Jump::default()), ..Default::default() };
+        assert_eq!((s.hud().jump.is_some(), s.hud().place), (true, None));
+        s.settings.hide_quantum = true;
+        s.settings.show_place = true;
+        assert_eq!((s.hud().jump, s.hud().place.as_deref()), (None, Some("Area18")));
+        let json = serde_json::to_value(s.hud()).unwrap();
+        assert_eq!((&json["condition"], &json["place"]), (&"unknown".into(), &"Area18".into()));
+    }
+
+    #[test]
+    fn names_the_place_and_the_one_around_it() {
+        let label = |names: &[&str]| place_label(&names.iter().map(|n| pb::LocationName { display_name: n.to_string(), ..Default::default() }).collect::<Vec<_>>());
+        assert_eq!(label(&["Stanton", "ArcCorp", "Area18"]).as_deref(), Some("Area18 · ArcCorp"));
+        assert_eq!(label(&["Stanton", "", "Stanton"]).as_deref(), Some("Stanton"));
+        assert_eq!(label(&[]), None);
     }
 
     #[test]

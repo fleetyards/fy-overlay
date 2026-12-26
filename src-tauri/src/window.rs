@@ -58,6 +58,8 @@ pub struct Settings {
     startup: bool,
     hud: bool,
     hud_locked: bool,
+    hud_quantum: bool,
+    hud_place: bool,
 }
 
 fn settings(app: &AppHandle) -> Settings {
@@ -66,6 +68,8 @@ fn settings(app: &AppHandle) -> Settings {
         startup: startup::enabled(),
         hud: vitals::shown(),
         hud_locked: vitals::locked(),
+        hud_quantum: vitals::quantum_shown(),
+        hud_place: vitals::place_shown(),
     }
 }
 
@@ -94,6 +98,18 @@ pub fn app_set_startup(app: AppHandle, on: bool) -> Result<Settings, String> {
 #[tauri::command(async)]
 pub fn app_set_hud(app: AppHandle, on: bool) -> Settings {
     vitals::set_shown(&app, on);
+    settings(&app)
+}
+
+#[tauri::command(async)]
+pub fn app_set_hud_quantum(app: AppHandle, on: bool) -> Settings {
+    vitals::set_quantum_shown(on);
+    settings(&app)
+}
+
+#[tauri::command(async)]
+pub fn app_set_hud_place(app: AppHandle, on: bool) -> Settings {
+    vitals::set_place_shown(on);
     settings(&app)
 }
 
