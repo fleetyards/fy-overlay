@@ -2,7 +2,8 @@
 //! location and vitals. Unlike the telemetry inspector it shows what is true
 //! right now, so the ship goes once the player leaves its seat.
 //!
-//! Frames are only converted while the window is open. Nothing here is uploaded.
+//! Frames are only converted while the window is open; just the length of a
+//! quantum jump is always kept, for one the window opens in. Nothing here is uploaded.
 
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -17,9 +18,19 @@ use crate::telemetry::{pb, TelemetryStatus};
 pub const WINDOW: &str = "dashboard";
 const SECTIONS: [&str; 4] = ["vehicle", "weapons", "actor", "game"];
 
+/// The way ahead when a quantum jump started. The game only sends what is left.
+#[derive(Serialize, Clone, Copy, Default, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+struct Jump {
+    distance_m: f64,
+    eta_seconds: f32,
+}
+
 #[derive(Serialize, Clone, Default)]
 pub struct Snapshot {
     status: TelemetryStatus,
+    /// Only while travelling.
+    jump: Option<Jump>,
     /// The latest of each of [`SECTIONS`], named like in the game's API.
     sections: Map<String, Value>,
 }
@@ -35,9 +46,20 @@ impl State {
     fn status(&mut self, status: &TelemetryStatus) {
         if status.state != "connected" {
             self.snap.sections.clear();
+            self.snap.jump = None;
         }
         self.snap.status = status.clone();
         self.dirty = true;
+    }
+
+    fn travel(&mut self, quantum: Option<&pb::VehicleQuantumTravel>) {
+        self.snap.jump = quantum.filter(|q| q.state == pb::QuantumTravelState::Traveling as i32).map(|q| {
+            let start = self.snap.jump.unwrap_or_default();
+            Jump {
+                distance_m: start.distance_m.max(q.remaining_distance_m.unwrap_or(0.0)),
+                eta_seconds: start.eta_seconds.max(q.eta_seconds.unwrap_or(0.0)),
+            }
+        });
     }
 
     /// Takes over the sections of a frame; `seated` is None when it doesn't say.
@@ -93,6 +115,9 @@ pub fn status(status: &TelemetryStatus) {
 }
 
 pub fn frame(frame: &pb::TelemetryStreamResponse) {
+    if let Some(vehicle) = frame.vehicle.as_ref().and_then(|v| v.state.as_ref()) {
+        with(|s| s.travel(vehicle.quantum_travel.as_ref()));
+    }
     if !busy() {
         return;
     }
@@ -173,6 +198,27 @@ mod tests {
         assert_eq!(keys(&s), ["game"]);
         s.status(&TelemetryStatus { state: "no-game".into(), ..Default::default() });
         assert!(keys(&s).is_empty());
+    }
+
+    #[test]
+    fn a_jump_keeps_its_length_until_it_ends() {
+        let quantum = |state: pb::QuantumTravelState, left: f64| pb::VehicleQuantumTravel {
+            state: state as i32,
+            remaining_distance_m: Some(left),
+            eta_seconds: Some(left as f32 / 100.0),
+            ..Default::default()
+        };
+        use pb::QuantumTravelState::{Aligning, Cooldown, Traveling};
+        let mut s = State::default();
+        s.travel(Some(&quantum(Aligning, 1000.0)));
+        assert_eq!(s.snap.jump, None);
+        s.travel(Some(&quantum(Traveling, 900.0)));
+        s.travel(Some(&quantum(Traveling, 300.0)));
+        assert_eq!(s.snap.jump, Some(Jump { distance_m: 900.0, eta_seconds: 9.0 }));
+        s.travel(Some(&quantum(Cooldown, 0.0)));
+        assert_eq!(s.snap.jump, None);
+        s.travel(Some(&quantum(Traveling, 200.0)));
+        assert_eq!(s.snap.jump.unwrap().distance_m, 200.0);
     }
 
     #[test]

@@ -114,6 +114,20 @@ const quantum = computed(() => {
   };
 });
 
+/** The running jump: 0–1 of the way, by distance if the game sends it, else by time. */
+const jump = computed(() => {
+  const start = snap.value?.jump;
+  const q = vehicle.value?.quantum_travel;
+  if (!start || !q || q.state !== "QUANTUM_TRAVEL_STATE_TRAVELING") return null;
+  const left =
+    start.distanceM > 0 && q.remaining_distance_m !== undefined
+      ? q.remaining_distance_m / start.distanceM
+      : start.etaSeconds > 0 && q.eta_seconds !== undefined
+        ? q.eta_seconds / start.etaSeconds
+        : null;
+  return { done: left === null ? null : Math.min(1, Math.max(0, 1 - left)) };
+});
+
 const vitals = computed(() => {
   const v = actor.value?.vitals;
   if (!v) return [];
@@ -175,6 +189,30 @@ onUnmounted(() => unlisten?.());
           <div class="tile__value">{{ t.value }} <span v-if="t.unit" class="unit">{{ t.unit }}</span></div>
         </div>
       </div>
+
+      <section v-if="jump && quantum" class="jump" aria-label="Quantum travel">
+        <div class="jump__head">
+          <div class="jump__to">
+            <div class="tile__label">Quantum travel</div>
+            <div class="jump__name">{{ quantum.destination ?? "Unknown destination" }}</div>
+          </div>
+          <div class="jump__left">
+            <div class="tile__label">Arrival in</div>
+            <div class="tile__value">{{ quantum.eta }}</div>
+          </div>
+        </div>
+        <div
+          v-if="jump.done !== null"
+          class="jump__track"
+          role="progressbar"
+          aria-label="Way covered"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="Math.round(jump.done * 100)"
+        >
+          <div class="jump__fill" :style="{ width: `${jump.done * 100}%` }" />
+        </div>
+      </section>
 
       <!-- Fixed columns: a panel that grows never moves another one sideways. -->
       <div class="board__grid">
@@ -290,6 +328,15 @@ onUnmounted(() => unlisten?.());
 
 .hero { grid-template-columns: repeat(6, 1fr); margin-bottom: 21px; }
 @media (max-width: 900px) { .hero { grid-template-columns: repeat(3, 1fr); } }
+
+.jump { margin-bottom: 21px; padding: 12px 14px 14px; background: var(--color-gray-black); border: 1px solid var(--color-edge-soft); border-radius: 8px; }
+.jump__head { display: flex; justify-content: space-between; gap: 21px; margin-bottom: 12px; }
+.jump__to { min-width: 0; }
+.jump__name { overflow: hidden; font-size: 0.9375rem; font-weight: 600; line-height: 19px; text-overflow: ellipsis; white-space: nowrap; color: var(--color-lifted); }
+.jump__left { flex: none; text-align: right; }
+.jump__left .tile__value { justify-content: flex-end; font-size: 19px; }
+.jump__track { height: 8px; overflow: hidden; background: var(--color-edge-faint); border-radius: 4px; }
+.jump__fill { height: 100%; background: linear-gradient(90deg, rgb(66 139 202 / 0.55), var(--color-primary)); border-radius: 4px; transition: width 0.15s linear; }
 
 .faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 10px 18px; }
 .lead { font-size: 0.9375rem; font-weight: 600; color: var(--color-lifted); }

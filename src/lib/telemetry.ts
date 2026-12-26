@@ -99,6 +99,8 @@ export interface Game {
 
 export interface DashboardSnapshot {
   status: TelemetryStatus;
+  /** How long the running quantum jump was at its start. */
+  jump: { distanceM: number; etaSeconds: number } | null;
   sections: { vehicle?: { state?: Vehicle }; weapons?: Weapons; actor?: Actor; game?: Game };
 }
 
