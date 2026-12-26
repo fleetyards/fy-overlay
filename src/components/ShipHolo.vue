@@ -1,0 +1,239 @@
+<script setup lang="ts">
+// The ship as a hologram, like in the web app's 3D view: one see-through
+// surface with its edges on top. The hull's state colours it, and the shields
+// glow around it. It shares the graphics card with the game, so it draws at
+// most 30 times a second and not at all while nobody can see it.
+import { onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
+import { invoke } from "@tauri-apps/api/core";
+import {
+  AdditiveBlending,
+  AmbientLight,
+  Box3,
+  Color,
+  DirectionalLight,
+  DoubleSide,
+  EdgesGeometry,
+  Group,
+  LineBasicMaterial,
+  LineSegments,
+  Mesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  PerspectiveCamera,
+  Scene,
+  ShaderMaterial,
+  SphereGeometry,
+  Vector3,
+  WebGLRenderer,
+  type BufferGeometry,
+} from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import dracoJs from "three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url";
+import dracoWasm from "three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url";
+import type { Level } from "../lib/ship";
+
+const props = defineProps<{ slug: string; name: string; image: string | null; landed: boolean; hull: Level; shields: number | null; hit: boolean }>();
+
+const COLORS: Record<Level, string> = { "": "#428bca", warn: "#fa6800", bad: "#dc3545" };
+const FRAME_MS = 1000 / 30;
+/** Edges sharper than this are drawn, in degrees. */
+const EDGE_ANGLE = 20;
+/** Finding the edges of a larger mesh would hold up the window. */
+const EDGE_POINT_LIMIT = 500_000;
+
+const canvas = useTemplateRef<HTMLCanvasElement>("canvas");
+const state = ref<"loading" | "ready" | "failed">("loading");
+let stop: (() => void) | null = null;
+
+function start(el: HTMLCanvasElement) {
+  const renderer = new WebGLRenderer({ canvas: el, alpha: true, antialias: true, powerPreference: "low-power" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(32, 1, 0.01, 100);
+  camera.position.set(1.9, 1.15, 2.4);
+  const light = new DirectionalLight("#ffffff", 2.2);
+  light.position.set(2, 4, 3);
+  scene.add(new AmbientLight("#ffffff", 0.7), light);
+
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const controls = new OrbitControls(camera, el);
+  controls.enableZoom = false;
+  controls.enablePan = false;
+  controls.enableDamping = true;
+  controls.autoRotateSpeed = 1.2;
+
+  const color = new Color(COLORS[props.hull]);
+  const target = new Color(color);
+  // Only the nearest surface shows: its depth goes down first, unseen.
+  const depth = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const body = new MeshLambertMaterial({ transparent: true, opacity: 0.42, depthWrite: false, side: DoubleSide, forceSinglePass: true });
+  const wire = new LineBasicMaterial({ transparent: true, opacity: 0.32, depthWrite: false });
+  const bubble = new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    uniforms: { color: { value: new Color("#92bce0") }, strength: { value: 0 } },
+    vertexShader: `varying float rim; void main() {
+      vec4 view = modelViewMatrix * vec4(position, 1.0);
+      rim = 1.0 - abs(dot(normalize(normalMatrix * normal), normalize(-view.xyz)));
+      gl_Position = projectionMatrix * view; }`,
+    fragmentShader: `varying float rim; uniform vec3 color; uniform float strength;
+      void main() { gl_FragColor = vec4(color, pow(rim, 3.0) * strength); }`,
+  });
+  const shield = new Mesh(new SphereGeometry(1, 48, 32), bubble);
+  shield.renderOrder = 3;
+  shield.visible = false;
+  scene.add(shield);
+
+  const draco = new DRACOLoader().setWorkerLimit(1);
+  draco.setDecoderPath({ js: dracoJs, wasm: dracoWasm });
+  const loader = new GLTFLoader().setDRACOLoader(draco);
+  let ship: Group | null = null;
+  let geometries: BufferGeometry[] = [];
+  let request = 0;
+
+  function clear() {
+    if (ship) scene.remove(ship);
+    for (const g of geometries) g.dispose();
+    ship = null;
+    geometries = [];
+    shield.visible = false;
+  }
+
+  async function show() {
+    const mine = ++request;
+    if (!ship) state.value = "loading";
+    try {
+      const bytes = await invoke<ArrayBuffer>("holo_model", { slug: props.slug, landed: props.landed });
+      const { scene: model } = await loader.parseAsync(bytes, "");
+      const meshes: Mesh[] = [];
+      model.traverse((o) => {
+        if (o instanceof Mesh) meshes.push(o);
+      });
+      if (mine !== request) {
+        for (const m of meshes) m.geometry.dispose();
+        return;
+      }
+      clear();
+      for (const m of meshes) {
+        geometries.push(m.geometry);
+        m.material = body;
+        m.renderOrder = 1;
+        const under = new Mesh(m.geometry, depth);
+        m.add(under);
+        if (m.geometry.attributes.position.count <= EDGE_POINT_LIMIT) {
+          const edges = new EdgesGeometry(m.geometry, EDGE_ANGLE);
+          geometries.push(edges);
+          const lines = new LineSegments(edges, wire);
+          lines.renderOrder = 2;
+          m.add(lines);
+        }
+      }
+      // Every ship fills the view, whatever its size.
+      const box = new Box3().setFromObject(model);
+      const size = box.getSize(new Vector3());
+      const scale = 2 / size.length();
+      model.position.sub(box.getCenter(new Vector3()));
+      ship = new Group().add(model);
+      ship.scale.setScalar(scale);
+      scene.add(ship);
+      shield.scale.copy(size).multiplyScalar(scale * 0.72);
+      shield.visible = true;
+      state.value = "ready";
+    } catch (e) {
+      if (mine !== request) return;
+      console.error("[holo]", e);
+      clear();
+      state.value = "failed";
+    }
+  }
+
+  const resize = new ResizeObserver(() => {
+    const { clientWidth: w, clientHeight: h } = el.parentElement!;
+    if (!w || !h) return;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    // A narrow panel sees as much of the ship's length as a wide one.
+    camera.fov = Math.min(70, camera.aspect < 1.4 ? 32 * (1.4 / camera.aspect) : 32);
+    camera.updateProjectionMatrix();
+  });
+  resize.observe(el.parentElement!);
+
+  let onScreen = true;
+  const seen = new IntersectionObserver((entries) => (onScreen = entries.at(-1)!.isIntersecting));
+  seen.observe(el);
+
+  let raf = 0;
+  let last = 0;
+  let glow = 0;
+  let flash = 0;
+  const step = (now: number) => {
+    raf = requestAnimationFrame(step);
+    if (!onScreen || !ship || now - last < FRAME_MS - 2) return;
+    const passed = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    controls.autoRotate = !still.matches;
+    controls.update(passed);
+    const ease = 1 - Math.exp(-passed * 5);
+    color.lerp(target.set(COLORS[props.hull]), ease);
+    glow += ((props.shields ?? 0) * 0.55 - glow) * ease;
+    flash = props.hit && !still.matches ? 1 : flash * (1 - ease);
+    body.color.copy(color);
+    body.emissive.copy(color).multiplyScalar(0.5 + flash * 0.5);
+    wire.color.copy(color).offsetHSL(0, 0, 0.15);
+    bubble.uniforms.strength.value = glow * (1 + flash);
+    renderer.render(scene, camera);
+  };
+  raf = requestAnimationFrame(step);
+
+  const unwatch = watch(() => [props.slug, props.landed] as const, ([slug], [before]) => {
+    // Another ship; landing only swaps the model once the new one is there.
+    if (slug !== before) clear();
+    show();
+  });
+  show();
+
+  return () => {
+    request++;
+    unwatch();
+    cancelAnimationFrame(raf);
+    resize.disconnect();
+    seen.disconnect();
+    clear();
+    controls.dispose();
+    draco.dispose();
+    shield.geometry.dispose();
+    for (const m of [depth, body, wire, bubble]) m.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
+  };
+}
+
+onMounted(() => {
+  try {
+    stop = start(canvas.value!);
+  } catch (e) {
+    console.error("[holo]", e);
+    state.value = "failed";
+  }
+});
+onUnmounted(() => stop?.());
+</script>
+
+<template>
+  <div class="holo">
+    <canvas v-show="state === 'ready'" ref="canvas" class="holo__canvas" role="img" :aria-label="`Hologram of the ${name}`" />
+    <img v-if="state === 'failed' && image" :src="image" :alt="name" class="holo__image" />
+    <p v-else-if="state !== 'ready'" class="holo__note">{{ state === "loading" ? "Loading the hologram…" : "No hologram of this ship." }}</p>
+  </div>
+</template>
+
+<style scoped>
+.holo { position: relative; width: 100%; height: 100%; overflow: hidden; background: radial-gradient(ellipse at 50% 55%, rgb(66 139 202 / 0.16), transparent 70%); }
+.holo__canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
+.holo__canvas:active { cursor: grabbing; }
+.holo__image { width: 100%; height: 100%; padding: 14px; object-fit: contain; }
+.holo__note { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; font-size: 0.8125rem; color: var(--color-text-dim); }
+</style>

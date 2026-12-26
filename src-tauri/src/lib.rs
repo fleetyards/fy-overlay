@@ -2,6 +2,7 @@ mod auth;
 mod blueprints;
 mod dashboard;
 mod data;
+mod holo;
 mod hotkey;
 mod inspector;
 #[cfg(target_os = "linux")]
@@ -158,6 +159,8 @@ pub fn run() {
             squad::events::squad_set_join_events,
             dashboard::dashboard_open,
             dashboard::dashboard_snapshot,
+            holo::holo_ship,
+            holo::holo_model,
             inspector::telemetry_open_dashboard,
             inspector::telemetry_snapshot,
             inspector::telemetry_set_recording,

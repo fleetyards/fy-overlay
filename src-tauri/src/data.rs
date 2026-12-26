@@ -43,6 +43,12 @@ pub struct Loaded {
     warning: Option<String>,
 }
 
+impl Loaded {
+    pub fn items_json(&self) -> &str {
+        &self.items_json
+    }
+}
+
 fn base() -> String {
     std::env::var("FY_OVERLAY_DATA").unwrap_or_else(|_| DEFAULT_DATA_URL.to_string())
 }

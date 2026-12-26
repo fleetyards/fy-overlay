@@ -81,7 +81,7 @@ A large squad, with 24 and with 39 others:
 
 ## Dashboard (preview)
 
-A window for your second screen: speed, altitude and heading, hull, shields and warning lights, fuel, quantum travel,
+A window for your second screen: a hologram of the ship you're in, speed, altitude and heading, hull, shields and warning lights, fuel, quantum travel,
 weapons, your vitals, location and contract, and how the game runs. Open it from the tray or under **Game connection**;
 the pin keeps it on top. It reads the same telemetry as the HUD, needs no Fleetyards account, and nothing on it is uploaded.
 
@@ -209,7 +209,7 @@ Releases aren't signed with a Windows certificate yet. Once SignPath has accepte
 
 The overlay has no analytics and no ads. This is all it sends over the internet:
 
-- **Without an account:** it downloads the item and ship data and the pictures
+- **Without an account:** it downloads the item and ship data, the pictures and the ships' 3D models
   from Fleetyards, and looks for new versions on GitHub, which it downloads and
   installs by itself. As with any download, these servers see your IP address.
 - **With a connected Fleetyards account:** your flights: the ship, your role on

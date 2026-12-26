@@ -1,0 +1,237 @@
+//! The 3D model of the ship the player is in, from Fleetyards.
+//!
+//! The item data knows which ship a class name belongs to. Its model is a few
+//! megabytes, so the last ones stay in the cache, and without a network the
+//! cached one is used.
+
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Manager};
+
+use crate::{auth, data};
+
+const KEEP: usize = 20;
+/// The largest one is about 13 MB.
+const MAX_BYTES: usize = 48 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Ship {
+    slug: String,
+    name: String,
+    image: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Item {
+    kind: String,
+    slug: String,
+    name: String,
+    sc_key: Option<String>,
+    image: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Items {
+    items: Vec<Item>,
+}
+
+/// The ship with this class name, else the one it is a variant of:
+/// "AEGS_Gladius_Something" is a Gladius.
+fn find(items: &[Item], class_name: &str) -> Option<Ship> {
+    let class_name = class_name.to_lowercase();
+    let mut key = class_name.as_str();
+    loop {
+        let found = items.iter().find(|i| i.kind == "model" && i.sc_key.as_deref().is_some_and(|k| k.eq_ignore_ascii_case(key)));
+        if let Some(i) = found {
+            return Some(Ship { slug: i.slug.clone(), name: i.name.clone(), image: i.image.clone() });
+        }
+        key = key.rsplit_once('_')?.0;
+        // Only the manufacturer is left.
+        if !key.contains('_') {
+            return None;
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn holo_ship(app: AppHandle, class_name: String) -> Result<Option<Ship>, String> {
+    for channel in ["live", "ptu"] {
+        let loaded = data::load_data(app.clone(), channel.into()).await?;
+        let items: Items = serde_json::from_str(loaded.items_json()).map_err(|e| e.to_string())?;
+        if let Some(ship) = find(&items.items, &class_name) {
+            return Ok(Some(ship));
+        }
+    }
+    Ok(None)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MediaFile {
+    url: String,
+    signed_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Media {
+    holo: Option<MediaFile>,
+    holo_lite: Option<MediaFile>,
+    landed_holo: Option<MediaFile>,
+    landed_holo_lite: Option<MediaFile>,
+}
+
+#[derive(Deserialize)]
+struct Model {
+    media: Media,
+}
+
+impl Media {
+    /// The smaller files are plenty for a panel. Not every ship has a landed one.
+    fn pick(self, landed: bool) -> Option<MediaFile> {
+        let flight = self.holo_lite.or(self.holo);
+        if landed {
+            self.landed_holo_lite.or(self.landed_holo).or(flight)
+        } else {
+            flight
+        }
+    }
+}
+
+fn valid_slug(slug: &str) -> bool {
+    !slug.is_empty() && slug.len() <= 100 && slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn cached(dir: &Path, prefix: &str) -> Option<PathBuf> {
+    let files = std::fs::read_dir(dir).ok()?.flatten();
+    files.map(|f| f.path()).find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(prefix)))
+}
+
+fn read(path: &Path) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(path).ok()?;
+    if let Ok(f) = std::fs::File::options().append(true).open(path) {
+        let _ = f.set_modified(SystemTime::now());
+    }
+    Some(bytes)
+}
+
+/// Removes all but the [`KEEP`] files used last.
+fn prune(dir: &Path) {
+    let Ok(files) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<_> = files.flatten().filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect();
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in files.into_iter().skip(KEEP) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+async fn get(url: &str) -> Result<reqwest::Response, String> {
+    let res = reqwest::get(url).await.map_err(|e| e.to_string())?;
+    res.error_for_status().map_err(|e| e.to_string())
+}
+
+async fn download(url: &str) -> Result<Vec<u8>, String> {
+    let mut res = get(url).await?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|e| e.to_string())? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > MAX_BYTES {
+            return Err("the ship's model is too large".into());
+        }
+    }
+    if !bytes.starts_with(b"glTF") {
+        return Err("the ship's model is not a glTF file".into());
+    }
+    Ok(bytes)
+}
+
+async fn load(dir: &Path, slug: &str, landed: bool) -> Result<Vec<u8>, String> {
+    // Two underscores: a slug has none, so no ship's prefix fits another's file.
+    let prefix = format!("{slug}__{}__", if landed { "landed" } else { "flight" });
+    let model = match get(&format!("{}/models/{slug}", auth::api_base())).await {
+        Ok(res) => res.json::<Model>().await.map_err(|e| e.to_string()),
+        Err(e) => Err(e),
+    };
+    let model = match model {
+        Ok(m) => m,
+        Err(e) => return cached(dir, &prefix).and_then(|p| read(&p)).ok_or(e),
+    };
+    let file = model.media.pick(landed).ok_or("Fleetyards has no 3D model of this ship")?;
+    let version = hex::encode(&Sha256::digest(file.signed_id.as_bytes())[..8]);
+    let path = dir.join(format!("{prefix}{version}.glb"));
+    if let Some(bytes) = read(&path) {
+        return Ok(bytes);
+    }
+    let old = cached(dir, &prefix);
+    match download(&file.url).await {
+        Ok(bytes) => {
+            // Renamed into place, so a file cut short is never read.
+            let part = path.with_extension("part");
+            if std::fs::write(&part, &bytes).and_then(|_| std::fs::rename(&part, &path)).is_ok() {
+                if let Some(old) = old {
+                    let _ = std::fs::remove_file(old);
+                }
+            }
+            prune(dir);
+            Ok(bytes)
+        }
+        Err(e) => old.and_then(|p| read(&p)).ok_or(e),
+    }
+}
+
+#[tauri::command]
+pub async fn holo_model(app: AppHandle, slug: String, landed: bool) -> Result<tauri::ipc::Response, String> {
+    if !valid_slug(&slug) {
+        return Err("not a ship".into());
+    }
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("holos");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    load(&dir, &slug, landed).await.map(tauri::ipc::Response::new)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(kind: &str, key: &str, slug: &str) -> Item {
+        Item { kind: kind.into(), slug: slug.into(), name: slug.into(), sc_key: Some(key.into()), image: None }
+    }
+
+    #[test]
+    fn finds_a_ship_or_the_one_it_is_a_variant_of() {
+        let items = [
+            item("component", "anvl_carrack", "not-a-ship"),
+            item("model", "anvl_carrack", "anvl-carrack"),
+            item("model", "orig_890jump", "orig-890-jump"),
+            item("model", "anvl_hornet_f7c", "anvl-f7c-hornet-mk-i"),
+        ];
+        let slug = |class: &str| find(&items, class).map(|s| s.slug);
+        assert_eq!(slug("ANVL_Carrack").as_deref(), Some("anvl-carrack"));
+        assert_eq!(slug("ORIG_890Jump").as_deref(), Some("orig-890-jump"));
+        assert_eq!(slug("ANVL_Hornet_F7C_Special_Paint").as_deref(), Some("anvl-f7c-hornet-mk-i"));
+        assert_eq!(slug("ANVL_Hornet"), None);
+        assert_eq!(slug("ANVL"), None);
+        assert_eq!(slug(""), None);
+    }
+
+    #[test]
+    fn falls_back_to_the_flight_model() {
+        let file = |id: &str| Some(MediaFile { url: String::new(), signed_id: id.into() });
+        let media = |landed_holo| Media { holo: file("holo"), holo_lite: file("lite"), landed_holo, landed_holo_lite: None };
+        assert_eq!(media(None).pick(true).unwrap().signed_id, "lite");
+        assert_eq!(media(file("landed")).pick(true).unwrap().signed_id, "landed");
+        assert_eq!(media(file("landed")).pick(false).unwrap().signed_id, "lite");
+    }
+
+    #[test]
+    fn only_slugs_become_file_names() {
+        assert!(valid_slug("orig-890-jump"));
+        for bad in ["", "../x", "a/b", "A", "a__b"] {
+            assert!(!valid_slug(bad), "{bad}");
+        }
+    }
+}

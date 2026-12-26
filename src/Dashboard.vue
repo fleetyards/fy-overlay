@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The dashboard for a second screen (src-tauri/src/dashboard.rs): flight, ship,
 // quantum travel, weapons, the player and where they are.
-import { computed, onMounted, onUnmounted, ref, shallowRef } from "vue";
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -23,6 +23,9 @@ import {
   type DashboardSnapshot,
 } from "./lib/telemetry";
 
+// three.js is large, and only this window needs it.
+const ShipHolo = defineAsyncComponent(() => import("./components/ShipHolo.vue"));
+
 const snap = shallowRef<DashboardSnapshot | null>(null);
 const onTop = ref(false);
 let unlisten: UnlistenFn | null = null;
@@ -33,6 +36,18 @@ const vehicle = computed(() => snap.value?.sections.vehicle?.state);
 const actor = computed(() => snap.value?.sections.actor);
 const weapons = computed(() => snap.value?.sections.weapons);
 const debug = computed(() => snap.value?.sections.game?.debug);
+
+interface KnownShip { slug: string; name: string; image: string | null }
+const ship = shallowRef<KnownShip | null>(null);
+watch(
+  () => vehicle.value?.class_name,
+  async (className) => {
+    if (!className) return;
+    ship.value = null;
+    const found = await invoke<KnownShip | null>("holo_ship", { className }).catch(() => null);
+    if (vehicle.value?.class_name === className) ship.value = found;
+  },
+);
 const instruments = computed(() => vehicle.value?.flight?.instruments);
 
 const waiting = computed(() => {
@@ -217,6 +232,18 @@ onUnmounted(() => unlisten?.());
       <!-- Fixed columns: a panel that grows never moves another one sideways. -->
       <div class="board__grid">
         <div v-if="vehicle" class="board__column">
+          <DashPanel v-if="ship" title="Hologram" :meta="ship.name" flush>
+            <div class="stage">
+              <ShipHolo
+                v-bind="ship"
+                :landed="!!vehicle.flight?.state?.is_landed"
+                :hull="level(fraction(vehicle.health))"
+                :shields="fraction(vehicle.shields?.level)"
+                :hit="/_M(AJ|IN)OR_/.test(vehicle.annunciators?.hit ?? '')"
+              />
+            </div>
+          </DashPanel>
+
           <DashPanel title="Ship" :meta="condition">
             <DashBar label="Hull" :value="fraction(vehicle.health)" :level="level(fraction(vehicle.health))" />
             <DashBar v-if="vehicle.shields" label="Shields" :value="fraction(vehicle.shields.level)" :level="shieldLevel(fraction(vehicle.shields.level))" />
@@ -369,6 +396,8 @@ onUnmounted(() => unlisten?.());
   transition: width 0.15s linear;
 }
 .jump__foot { display: flex; justify-content: space-between; margin-top: 10px; font-size: 0.8125rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-primary-tint); }
+
+.stage { height: 240px; }
 
 .faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 10px 18px; }
 .lead { font-size: 0.9375rem; font-weight: 600; color: var(--color-lifted); }
