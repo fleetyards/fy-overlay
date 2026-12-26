@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The web app's dashboard panel: a slim Panel with a divided metric heading.
-defineProps<{ title: string; meta?: string | null }>();
+defineProps<{ title: string; meta?: string | null; flush?: boolean }>();
 </script>
 
 <template>
@@ -9,7 +9,7 @@ defineProps<{ title: string; meta?: string | null }>();
       <span class="dpanel__title"><span class="dot" />{{ title }}</span>
       <span v-if="meta" class="dpanel__meta" :title="meta">{{ meta }}</span>
     </h2>
-    <div class="dpanel__body"><slot /></div>
+    <div class="dpanel__body" :class="{ 'dpanel__body--flush': flush }"><slot /></div>
   </section>
 </template>
 
@@ -47,4 +47,5 @@ defineProps<{ title: string; meta?: string | null }>();
 }
 .dpanel__meta { min-width: 0; overflow: hidden; font-size: 0.8125rem; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-dim); }
 .dpanel__body { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 18px; }
+.dpanel__body--flush { padding: 0; overflow: hidden; border-radius: 0 0 11px 11px; }
 </style>

@@ -13,6 +13,7 @@ This file is the exact contract the overlay implements.
 | `src-tauri/src/telemetry.rs` | Finds `StarCitizen.exe` and tries the ports it listens on: first `grpc.client.server.port` from the channel's `user.cfg`, then 2942 (the 5.0 default), then the others. Sends the passphrase 5.0.205+ asks for (see below). It reads the game version from `<channel>/build_manifest.id`. `FY_OVERLAY_TELEMETRY=host:port` skips the process lookup. |
 | `src-tauri/src/inspector.rs`, `src/TelemetryDashboard.vue` | The telemetry inspector (tray → Telemetry inspector): every section live, the event log, the sync records, **Record** to JSON Lines. |
 | `src-tauri/src/dashboard.rs`, `src/Dashboard.vue` | The dashboard (tray → Dashboard): flight, ship, quantum travel, weapons, location and vitals. Nothing from it is uploaded. |
+| `src-tauri/src/holo.rs`, `src/components/ShipHolo.vue` | The hologram on the dashboard: finds the ship by its class name in the item data, loads its 3D model from `GET /v1/models/{slug}` and keeps the last 20 in the cache. |
 | `src-tauri/src/vitals.rs`, `src/VitalsHud.vue` | The vitals HUD. Nothing from it is uploaded, except to the player's squad, unless they switch that off. |
 | `src-tauri/src/squad.rs`, `src/components/SquadPanel.vue` | Squads: the API, the live channel, and sharing the own status (fleetyards/fleetyards#6814). |
 | `src-tauri/src/squad/events.rs`, `src/components/SquadEvents.vue`, `src/components/HudEvent.vue` | Fleet events: the reminder, and joining an event's squad (`GET /v1/squads/events`, `POST /v1/squads/events/{id}/members`). |
