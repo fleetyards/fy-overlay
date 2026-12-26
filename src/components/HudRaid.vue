@@ -1,15 +1,18 @@
 <script setup lang="ts">
-// A large squad in the vitals HUD: one small cell per member. Whoever is down
+// A large squad in the vitals HUD: one small cell per member, the biggest crews
+// by themselves. Whoever is down
 // is also named in full above the grid, where the list can come and go without
 // moving a cell.
 import { computed } from "vue";
 import type { HudMember } from "./HudSquad.vue";
+import { crews } from "../lib/squad";
 
 const props = defineProps<{ members: HudMember[]; total: number }>();
 
 const MAX_NAMED = 3;
 
 const down = computed(() => props.members.filter((m) => m.needsHelp).slice(0, MAX_NAMED));
+const groups = computed(() => crews(props.members));
 </script>
 
 <template>
@@ -20,29 +23,31 @@ const down = computed(() => props.members.filter((m) => m.needsHelp).slice(0, MA
         <span :class="m.state.tone === 'danger' ? 'is-bad' : 'is-warn'">{{ m.state.text }} {{ m.downFor }}</span>
       </div>
     </div>
-    <div class="raid__head caps"><span>Squad</span><span>{{ total }}</span></div>
-    <div class="raid__grid">
-      <div
-        v-for="m in members"
-        :key="m.id"
-        class="cell"
-        :class="{
-          'cell--quiet': m.quiet,
-          'cell--downed': m.needsHelp && m.state.tone === 'warning',
-          'cell--dead': m.needsHelp && m.state.tone === 'danger',
-          'cell--fire': m.underFire && !m.needsHelp,
-        }"
-      >
-        <span class="cell__name">{{ m.name }}</span>
-        <span v-if="m.needsHelp" class="cell__state">{{ m.state.tone === "danger" ? "Dead" : "Down" }} {{ m.downFor }}</span>
-        <span v-else class="cell__bars">
-          <span
-            v-for="v in m.onFoot ? m.values.slice(0, 1) : m.values"
-            :key="v.key"
-            class="cell__bar"
-            :class="[`cell__bar--${v.key}`, v.level && `is-${v.level}`]"
-          ><span :style="{ width: `${(v.value ?? 0) * 100}%` }" /></span>
-        </span>
+    <div v-for="(g, i) in groups" :key="g.key" class="raid__crew">
+      <div class="raid__head caps"><span class="raid__ship">{{ g.label }}</span><span v-if="i === 0">{{ total }}</span></div>
+      <div class="raid__grid">
+        <div
+          v-for="m in g.members"
+          :key="m.id"
+          class="cell"
+          :class="{
+            'cell--quiet': m.quiet,
+            'cell--downed': m.needsHelp && m.state.tone === 'warning',
+            'cell--dead': m.needsHelp && m.state.tone === 'danger',
+            'cell--fire': m.underFire && !m.needsHelp,
+          }"
+        >
+          <span class="cell__name">{{ m.name }}</span>
+          <span v-if="m.needsHelp" class="cell__state">{{ m.state.tone === "danger" ? "Dead" : "Down" }} {{ m.downFor }}</span>
+          <span v-else class="cell__bars">
+            <span
+              v-for="v in m.onFoot ? m.values.slice(0, 1) : m.values"
+              :key="v.key"
+              class="cell__bar"
+              :class="[`cell__bar--${v.key}`, v.level && `is-${v.level}`]"
+            ><span :style="{ width: `${(v.value ?? 0) * 100}%` }" /></span>
+          </span>
+        </div>
       </div>
     </div>
   </div>
@@ -53,7 +58,9 @@ const down = computed(() => props.members.filter((m) => m.needsHelp).slice(0, MA
 .raid__down { display: grid; gap: 5px; }
 .raid__named { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; line-height: 17px; white-space: nowrap; }
 .raid__full { overflow: hidden; text-overflow: ellipsis; }
-.raid__head { display: flex; justify-content: space-between; color: var(--hud-dim); }
+.raid__crew { display: grid; gap: 5px; }
+.raid__ship { overflow: hidden; line-height: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.raid__head { display: flex; gap: 10px; justify-content: space-between; color: var(--hud-dim); }
 .raid__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 
 .cell {

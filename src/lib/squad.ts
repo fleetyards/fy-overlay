@@ -82,7 +82,6 @@ export function memberView(m: SquadMember, now: number) {
     needsHelp: !quiet && (s?.condition === "downed" || s?.condition === "dead"),
     downFor: quiet ? "" : elapsed(s?.since, now),
     health: s?.health && s.health.max > 0 ? Math.min(1, s.health.current / s.health.max) : null,
-    ship: s ? (s.ship ? shipLabel(s.ship.className) : "On foot") : "–",
     onFoot: !s?.ship,
     lastShip: m.lastShip,
     hull: s?.ship?.hull ?? null,
@@ -107,6 +106,22 @@ export function byShip<T extends { lastShip: string | null; onFoot: boolean; qui
       members: list,
     }))
     .sort((a, b) => Number(!a.key) - Number(!b.key) || a.label.localeCompare(b.label));
+}
+
+const MAX_CREWS = 5;
+
+/**
+ * For a large squad: only the biggest groups of two or more by themselves and
+ * everybody else together, or the groups would take more room than the members.
+ */
+export function crews<T extends { lastShip: string | null; onFoot: boolean; quiet: boolean }>(members: T[]) {
+  const groups = byShip(members).filter((g) => g.key && g.members.length > 1);
+  const biggest = new Set([...groups].sort((a, b) => b.members.length - a.members.length).slice(0, MAX_CREWS));
+  const shown = groups.filter((g) => biggest.has(g));
+  const inCrew = new Set(shown.flatMap((g) => g.members));
+  const others = members.filter((m) => !inCrew.has(m));
+  const label = shown.length ? "Others" : "Squad";
+  return [...shown, ...(others.length ? [{ key: "", label, members: others }] : [])].map(({ key, label, members }) => ({ key, label, members }));
 }
 
 /** The events that aren't over, ready to show. */

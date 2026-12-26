@@ -38,7 +38,7 @@ blueprint, the sync page asks which one you got.
 
 The **Squad** page creates a squad or joins one by its 6-character
 code, and shows the members' live status: condition, health, ship, hull, shields
-and "Under fire". Members are listed by the ship they are in, or were in last. The vitals HUD shows them in game, and the squad button in the
+and "Under fire". Members are listed by the ship they are in, or were in last. The vitals HUD shows them the same way in game, and the squad button in the
 quick search opens the same list. A squad joined on the website shows up too.
 
 Fleet events have a squad too. From 15 minutes before the start, the overlay reminds you of
