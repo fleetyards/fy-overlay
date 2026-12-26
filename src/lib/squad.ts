@@ -12,6 +12,8 @@ export interface SquadMember {
     ship: { className: string; hull: number | null; shields: number | null; underFire: boolean | null } | null;
   } | null;
   at: string | null;
+  /** Class name of the ship they are in, or were in last. */
+  lastShip: string | null;
 }
 
 /** A fleet event the player is confirmed for. */
@@ -80,12 +82,46 @@ export function memberView(m: SquadMember, now: number) {
     needsHelp: !quiet && (s?.condition === "downed" || s?.condition === "dead"),
     downFor: quiet ? "" : elapsed(s?.since, now),
     health: s?.health && s.health.max > 0 ? Math.min(1, s.health.current / s.health.max) : null,
-    ship: s ? (s.ship ? shipLabel(s.ship.className) : "On foot") : "–",
     onFoot: !s?.ship,
+    lastShip: m.lastShip,
     hull: s?.ship?.hull ?? null,
     shields: s?.ship?.shields ?? null,
     underFire: !quiet && !!s?.ship?.underFire,
   };
+}
+
+/**
+ * Members by the ship they are in or were in last, those without one at the
+ * end. The status only carries the type of ship, so two crews in the same type
+ * end up together.
+ */
+export function byShip<T extends { lastShip: string | null; onFoot: boolean; quiet: boolean }>(members: T[]) {
+  const groups = new Map<string | null, T[]>();
+  for (const m of members) groups.set(m.lastShip, [...(groups.get(m.lastShip) ?? []), m]);
+  return [...groups]
+    .map(([ship, list]) => ({
+      key: ship ?? "",
+      label: ship ? shipLabel(ship) : "No ship yet",
+      aboard: list.filter((m) => !m.onFoot && !m.quiet).length,
+      members: list,
+    }))
+    .sort((a, b) => Number(!a.key) - Number(!b.key) || a.label.localeCompare(b.label));
+}
+
+const MAX_CREWS = 5;
+
+/**
+ * For a large squad: only the biggest groups of two or more by themselves and
+ * everybody else together, or the groups would take more room than the members.
+ */
+export function crews<T extends { lastShip: string | null; onFoot: boolean; quiet: boolean }>(members: T[]) {
+  const groups = byShip(members).filter((g) => g.key && g.members.length > 1);
+  const biggest = new Set([...groups].sort((a, b) => b.members.length - a.members.length).slice(0, MAX_CREWS));
+  const shown = groups.filter((g) => biggest.has(g));
+  const inCrew = new Set(shown.flatMap((g) => g.members));
+  const others = members.filter((m) => !inCrew.has(m));
+  const label = shown.length ? "Others" : "Squad";
+  return [...shown, ...(others.length ? [{ key: "", label, members: others }] : [])].map(({ key, label, members }) => ({ key, label, members }));
 }
 
 /** The events that aren't over, ready to show. */

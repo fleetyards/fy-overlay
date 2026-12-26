@@ -179,6 +179,22 @@ pub struct Member {
     pub status: Option<MemberStatus>,
     /// When it arrived, by this computer's clock: the server's may differ.
     pub at: Option<DateTime<Utc>>,
+    /// The class name of the ship they are in, or were in last.
+    pub last_ship: Option<String>,
+}
+
+impl Member {
+    fn new(user: User) -> Self {
+        Member { id: user.id, username: user.username, status: None, at: None, last_ship: None }
+    }
+
+    fn update(&mut self, status: MemberStatus, now: DateTime<Utc>) {
+        if let Some(ship) = &status.ship {
+            self.last_ship = Some(ship.class_name.clone());
+        }
+        self.status = Some(status);
+        self.at = Some(now);
+    }
 }
 
 #[derive(Deserialize)]
@@ -220,13 +236,16 @@ impl Squad {
             .members
             .into_iter()
             .map(|m| {
-                let old = known.and_then(|k| k.members.iter().find(|o| o.id == m.user.id));
-                let (status, at) = match (m.status, old) {
-                    (Some(s), _) => (Some(s), Some(now)),
-                    (None, Some(o)) => (o.status.clone(), o.at),
-                    (None, None) => (None, None),
-                };
-                Member { id: m.user.id, username: m.user.username, status, at }
+                let mut member = Member::new(m.user);
+                if let Some(old) = known.and_then(|k| k.members.iter().find(|o| o.id == member.id)) {
+                    member.status = old.status.clone();
+                    member.at = old.at;
+                    member.last_ship = old.last_ship.clone();
+                }
+                if let Some(status) = m.status {
+                    member.update(status, now);
+                }
+                member
             })
             .collect();
         let mut squad = Squad { code: rest.code, event: rest.event, members };
@@ -240,7 +259,7 @@ impl Squad {
 
     fn member(&mut self, user: User) -> &mut Member {
         if !self.members.iter().any(|m| m.id == user.id) {
-            self.members.push(Member { id: user.id.clone(), username: user.username, status: None, at: None });
+            self.members.push(Member::new(user.clone()));
             self.sort();
         }
         self.members.iter_mut().find(|m| m.id == user.id).expect("just added")
@@ -250,9 +269,7 @@ impl Squad {
     fn receive(&mut self, msg: SquadMessage, now: DateTime<Utc>) -> Option<String> {
         match msg {
             SquadMessage::Status { user, status } => {
-                let m = self.member(user);
-                m.status = Some(status);
-                m.at = Some(now);
+                self.member(user).update(status, now);
                 None
             }
             SquadMessage::Joined { user } => {
@@ -992,6 +1009,23 @@ mod tests {
 
         assert_eq!(q.receive(message(r#"{"type":"left","user":{"id":"2","username":"bo"}}"#), now).as_deref(), Some("2"));
         assert_eq!(q.members.len(), 2);
+    }
+
+    #[test]
+    fn the_last_ship_stays_after_leaving_it() {
+        let now = Utc::now();
+        let status = |ship: &str| {
+            message(&format!(r#"{{"type":"status","user":{{"id":"2","username":"bo"}},"status":{{"condition":"ok","ship":{ship}}}}}"#))
+        };
+        let mut q = Squad::merge(rest("ABC234", BO), None, now);
+        assert_eq!(q.members[0].last_ship, None);
+        q.receive(status(r#"{"className":"ANVL_Carrack"}"#), now);
+        q.receive(status("null"), now);
+        assert_eq!(q.members[0].last_ship.as_deref(), Some("ANVL_Carrack"));
+        let on_foot = r#"{"user":{"id":"2","username":"bo"},"status":{"condition":"ok","ship":null}}"#;
+        let q = Squad::merge(rest("ABC234", on_foot), Some(&q), now);
+        assert_eq!(q.members[0].last_ship.as_deref(), Some("ANVL_Carrack"));
+        assert_eq!(Squad::merge(rest("XYZ789", on_foot), Some(&q), now).members[0].last_ship, None);
     }
 
     #[test]
