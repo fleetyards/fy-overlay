@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.9.0](https://github.com/fleetyards/fy-overlay/compare/v0.8.0...v0.9.0) (2026-12-26)
+
+
+### Features
+
+* a dashboard window for a second screen ([#61](https://github.com/fleetyards/fy-overlay/issues/61)) ([3d98db0](https://github.com/fleetyards/fy-overlay/commit/3d98db08ed8a536f8ec0aa100beacf1008252f3a))
+* **dashboard:** a hologram of the ship you're in ([#62](https://github.com/fleetyards/fy-overlay/issues/62)) ([b35a587](https://github.com/fleetyards/fy-overlay/commit/b35a5879117491a41dbdb6b4638a54c4f58ed872))
+* **dashboard:** move, size and hide the panels ([#63](https://github.com/fleetyards/fy-overlay/issues/63)) ([0f2daeb](https://github.com/fleetyards/fy-overlay/commit/0f2daeba6e131132406ba3b134936189c50ea584))
+* **dashboard:** pictures of the ship from every side, with or without a panel ([#65](https://github.com/fleetyards/fy-overlay/issues/65)) ([4104d2b](https://github.com/fleetyards/fy-overlay/commit/4104d2b4a635c4dfdc2436eac7de109206dcf8ae))
+* **hud:** show a quantum jump, and the place if wanted ([#68](https://github.com/fleetyards/fy-overlay/issues/68)) ([7bfc544](https://github.com/fleetyards/fy-overlay/commit/7bfc544657d6d42bc6e00eaec5b14cdc6eb460f0))
+* **squads:** group members by the ship they used ([#60](https://github.com/fleetyards/fy-overlay/issues/60)) ([115b71f](https://github.com/fleetyards/fy-overlay/commit/115b71f6ff0a88ae8ded6a5aed84fbed573f6f76))
+* **squad:** show where a squad's ships are and are going ([#69](https://github.com/fleetyards/fy-overlay/issues/69)) ([00488a8](https://github.com/fleetyards/fy-overlay/commit/00488a8db78f9471da4cdf11b8a8e784a96cb5ec))
+
+
+### Bug Fixes
+
+* **hud:** stop showing dead after a respawn ([#67](https://github.com/fleetyards/fy-overlay/issues/67)) ([edb127e](https://github.com/fleetyards/fy-overlay/commit/edb127ea0067cf1606bebac57892d8f9b80dd236))
+
 ## [0.8.0](https://github.com/fleetyards/fy-overlay/compare/v0.7.0...v0.8.0) (2026-12-23)
 
 
