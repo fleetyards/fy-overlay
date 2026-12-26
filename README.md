@@ -72,7 +72,7 @@ without the game. In the upper half of the screen it grows downwards. Clicks go
 through it. It reads the same telemetry as the game sync and needs no Fleetyards account.
 
 The game has no event for being revived or hit: the HUD treats a clear rise in
-health while downed as revived, and shows "Under fire" until 5 seconds after the
+health while downed or dead as being back up, and shows "Under fire" until 5 seconds after the
 ship's hit light was last on.
 
 A large squad, with 24 and with 39 others:

@@ -25,8 +25,10 @@ const WIDTH: f64 = 280.0;
 const HEIGHT: f64 = 230.0;
 /// Gap to the screen edges in the default position.
 const MARGIN: f64 = 8.0;
-/// While downed, a rise this many health points above the lowest value counts as revived.
+/// While downed or dead, a rise this many health points above the lowest value counts as back up.
 const REVIVE_MARGIN: f32 = 10.0;
+/// The first health values after a death can still be from before it.
+const DEATH_SETTLES: chrono::Duration = chrono::Duration::seconds(5);
 
 #[derive(Serialize, Clone, Copy, Default, PartialEq, Debug)]
 pub struct Gauge {
@@ -100,8 +102,11 @@ struct Settings {
 struct State {
     vitals: Vitals,
     dirty: bool,
-    /// Lowest health while downed, to notice a revive the game sends no event for.
-    downed_low: f32,
+    /// Lowest health while downed or dead, to notice a revive the game sends no
+    /// event for, or a respawn whose event didn't get here.
+    lowest: f32,
+    /// Spawned, but health hasn't been above zero yet: it is still the dead body's.
+    spawning: bool,
     /// Highest raw hull and shield values seen per ship, for non-0–1 scales.
     hull_max: f32,
     shield_max: f32,
@@ -113,6 +118,61 @@ struct State {
     /// Star Citizen is running: the HUD only shows then.
     game: bool,
     settings: Settings,
+}
+
+impl State {
+    fn set_condition(&mut self, condition: Condition, since: Option<DateTime<Utc>>) {
+        self.vitals.condition = condition;
+        self.vitals.since = since;
+    }
+
+    /// Events first, then what health says. `health` is only what this frame
+    /// brought, not an older value.
+    fn update_condition(&mut self, events: &[i32], health: Option<Gauge>, now: DateTime<Utc>) {
+        use pb::game_event::GameEventType as E;
+        let mut fell = false;
+        for &event in events {
+            if event == E::ActorSpawn as i32 || event == E::ActorRespawn as i32 {
+                self.set_condition(Condition::Ok, None);
+                self.spawning = true;
+                fell = false;
+            } else if event == E::ActorDead as i32 {
+                self.set_condition(Condition::Dead, Some(now));
+                fell = true;
+            } else if event == E::ActorDowned as i32 && self.vitals.condition != Condition::Dead {
+                self.set_condition(Condition::Downed, Some(now));
+                fell = true;
+            }
+        }
+        if fell {
+            self.spawning = false;
+            self.lowest = health.map_or(f32::MAX, |h| h.current);
+            return;
+        }
+
+        let Some(health) = health else { return };
+        let up = health.current > 0.0;
+        if up {
+            self.spawning = false;
+        }
+        self.lowest = self.lowest.min(health.current);
+        let risen = health.current >= self.lowest + REVIVE_MARGIN;
+        match self.vitals.condition {
+            Condition::Dead => {
+                let settled = self.vitals.since.is_none_or(|at| now - at >= DEATH_SETTLES);
+                if risen || (settled && health.current > health.max / 2.0) {
+                    self.set_condition(Condition::Ok, None);
+                }
+            }
+            _ if !up && !self.spawning => {
+                self.set_condition(Condition::Dead, Some(now));
+                self.lowest = health.current;
+            }
+            Condition::Downed if risen => self.set_condition(Condition::Ok, None),
+            Condition::Unknown if up => self.set_condition(Condition::Ok, None),
+            _ => {}
+        }
+    }
 }
 
 /// The edge of the HUD that stays put while its content grows and shrinks:
@@ -296,9 +356,7 @@ fn ratio(raw: f32, max_seen: &mut f32) -> f32 {
 }
 
 pub fn frame(frame: &pb::TelemetryStreamResponse) {
-    use pb::game_event::GameEventType as E;
     let now = Utc::now();
-    let has = |t: E| frame.events.as_ref().is_some_and(|e| e.events.iter().any(|ev| ev.r#type == t as i32));
     with(|s| {
         let before = s.vitals.clone();
         let v = &mut s.vitals;
@@ -329,36 +387,14 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
             }
         }
 
-        // Condition: events first, then what health says.
-        let health = v.health.map(|g| g.current);
-        if has(E::ActorSpawn) || has(E::ActorRespawn) {
-            v.condition = Condition::Ok;
-            v.since = None;
-        }
-        if has(E::ActorDead) {
-            v.condition = Condition::Dead;
-            v.since = Some(now);
-        } else if has(E::ActorDowned) && v.condition != Condition::Dead {
-            v.condition = Condition::Downed;
-            v.since = Some(now);
-            s.downed_low = health.unwrap_or(0.0);
+        if s.vitals.reason.as_deref() == Some("menu") {
+            s.set_condition(Condition::Unknown, None);
         } else {
-            match (v.condition, health) {
-                (Condition::Downed, Some(h)) => {
-                    s.downed_low = s.downed_low.min(h);
-                    if h >= s.downed_low + REVIVE_MARGIN {
-                        v.condition = Condition::Ok;
-                        v.since = None;
-                    }
-                }
-                (Condition::Unknown, Some(h)) if h > 0.0 => v.condition = Condition::Ok,
-                _ => {}
-            }
-            if health.is_some_and(|h| h <= 0.0) && v.condition != Condition::Dead {
-                v.condition = Condition::Dead;
-                v.since = Some(now);
-            }
+            let events: Vec<i32> = frame.events.iter().flat_map(|e| &e.events).map(|ev| ev.r#type).collect();
+            let health = frame.actor.as_ref().and_then(|a| a.vitals.as_ref()).and_then(|v| v.health.as_ref());
+            s.update_condition(&events, health.map(Gauge::from), now);
         }
+        let v = &mut s.vitals;
 
         let seated = frame
             .actor
@@ -550,6 +586,60 @@ pub fn vitals_lock(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pb::game_event::GameEventType as E;
+
+    /// Feeds one frame a second and says what the HUD shows after each.
+    fn conditions(frames: &[(&[E], Option<f32>)]) -> Vec<Condition> {
+        let mut s = State::default();
+        let start = Utc::now();
+        let step = |(i, (events, health)): (usize, &(&[E], Option<f32>))| {
+            let events: Vec<i32> = events.iter().map(|e| *e as i32).collect();
+            let health = health.map(|current| Gauge { current, max: 100.0 });
+            s.update_condition(&events, health, start + chrono::Duration::seconds(i as i64));
+            assert_eq!(s.vitals.since.is_some(), matches!(s.vitals.condition, Condition::Dead | Condition::Downed));
+            s.vitals.condition
+        };
+        frames.iter().enumerate().map(step).collect()
+    }
+
+    use Condition::{Dead, Downed, Ok as Up, Unknown};
+
+    #[test]
+    fn a_respawn_ends_dead_without_its_event() {
+        assert_eq!(conditions(&[(&[], Some(80.0)), (&[], Some(0.0)), (&[], Some(0.0)), (&[], Some(100.0))]), [Up, Dead, Dead, Up]);
+        // The health from before the death comes along with the event.
+        let late = [(&[E::ActorDead][..], Some(100.0)), (&[], Some(100.0)), (&[], Some(0.0)), (&[], Some(100.0))];
+        assert_eq!(conditions(&late), [Dead, Dead, Dead, Up]);
+    }
+
+    #[test]
+    fn a_respawn_ends_dead_if_health_never_showed_the_death() {
+        let mut frames: Vec<(&[E], Option<f32>)> = vec![(&[E::ActorDead], Some(100.0))];
+        frames.extend([(&[][..], None); 5]);
+        frames.push((&[], Some(100.0)));
+        let seen = conditions(&frames);
+        assert!(seen[..6].iter().all(|c| *c == Dead));
+        assert_eq!(seen[6], Up);
+    }
+
+    #[test]
+    fn leftover_zero_health_is_no_second_death() {
+        let frames = [(&[E::ActorDead][..], Some(0.0)), (&[E::ActorRespawn], Some(0.0)), (&[], Some(0.0)), (&[], Some(100.0)), (&[], Some(0.0))];
+        assert_eq!(conditions(&frames), [Dead, Up, Up, Up, Dead]);
+    }
+
+    #[test]
+    fn the_last_event_of_a_frame_counts() {
+        assert_eq!(conditions(&[(&[E::ActorDead, E::ActorRespawn], Some(100.0))]), [Up]);
+        assert_eq!(conditions(&[(&[E::ActorRespawn, E::ActorDead], Some(0.0))]), [Dead]);
+    }
+
+    #[test]
+    fn downed_ends_with_a_revive_or_death() {
+        let revived = [(&[][..], None), (&[E::ActorDowned], Some(12.0)), (&[], Some(8.0)), (&[], Some(15.0)), (&[], Some(18.0))];
+        assert_eq!(conditions(&revived), [Unknown, Downed, Downed, Downed, Up]);
+        assert_eq!(conditions(&[(&[E::ActorDowned], Some(9.0)), (&[], Some(0.0)), (&[E::ActorDowned], Some(0.0))]), [Downed, Dead, Dead]);
+    }
 
     #[test]
     fn the_anchored_edge_stays_put() {
