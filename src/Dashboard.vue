@@ -5,12 +5,13 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { faThumbtack, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import { faPlus, faSliders, faThumbtack, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import DashBar from "./components/DashBar.vue";
-import DashPanel from "./components/DashPanel.vue";
 import FaIcon from "./components/FaIcon.vue";
+import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
 import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
+import { PANELS, TILES, defaultBoard, readBoard, type Board, type PanelId } from "./lib/board";
 import { level, shieldLevel, shipLabel } from "./lib/ship";
 import {
   connection,
@@ -29,6 +30,47 @@ const ShipHolo = defineAsyncComponent(() => import("./components/ShipHolo.vue"))
 const snap = shallowRef<DashboardSnapshot | null>(null);
 const onTop = ref(false);
 let unlisten: UnlistenFn | null = null;
+
+const LAYOUT = "fy-overlay.dashboard";
+const stored = () => {
+  try {
+    return localStorage.getItem(LAYOUT);
+  } catch {
+    return null;
+  }
+};
+const board = ref<Board>(readBoard(stored()));
+watch(
+  board,
+  (b) => {
+    try {
+      localStorage.setItem(LAYOUT, JSON.stringify(b));
+    } catch {
+      /* then it lasts until the window closes */
+    }
+  },
+  { deep: true },
+);
+const editing = ref(false);
+let before = "";
+function edit() {
+  before = JSON.stringify(board.value);
+  editing.value = true;
+}
+function cancelEdit() {
+  board.value = readBoard(before);
+  editing.value = false;
+}
+const hidden = computed(() => PANELS.filter((p) => board.value.cells.some((c) => c.id === p.id && c.hidden)));
+function showPanel(id: PanelId) {
+  board.value.cells = board.value.cells.map((c) => (c.id === id ? { ...c, hidden: false } : c));
+}
+function toggleTile(label: string) {
+  const off = board.value.tilesOff;
+  board.value.tilesOff = off.includes(label) ? off.filter((t) => t !== label) : [...off, label];
+}
+/** Whether the player wants to see this in the panel. */
+const on = (id: PanelId, item: string) => !board.value.cells.find((c) => c.id === id)?.off.includes(item);
 
 const state = computed(() => connection(snap.value?.status));
 const hint = computed(() => connectionHint(snap.value?.status));
@@ -73,7 +115,7 @@ const tiles = computed(() => {
     { label: "Heading", value: `${fixed(i.heading)}°`, unit: "" },
     { label: "G-force", value: fixed(i.g_meter?.current, 1), unit: "g" },
     { label: "Mode", value: enumLabel(vehicle.value?.master_mode?.mode, "VEHICLE_MASTER_MODE") ?? "–", unit: "" },
-  ];
+  ].filter((t) => !board.value.tilesOff.includes(t.label));
 });
 
 /** A bar if the value is a share, else the number as the game sends it. */
@@ -89,6 +131,7 @@ const fuel = computed(() => {
   if (i.boost) bars.push({ ...amount("Boost", i.boost.reserves), level: i.boost.critical ? "bad" : "" });
   return bars;
 });
+const fuelShown = computed(() => fuel.value.filter((b) => on("fuel", b.label)));
 
 const LIGHTS: Record<string, string> = {
   pwr: "Power", wpn: "Weapons", thr: "Thrusters", shld: "Shields", cool: "Coolers",
@@ -112,7 +155,7 @@ const parts = computed(() => {
     { label: "Gear", value: enumLabel(v?.flight?.state?.gear, "VEHICLE_COMPONENT_DEPLOYMENT_STATE") },
     { label: "Doors", value: enumLabel(v?.doors?.open_state, "DOOR_OPEN_STATE") },
     { label: "Lights", value: v?.lights_enabled ? "On" : "Off" },
-  ].filter((r) => r.value);
+  ].filter((r) => r.value && on("ship", r.label));
 });
 
 const quantum = computed(() => {
@@ -152,7 +195,9 @@ const vitals = computed(() => {
     { label: "Oxygen", value: share(v.oxygen) },
     { label: "Food", value: share(v.hunger) },
     { label: "Water", value: share(v.thirst) },
-  ].map((b) => ({ ...b, level: level(b.value) }));
+  ]
+    .filter((b) => on("you", b.label))
+    .map((b) => ({ ...b, level: level(b.value) }));
 });
 const contract = computed(() => actor.value?.state?.tracked_contract?.details);
 
@@ -168,6 +213,21 @@ const performance = computed(() => {
     d.vram && { label: "Video memory", value: `${(d.vram.used_mb / 1024).toFixed(1)} of ${(d.vram.budget_mb / 1024).toFixed(1)} GB` },
   ].filter((r) => !!r);
 });
+const performanceShown = computed(() => performance.value.filter((r) => on("performance", r.label)));
+
+const panels = computed<Record<PanelId, PanelState>>(() => ({
+  holo: { shown: !!vehicle.value && !!ship.value, meta: ship.value?.name },
+  ship: { shown: !!vehicle.value, meta: condition.value },
+  power: { shown: systems.value.length > 0 },
+  weapons: { shown: !!(vehicle.value && (weapons.value?.weapons.length || weapons.value?.countermeasures.length)), meta: weapons.value?.preset_name },
+  // The jump has the quantum travel's values in its own place.
+  quantum: { shown: !!quantum.value && !jump.value, keep: !!jump.value, meta: quantum.value?.state },
+  fuel: { shown: fuel.value.length > 0 },
+  you: { shown: !!actor.value, meta: actor.value?.vitals ? `${Math.round(actor.value.vitals.heart_rate)} bpm` : null },
+  location: { shown: !!actor.value },
+  contract: { shown: !!contract.value, meta: contract.value?.giver_name },
+  performance: { shown: performance.value.length > 0 },
+}));
 
 async function toggleTop() {
   onTop.value = !onTop.value;
@@ -193,16 +253,36 @@ onUnmounted(() => unlisten?.());
       <span v-if="actor" class="board__place" :title="place.path">{{ place.name }}</span>
       <span class="board__spacer" />
       <span class="status" :class="`status--${state.tone}`">{{ state.label }}</span>
+      <button class="btn btn--xs" :class="{ active: editing }" :aria-pressed="editing" title="Customize the dashboard" @click="editing ? (editing = false) : edit()">
+        <FaIcon :icon="faSliders" />
+      </button>
       <button class="btn btn--xs" :class="{ active: onTop }" :aria-pressed="onTop" title="Always on top" @click="toggleTop">
         <FaIcon :icon="faThumbtack" />
       </button>
     </header>
 
     <main class="board__body">
-      <div v-if="hint" class="notice" role="status"><FaIcon :icon="faTriangleExclamation" class="notice__icon" /> {{ hint }}</div>
-      <p v-else-if="waiting" class="board__empty">{{ waiting }}</p>
+      <section v-if="editing" class="edit" aria-label="Customize the dashboard">
+        <div class="edit__line">
+          <p class="edit__help">Drag a panel to move it, pull its corner to size it. In a narrow window, only the height can change.</p>
+          <button class="btn btn--xs" @click="board = defaultBoard()">Reset</button>
+          <button class="btn btn--xs" @click="cancelEdit">Cancel</button>
+          <button class="btn btn--xs active" @click="editing = false">Done</button>
+        </div>
+        <div class="edit__line">
+          <span class="row__label">Metrics</span>
+          <button v-for="t in TILES" :key="t" class="chip" :class="board.tilesOff.includes(t) ? 'chip--off' : 'chip--on'" :aria-pressed="!board.tilesOff.includes(t)" @click="toggleTile(t)">{{ t }}</button>
+        </div>
+        <div v-if="hidden.length" class="edit__line">
+          <span class="row__label">Hidden</span>
+          <button v-for="p in hidden" :key="p.id" class="chip" :title="`Show ${p.title}`" @click="showPanel(p.id)"><FaIcon :icon="faPlus" /> {{ p.title }}</button>
+        </div>
+      </section>
 
-      <div v-if="tiles.length" class="hero">
+      <div v-if="hint" class="notice" role="status"><FaIcon :icon="faTriangleExclamation" class="notice__icon" /> {{ hint }}</div>
+      <p v-else-if="waiting && !editing" class="board__empty">{{ waiting }}</p>
+
+      <div v-if="tiles.length" class="hero" :style="{ '--tiles': tiles.length, '--tiles-narrow': Math.min(3, tiles.length) }">
         <div v-for="(t, i) in tiles" :key="t.label" class="tile" :class="{ 'tile--primary': i === 0 }">
           <div class="tile__label">{{ t.label }}</div>
           <div class="tile__value">{{ t.value }} <span v-if="t.unit" class="unit">{{ t.unit }}</span></div>
@@ -229,10 +309,9 @@ onUnmounted(() => unlisten?.());
         </div>
       </section>
 
-      <!-- Fixed columns: a panel that grows never moves another one sideways. -->
-      <div class="board__grid">
-        <div v-if="vehicle" class="board__column">
-          <DashPanel v-if="ship" title="Hologram" :meta="ship.name" flush>
+      <PanelBoard v-model="board.cells" :panels="panels" :editing="editing">
+        <template #holo>
+          <template v-if="ship && vehicle">
             <div class="stage">
               <ShipHolo
                 v-bind="ship"
@@ -242,99 +321,96 @@ onUnmounted(() => unlisten?.());
                 :hit="/_M(AJ|IN)OR_/.test(vehicle.annunciators?.hit ?? '')"
               />
             </div>
-          </DashPanel>
-
-          <DashPanel title="Ship" :meta="condition">
-            <DashBar label="Hull" :value="fraction(vehicle.health)" :level="level(fraction(vehicle.health))" />
-            <DashBar v-if="vehicle.shields" label="Shields" :value="fraction(vehicle.shields.level)" :level="shieldLevel(fraction(vehicle.shields.level))" />
-            <div v-if="(vehicle.shields?.faces.length ?? 0) > 1" class="faces" title="Each side of the shields">
+          </template>
+        </template>
+        <template #ship>
+          <template v-if="vehicle">
+            <DashBar v-if="on('ship', 'Hull')" label="Hull" :value="fraction(vehicle.health)" :level="level(fraction(vehicle.health))" />
+            <DashBar v-if="vehicle.shields && on('ship', 'Shields')" label="Shields" :value="fraction(vehicle.shields.level)" :level="shieldLevel(fraction(vehicle.shields.level))" />
+            <div v-if="(vehicle.shields?.faces.length ?? 0) > 1 && on('ship', 'Shield sides')" class="faces" title="Each side of the shields">
               <DashBar v-for="(f, i) in vehicle.shields!.faces" :key="i" :label="`${i + 1}`" :value="fraction(f)" :level="shieldLevel(fraction(f))" />
             </div>
-            <div v-if="warnings.length" class="chips">
+            <div v-if="warnings.length && on('ship', 'Warnings')" class="chips">
               <span v-for="w in warnings" :key="w.key" class="chip" :class="w.major ? 'chip--bad' : 'chip--warn'">{{ w.label }}</span>
             </div>
-            <div class="list">
+            <div v-if="parts.length" class="list">
               <div v-for="r in parts" :key="r.label" class="row"><span class="row__label">{{ r.label }}</span><span class="row__value">{{ r.value }}</span></div>
             </div>
-          </DashPanel>
-
-          <DashPanel v-if="systems.length" title="Power">
-            <div class="chips">
-              <span v-for="s in systems" :key="s.key" class="chip" :class="s.on ? 'chip--on' : 'chip--off'">{{ s.label }}{{ s.on ? "" : " off" }}</span>
-            </div>
-          </DashPanel>
-
-          <DashPanel v-if="weapons?.weapons.length || weapons?.countermeasures.length" title="Weapons" :meta="weapons.preset_name">
+          </template>
+        </template>
+        <template #power>
+          <div class="chips">
+            <span v-for="s in systems" :key="s.key" class="chip" :class="s.on ? 'chip--on' : 'chip--off'">{{ s.label }}{{ s.on ? "" : " off" }}</span>
+          </div>
+        </template>
+        <template #weapons>
+          <template v-if="weapons">
             <div class="list">
-              <div v-for="(w, i) in weapons.weapons" :key="i" class="row">
+              <div v-for="(w, i) in on('weapons', 'Guns') ? weapons.weapons : []" :key="i" class="row">
                 <span class="row__name">{{ weaponLabel(w.name) }}</span>
                 <span class="row__value" :class="{ dim: !w.ready_to_fire }">{{ !w.is_powered ? "No power" : w.ready_to_fire ? "Ready" : "Not ready" }}</span>
               </div>
-              <div v-for="c in weapons.countermeasures" :key="c.type" class="row">
+              <div v-for="c in on('weapons', 'Countermeasures') ? weapons.countermeasures : []" :key="c.type" class="row">
                 <span class="row__name">{{ enumLabel(c.type, "COUNTERMEASURE_TYPE") ?? "Countermeasures" }}</span><span class="row__value">{{ c.amount }}</span>
               </div>
             </div>
-          </DashPanel>
-        </div>
-
-        <div v-if="quantum || fuel.length || performance.length" class="board__column" :class="{ 'board__column--last': !vehicle }">
-          <DashPanel v-if="quantum && !jump" title="Quantum travel" :meta="quantum.state">
+          </template>
+        </template>
+        <template #quantum>
+          <template v-if="quantum">
             <p class="lead">{{ quantum.destination ?? "No destination" }}</p>
             <template v-if="quantum.destination">
-              <div class="list">
-                <div class="row"><span class="row__label">Arrival in</span><span class="row__value">{{ quantum.eta }}</span></div>
-                <div class="row"><span class="row__label">Distance</span><span class="row__value">{{ quantum.distance }}</span></div>
+              <div v-if="on('quantum', 'Arrival in') || on('quantum', 'Distance')" class="list">
+                <div v-if="on('quantum', 'Arrival in')" class="row"><span class="row__label">Arrival in</span><span class="row__value">{{ quantum.eta }}</span></div>
+                <div v-if="on('quantum', 'Distance')" class="row"><span class="row__label">Distance</span><span class="row__value">{{ quantum.distance }}</span></div>
               </div>
-              <DashBar label="Spool" :value="quantum.spool" />
-              <DashBar label="Calibration" :value="quantum.calibration" />
+              <DashBar v-if="on('quantum', 'Spool')" label="Spool" :value="quantum.spool" />
+              <DashBar v-if="on('quantum', 'Calibration')" label="Calibration" :value="quantum.calibration" />
             </template>
-          </DashPanel>
-
-          <DashPanel v-if="fuel.length" title="Fuel and boost">
-            <DashBar v-for="b in fuel" :key="b.label" v-bind="b" />
-          </DashPanel>
-
-          <DashPanel v-if="performance.length" title="Performance">
-            <div class="list">
-              <div v-for="r in performance" :key="r.label" class="row"><span class="row__label">{{ r.label }}</span><span class="row__value">{{ r.value }}</span></div>
-            </div>
-          </DashPanel>
-        </div>
-
-        <div v-if="actor" class="board__column">
-          <DashPanel title="You" :meta="actor.vitals ? `${Math.round(actor.vitals.heart_rate)} bpm` : null">
+          </template>
+        </template>
+        <template #fuel>
+          <DashBar v-for="b in fuelShown" :key="b.label" v-bind="b" />
+        </template>
+        <template #you>
+          <template v-if="actor">
             <DashBar v-for="b in vitals" :key="b.label" v-bind="b" />
-            <div class="list">
-              <div v-if="actor.environment" class="row">
+            <div v-if="on('you', 'Outside') || on('you', 'Crime stat')" class="list">
+              <div v-if="actor.environment && on('you', 'Outside')" class="row">
                 <span class="row__label">Outside</span>
                 <span class="row__value">{{ actor.environment.external_temperature.toFixed(0) }} °C, {{ actor.environment.breathable_atmosphere ? "breathable" : "no air" }}</span>
               </div>
-              <div class="row"><span class="row__label">Crime stat</span><span class="row__value">{{ actor.state?.crime_stat ?? 0 }}</span></div>
+              <div v-if="on('you', 'Crime stat')" class="row"><span class="row__label">Crime stat</span><span class="row__value">{{ actor.state?.crime_stat ?? 0 }}</span></div>
             </div>
-          </DashPanel>
-
-          <DashPanel title="Location">
-            <div>
-              <p class="lead">{{ place.name }}</p>
-              <p v-if="place.path" class="sub">{{ place.path }}</p>
-            </div>
-            <div class="list">
-              <div v-if="place.jurisdiction" class="row"><span class="row__label">Jurisdiction</span><span class="row__value">{{ place.jurisdiction }}</span></div>
-              <div class="row"><span class="row__label">Armistice zone</span><span class="row__value">{{ place.armistice ? "Yes" : "No" }}</span></div>
-            </div>
-          </DashPanel>
-
-          <DashPanel v-if="contract" title="Contract" :meta="contract.giver_name">
+          </template>
+        </template>
+        <template #location>
+          <div>
+            <p class="lead">{{ place.name }}</p>
+            <p v-if="place.path && on('location', 'Path')" class="sub">{{ place.path }}</p>
+          </div>
+          <div v-if="on('location', 'Jurisdiction') || on('location', 'Armistice zone')" class="list">
+            <div v-if="place.jurisdiction && on('location', 'Jurisdiction')" class="row"><span class="row__label">Jurisdiction</span><span class="row__value">{{ place.jurisdiction }}</span></div>
+            <div v-if="on('location', 'Armistice zone')" class="row"><span class="row__label">Armistice zone</span><span class="row__value">{{ place.armistice ? "Yes" : "No" }}</span></div>
+          </div>
+        </template>
+        <template #contract>
+          <template v-if="contract">
             <div>
               <p class="lead">{{ contract.title }}</p>
-              <p v-if="contract.current_objective" class="sub">{{ contract.current_objective.text }}</p>
+              <p v-if="contract.current_objective && on('contract', 'Current objective')" class="sub">{{ contract.current_objective.text }}</p>
             </div>
-            <div v-if="contract.objectives_total" class="list">
+            <div v-if="contract.objectives_total && on('contract', 'Objectives')" class="list">
               <div class="row"><span class="row__label">Objectives</span><span class="row__value">{{ contract.objectives_completed }} of {{ contract.objectives_total }}</span></div>
             </div>
-          </DashPanel>
-        </div>
-      </div>
+          </template>
+        </template>
+        <template #performance>
+          <div class="list">
+            <div v-for="r in performanceShown" :key="r.label" class="row"><span class="row__label">{{ r.label }}</span><span class="row__value">{{ r.value }}</span></div>
+          </div>
+        </template>
+      </PanelBoard>
     </main>
   </div>
 </template>
@@ -357,12 +433,15 @@ onUnmounted(() => unlisten?.());
 .board__body { display: block; flex: 1; padding: 9px 21px 21px; overflow-y: auto; border-top: 0; }
 .board--jump .tile { background: rgb(26 29 33 / 0.7); }
 .board__empty { padding: 60px 0; text-align: center; color: var(--color-text-dim); }
-.board__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 21px; align-items: start; }
-.board__column { display: flex; flex-direction: column; gap: 21px; min-width: 0; }
-.board__column--last { order: 1; }
 
-.hero { grid-template-columns: repeat(6, 1fr); margin-bottom: 21px; }
-@media (max-width: 900px) { .hero { grid-template-columns: repeat(3, 1fr); } }
+.hero { grid-template-columns: repeat(var(--tiles), 1fr); margin-bottom: 21px; }
+@media (max-width: 900px) { .hero { grid-template-columns: repeat(var(--tiles-narrow), 1fr); } }
+
+.edit { display: grid; gap: 10px; margin-bottom: 21px; padding: 14px 16px; background: var(--color-surface); border: 1px solid rgb(66 139 202 / 0.5); border-radius: 12px; }
+.edit__line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.edit__line .row__label { min-width: 72px; }
+.edit__help { flex: 1; min-width: 220px; font-size: 0.8125rem; color: var(--color-text-dim); }
+button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 
 /* The one thing on the page with a glow, in the middle of the stars. */
 .jump {
@@ -397,7 +476,7 @@ onUnmounted(() => unlisten?.());
 }
 .jump__foot { display: flex; justify-content: space-between; margin-top: 10px; font-size: 0.8125rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-primary-tint); }
 
-.stage { height: 240px; }
+.stage { flex: 1 1 240px; min-height: 0; }
 
 .faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 10px 18px; }
 .lead { font-size: 0.9375rem; font-weight: 600; color: var(--color-lifted); }

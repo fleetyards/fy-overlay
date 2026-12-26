@@ -7,6 +7,7 @@ defineProps<{ title: string; meta?: string | null; flush?: boolean }>();
   <section class="dpanel">
     <h2 class="dpanel__head">
       <span class="dpanel__title"><span class="dot" />{{ title }}</span>
+      <span v-if="$slots.tools" class="dpanel__tools"><slot name="tools" /></span>
       <span v-if="meta" class="dpanel__meta" :title="meta">{{ meta }}</span>
     </h2>
     <div class="dpanel__body" :class="{ 'dpanel__body--flush': flush }"><slot /></div>
@@ -15,6 +16,9 @@ defineProps<{ title: string; meta?: string | null; flush?: boolean }>();
 
 <style scoped>
 .dpanel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   min-width: 0;
   background: var(--color-surface);
   border: 1px solid var(--color-edge);
@@ -23,6 +27,7 @@ defineProps<{ title: string; meta?: string | null; flush?: boolean }>();
 }
 .dpanel__head {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -46,6 +51,7 @@ defineProps<{ title: string; meta?: string | null; flush?: boolean }>();
   color: var(--color-lifted);
 }
 .dpanel__meta { min-width: 0; overflow: hidden; font-size: 0.8125rem; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-dim); }
-.dpanel__body { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 18px; }
+.dpanel__tools { display: flex; flex: none; gap: 2px; margin: -5px -8px -5px 0; }
+.dpanel__body { display: flex; flex: 1 1 auto; min-height: 0; overflow-y: auto; flex-direction: column; gap: 10px; padding: 14px 18px 18px; }
 .dpanel__body--flush { padding: 0; overflow: hidden; border-radius: 0 0 11px 11px; }
 </style>

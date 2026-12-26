@@ -1,0 +1,255 @@
+<script setup lang="ts">
+// The dashboard's panels, laid out by src/lib/board.ts. While editing, they are
+// dragged by their heading and sized by their corner, or both with arrow keys.
+import { computed, onMounted, onUnmounted, reactive, ref, useTemplateRef } from "vue";
+import { faEyeSlash, faListCheck, faUpDownLeftRight } from "@fortawesome/free-solid-svg-icons";
+import DashPanel from "./DashPanel.vue";
+import FaIcon from "./FaIcon.vue";
+import { COLUMNS, GAP, MIN_HEIGHT, PANELS, drop, fit, minColumns, place, shift, sizeOf, squeeze, type Cell, type PanelId } from "../lib/board";
+
+export interface PanelState {
+  shown: boolean;
+  /** Not shown right now, but its column stays. */
+  keep?: boolean;
+  meta?: string | null;
+}
+
+const props = defineProps<{ panels: Record<PanelId, PanelState>; editing: boolean }>();
+const cells = defineModel<Cell[]>({ required: true });
+
+const root = useTemplateRef<HTMLElement>("root");
+const width = ref(0);
+const heights = reactive(new Map<PanelId, number>());
+const options = ref<PanelId | null>(null);
+
+const wide = computed(() => sizeOf(width.value) === "wide");
+const heightOf = (c: Cell) => c.h ?? heights.get(c.id) ?? 0;
+
+const layout = computed(() => {
+  if (props.editing) {
+    const shown = fit(cells.value.filter((c) => !c.hidden), width.value);
+    return { columns: COLUMNS, shown };
+  }
+  const { cells: squeezed, columns } = squeeze(fit(cells.value.filter((c) => !c.hidden && (props.panels[c.id].shown || props.panels[c.id].keep)), width.value));
+  return { columns, shown: squeezed.filter((c) => props.panels[c.id].shown) };
+});
+const boxes = computed(() => place(layout.value.shown, heightOf));
+const column = computed(() => (width.value + GAP) / layout.value.columns);
+const total = computed(() => Math.max(0, ...[...boxes.value.values()].map((b) => b.y + b.h)));
+
+/** In the order of PANELS: a cell that changes places must not lose its element. */
+const shown = computed(() =>
+  PANELS.flatMap((panel) => {
+    const cell = layout.value.shown.find((c) => c.id === panel.id);
+    const box = boxes.value.get(panel.id);
+    return cell && box ? [{ panel, cell, box, state: props.panels[panel.id] }] : [];
+  }),
+);
+
+const px = (box: { x: number; w: number; y: number }) => ({
+  left: `${box.x * column.value}px`,
+  top: `${box.y}px`,
+  width: `${box.w * column.value - GAP}px`,
+});
+
+const change = (id: PanelId, to: Partial<Cell>) => (cells.value = cells.value.map((c) => (c.id === id ? { ...c, ...to } : c)));
+
+function toggleItem(cell: Cell, item: string) {
+  change(cell.id, { off: cell.off.includes(item) ? cell.off.filter((i) => i !== item) : [...cell.off, item] });
+}
+
+/** Calls `move` until the pointer is up. */
+function follow(move: (e: PointerEvent) => void, end: () => void) {
+  const stop = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", stop);
+    window.removeEventListener("pointercancel", stop);
+    end();
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", stop);
+  window.addEventListener("pointercancel", stop);
+}
+
+const dragged = ref<{ id: PanelId; left: number; top: number } | null>(null);
+const sizing = ref<PanelId | null>(null);
+
+function scrollAlong(e: PointerEvent) {
+  const scroller = root.value!.closest("main")!;
+  const { top, bottom } = scroller.getBoundingClientRect();
+  if (e.clientY < top + 30) scroller.scrollTop -= 14;
+  else if (e.clientY > bottom - 30) scroller.scrollTop += 14;
+}
+
+function startDrag(e: PointerEvent, id: PanelId) {
+  const target = e.target as HTMLElement;
+  if (!props.editing || !wide.value || e.button !== 0 || !target.closest(".dpanel__head")) return;
+  if (target.closest("button:not(.cell__move)")) return;
+  const cell = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  const grip = { x: e.clientX - cell.left, y: e.clientY - cell.top };
+  follow(
+    (m) => {
+      options.value = null;
+      scrollAlong(m);
+      const area = root.value!.getBoundingClientRect();
+      const left = m.clientX - grip.x - area.left;
+      const top = m.clientY - grip.y - area.top;
+      dragged.value = { id, left, top };
+      cells.value = drop(cells.value, id, Math.round(left / column.value), top, heightOf);
+    },
+    () => (dragged.value = null),
+  );
+}
+
+function startSize(e: PointerEvent, cell: Cell) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  options.value = null;
+  sizing.value = cell.id;
+  const from = { x: e.clientX, y: e.clientY, w: cell.w, h: heightOf(cell) };
+  follow(
+    (m) => {
+      const h = Math.max(MIN_HEIGHT, Math.round(from.h + m.clientY - from.y));
+      // A sideways pull leaves the height to the content.
+      const tall = cell.h !== null || Math.abs(m.clientY - from.y) > 12;
+      size(cell, from.w + Math.round((m.clientX - from.x) / column.value), tall ? h : null);
+    },
+    () => (sizing.value = null),
+  );
+}
+
+function size(cell: Cell, w: number, h: number | null) {
+  const columns = Math.min(COLUMNS - cell.x, Math.max(minColumns(width.value), w));
+  change(cell.id, wide.value ? { x: cell.x, w: columns, h } : { h });
+}
+
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+function moveKey(e: KeyboardEvent, cell: Cell) {
+  const by = ARROWS[e.key];
+  if (!by) return;
+  e.preventDefault();
+  if (by[0]) change(cell.id, { x: Math.min(COLUMNS - cell.w, Math.max(0, cell.x + by[0])) });
+  else cells.value = shift(cells.value, cell.id, by[1] as -1 | 1);
+}
+
+function sizeKey(e: KeyboardEvent, cell: Cell) {
+  const by = ARROWS[e.key];
+  if (!by) return;
+  e.preventDefault();
+  size(cell, cell.w + by[0], by[1] ? Math.max(MIN_HEIGHT, heightOf(cell) + by[1] * GAP) : cell.h);
+}
+
+const watcher = new ResizeObserver((entries) => {
+  for (const { target } of entries) {
+    if (target === root.value) width.value = target.clientWidth;
+    else heights.set((target as HTMLElement).dataset.id as PanelId, (target as HTMLElement).offsetHeight);
+  }
+});
+const vMeasure = {
+  mounted: (el: HTMLElement) => watcher.observe(el),
+  unmounted: (el: HTMLElement) => watcher.unobserve(el),
+};
+onMounted(() => {
+  width.value = root.value!.clientWidth;
+  watcher.observe(root.value!);
+});
+onUnmounted(() => watcher.disconnect());
+</script>
+
+<template>
+  <div ref="root" class="cells" :class="{ 'cells--editing': editing }" :style="{ height: `${total}px` }">
+    <template v-if="width">
+      <div v-if="dragged && boxes.get(dragged.id)" class="cells__target" :style="{ ...px(boxes.get(dragged.id)!), height: `${boxes.get(dragged.id)!.h}px` }" />
+      <div
+        v-for="{ panel, cell, box, state } in shown"
+        :key="panel.id"
+        v-measure
+        @pointerdown="startDrag($event, panel.id)"
+        :data-id="panel.id"
+        class="cell"
+        :class="{ 'cell--dragged': dragged?.id === panel.id, 'cell--sizing': sizing === panel.id, 'cell--open': options === panel.id }"
+        :style="{
+          ...px(box),
+          ...(dragged?.id === panel.id && { left: `${dragged.left}px`, top: `${dragged.top}px` }),
+          height: cell.h === null ? undefined : `${cell.h}px`,
+        }"
+      >
+        <DashPanel :title="panel.title" :meta="editing ? null : state.meta" :flush="panel.id === 'holo' && state.shown">
+          <template v-if="editing" #tools>
+            <button v-if="wide" class="btn btn--xs btn--bare cell__move" :aria-label="`Move ${panel.title} with the arrow keys`" title="Drag to move" @keydown="moveKey($event, cell)">
+              <FaIcon :icon="faUpDownLeftRight" />
+            </button>
+            <button v-if="panel.items.length" class="btn btn--xs btn--bare" :class="{ active: options === panel.id }" :aria-expanded="options === panel.id" :aria-label="`What ${panel.title} shows`" title="What it shows" @click="options = options === panel.id ? null : panel.id">
+              <FaIcon :icon="faListCheck" />
+            </button>
+            <button class="btn btn--xs btn--bare" :aria-label="`Hide ${panel.title}`" title="Hide" @click="change(panel.id, { hidden: true })"><FaIcon :icon="faEyeSlash" /></button>
+          </template>
+          <slot v-if="state.shown" :name="panel.id" />
+          <p v-else class="cell__empty">{{ panel.empty }}</p>
+        </DashPanel>
+        <div v-if="editing && options === panel.id" class="cell__options" role="group" :aria-label="`What ${panel.title} shows`">
+          <label v-for="item in panel.items" :key="item"><input type="checkbox" :checked="!cell.off.includes(item)" @change="toggleItem(cell, item)" /> {{ item }}</label>
+        </div>
+        <button
+          v-if="editing"
+          class="cell__corner"
+          :aria-label="`Size ${panel.title} with the arrow keys`"
+          title="Pull to size. Double-click to fit the content."
+          @pointerdown="startSize($event, cell)"
+          @dblclick="change(panel.id, { h: null })"
+          @keydown="sizeKey($event, cell)"
+        />
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.cells { position: relative; }
+.cell { position: absolute; }
+.cells__target { position: absolute; background: rgb(66 139 202 / 0.12); border: 1px dashed var(--color-primary); border-radius: 12px; }
+
+.cells--editing .cell { transition: left 0.18s ease, top 0.18s ease, width 0.18s ease; }
+.cells--editing .cell--sizing { transition: none; }
+.cells--editing .cell--dragged { z-index: 3; opacity: 0.85; transition: none; }
+.cells--editing .cell--open { z-index: 2; }
+@media (prefers-reduced-motion: reduce) { .cells--editing .cell { transition: none; } }
+.cells--editing :deep(.dpanel) { border-color: rgb(66 139 202 / 0.5); }
+.cells--editing :deep(.dpanel__body) { pointer-events: none; user-select: none; }
+
+.cells--editing :deep(.dpanel__head) { cursor: grab; touch-action: none; user-select: none; }
+.cells--editing .cell--dragged :deep(.dpanel__head) { cursor: grabbing; }
+.cell__move { cursor: inherit; }
+.cell__empty { margin: 0; font-size: 0.8125rem; color: var(--color-text-dim); }
+.cell__options {
+  position: absolute;
+  top: 52px;
+  left: 12px;
+  right: 12px;
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  font-size: 0.8125rem;
+  background: var(--color-gray-black);
+  border: 1px solid var(--color-edge);
+  border-radius: 10px;
+  box-shadow: 0 12px 30px -8px rgb(0 0 0 / 0.9);
+}
+.cell__options label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.cell__options input { margin: 0; accent-color: var(--color-primary); }
+.cell__corner {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: none;
+  border: 0;
+}
+.cell__corner::after { content: ""; position: absolute; right: 6px; bottom: 6px; width: 9px; height: 9px; border: solid var(--color-primary); border-width: 0 2px 2px 0; border-radius: 0 0 5px; }
+.cell__corner:focus-visible { outline: 2px solid var(--color-primary); border-radius: 8px; }
+</style>
