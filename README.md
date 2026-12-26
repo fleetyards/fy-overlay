@@ -81,7 +81,7 @@ A large squad, with 24 and with 39 others:
 
 ## Dashboard (preview)
 
-A window for your second screen: a hologram of the ship you're in, speed, altitude and heading, hull, shields and warning lights, fuel, quantum travel,
+A window for your second screen: a hologram and pictures of the ship you're in, speed, altitude and heading, hull, shields and warning lights, fuel, quantum travel,
 weapons, your vitals, location and contract, and how the game runs. Open it from the tray or under **Game connection**;
 the pin keeps it on top. It reads the same telemetry as the HUD, needs no Fleetyards account, and nothing on it is uploaded. Move, size and hide its
 panels, and choose what each one shows, with the sliders button.

@@ -15,6 +15,18 @@ export const TILES = ["Speed", "Altitude", "Vertical", "Heading", "G-force", "Mo
 const SHIP = "Shows up while you're in a ship.";
 const GAME = "Shows up while you're in game.";
 
+/** The sides a ship can be seen from, as src-tauri/src/holo.rs calls them. */
+export const VIEWS = [
+  { view: "angled", id: "view-angled", title: "Angled view", x: 0 },
+  { view: "angled-rear", id: "view-angled-rear", title: "Angled rear", x: 0 },
+  { view: "top", id: "view-top", title: "Top view", x: 0 },
+  { view: "bottom", id: "view-bottom", title: "Bottom view", x: 0 },
+  { view: "side", id: "view-side", title: "Side view", x: 0 },
+  { view: "front", id: "view-front", title: "Front view", x: 0 },
+  { view: "rear", id: "view-rear", title: "Rear view", x: 0 },
+] as const;
+export type View = (typeof VIEWS)[number]["view"];
+
 /** `items` can be switched off one by one; `empty` stands in while there is nothing to show. */
 export const PANELS = [
   { id: "holo", title: "Hologram", x: 0, items: [], empty: SHIP },
@@ -27,9 +39,14 @@ export const PANELS = [
   { id: "location", title: "Location", x: 8, items: ["Path", "Jurisdiction", "Armistice zone"], empty: GAME },
   { id: "contract", title: "Contract", x: 8, items: ["Current objective", "Objectives"], empty: "Shows up while you track a contract." },
   { id: "performance", title: "Performance", x: 4, items: ["FPS", "Frame time", "Server FPS", "Ping", "Packet loss", "Video memory"], empty: GAME },
+  ...VIEWS.map((v) => ({ ...v, items: [], empty: SHIP })),
 ] as const satisfies readonly { id: string; title: string; x: number; items: readonly string[]; empty: string }[];
 
 export type PanelId = (typeof PANELS)[number]["id"];
+
+const isView = (id: PanelId) => VIEWS.some((v) => v.id === id);
+/** A picture of the ship, which can do without the panel around it. */
+export const isPicture = (id: PanelId) => id === "holo" || isView(id);
 
 export interface Cell {
   id: PanelId;
@@ -38,6 +55,10 @@ export interface Cell {
   /** In pixels; null is as high as the content. */
   h: number | null;
   hidden: boolean;
+  /** Without a heading and a background. */
+  bare: boolean;
+  /** The side the hologram shows; null while it turns. */
+  view: View | null;
   /** The items that are switched off. */
   off: string[];
 }
@@ -54,7 +75,7 @@ const whole = (v: unknown, fallback: number) => (typeof v === "number" && Number
 
 export const defaultBoard = (): Board => ({
   tilesOff: [],
-  cells: PANELS.map(({ id, x }) => ({ id, x, w: 4, h: null, hidden: false, off: [] })),
+  cells: PANELS.map(({ id, x }) => ({ id, x, w: 4, h: null, hidden: isView(id), bare: false, view: null, off: [] })),
 });
 
 /** A saved layout. What it doesn't know, such as a panel added since, is as in the default one. */
@@ -79,6 +100,8 @@ export function readBoard(json: string | null): Board {
       x: clamp(whole(c.x, panel.x), 0, COLUMNS - w),
       h: typeof c.h === "number" ? Math.max(MIN_HEIGHT, whole(c.h, MIN_HEIGHT)) : null,
       hidden: c.hidden === true,
+      bare: c.bare === true && isPicture(panel.id),
+      view: (panel.id === "holo" && VIEWS.find((v) => v.view === c.view)?.view) || null,
       off: known(c.off, panel.items),
     });
   }

@@ -11,7 +11,7 @@ import FaIcon from "./components/FaIcon.vue";
 import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
 import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
-import { PANELS, TILES, defaultBoard, readBoard, type Board, type PanelId } from "./lib/board";
+import { PANELS, TILES, VIEWS, defaultBoard, readBoard, type Board, type PanelId } from "./lib/board";
 import { level, shieldLevel, shipLabel } from "./lib/ship";
 import {
   connection,
@@ -90,6 +90,17 @@ watch(
     if (vehicle.value?.class_name === className) ship.value = found;
   },
 );
+
+const landed = computed(() => !!vehicle.value?.flight?.state?.is_landed);
+const views = shallowRef<Record<string, string>>({});
+const wantsViews = computed(() => VIEWS.some((v) => board.value.cells.some((c) => c.id === v.id && !c.hidden)));
+watch([ship, landed, wantsViews], async ([now, onGear, wanted], [before]) => {
+  if (now?.slug !== before?.slug) views.value = {};
+  if (!now || !wanted) return;
+  const found = await invoke<Record<string, string>>("holo_views", { slug: now.slug, landed: onGear }).catch(() => null);
+  if (found && ship.value?.slug === now.slug && landed.value === onGear) views.value = found;
+});
+const holoView = computed(() => board.value.cells.find((c) => c.id === "holo")?.view ?? null);
 const instruments = computed(() => vehicle.value?.flight?.instruments);
 
 const waiting = computed(() => {
@@ -216,6 +227,7 @@ const performance = computed(() => {
 const performanceShown = computed(() => performance.value.filter((r) => on("performance", r.label)));
 
 const panels = computed<Record<PanelId, PanelState>>(() => ({
+  ...(Object.fromEntries(VIEWS.map((v) => [v.id, { shown: !!vehicle.value && !!views.value[v.view], meta: ship.value?.name }])) as Record<(typeof VIEWS)[number]["id"], PanelState>),
   holo: { shown: !!vehicle.value && !!ship.value, meta: ship.value?.name },
   ship: { shown: !!vehicle.value, meta: condition.value },
   power: { shown: systems.value.length > 0 },
@@ -315,13 +327,17 @@ onUnmounted(() => unlisten?.());
             <div class="stage">
               <ShipHolo
                 v-bind="ship"
-                :landed="!!vehicle.flight?.state?.is_landed"
+                :landed="landed"
+                :view="holoView"
                 :hull="level(fraction(vehicle.health))"
                 :shields="fraction(vehicle.shields?.level)"
                 :hit="/_M(AJ|IN)OR_/.test(vehicle.annunciators?.hit ?? '')"
               />
             </div>
           </template>
+        </template>
+        <template v-for="v in VIEWS" :key="v.id" #[v.id]>
+          <img class="picture" :src="views[v.view]" :alt="`${ship?.name}, ${v.title.toLowerCase()}`" draggable="false" />
         </template>
         <template #ship>
           <template v-if="vehicle">
@@ -476,6 +492,8 @@ button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 }
 .jump__foot { display: flex; justify-content: space-between; margin-top: 10px; font-size: 0.8125rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-primary-tint); }
 
+/* As high as the picture, or as large as fits a height the player chose. */
+.picture { flex: 1 1 auto; width: 100%; min-height: 0; padding: 14px; object-fit: contain; }
 .stage { flex: 1 1 240px; min-height: 0; }
 
 .faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 10px 18px; }
