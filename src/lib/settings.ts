@@ -6,6 +6,8 @@ export interface AppSettings {
   startup: boolean;
   hud: boolean;
   hudLocked: boolean;
+  hudQuantum: boolean;
+  hudPlace: boolean;
 }
 
 // Mirrors hotkey::Hotkey.

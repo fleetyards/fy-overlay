@@ -174,6 +174,8 @@ pub fn run() {
             window::app_settings,
             window::app_set_startup,
             window::app_set_hud,
+            window::app_set_hud_quantum,
+            window::app_set_hud_place,
             window::app_quit,
             window::app_transparent,
             window::app_move_hud,

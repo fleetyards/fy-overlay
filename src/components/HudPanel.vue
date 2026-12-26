@@ -24,5 +24,7 @@ const set = async (cmd: string, on: boolean) => emit("saved", await invoke<AppSe
         {{ settings.hudLocked ? "Move" : "Done" }}
       </button>
     </SettingRow>
+    <SettingRow title="Quantum travel" hint="Destination and time left, only during a jump" :on="settings.hudQuantum" :disabled="!settings.hud" @change="set('app_set_hud_quantum', $event)" />
+    <SettingRow title="Where I am" hint="The place's name. Anyone who sees your screen can read it, for example on a stream." :on="settings.hudPlace" :disabled="!settings.hud" @change="set('app_set_hud_place', $event)" />
   </section>
 </template>

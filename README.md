@@ -66,6 +66,10 @@ of small cells, up to 40, and names whoever is down above it. Blue bars mean all
 red mean something is wrong, also on the bars at the frame's top and bottom edge, and "Downed",
 "Under fire", missing air and radiation only appear when they apply.
 
+During a quantum jump it also names the destination and counts down to the arrival, unless you
+switch that off. **Where I am** adds the name of the place you're in. It is off at first, as others can read it
+on a stream. Your squad doesn't see either; sharing your place with it is a switch of its own.
+
 Switch it on under **Vitals HUD** or in the tray. It shows while Star Citizen is
 running, in the bottom left corner until you choose **Move**, which also works
 without the game. In the upper half of the screen it grows downwards. Clicks go
