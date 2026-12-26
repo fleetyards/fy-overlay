@@ -26,7 +26,7 @@ from aiohttp import WSMsgType, web
 
 ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 STATUS_TTL = 15
-FIELDS = ("condition", "since", "health", "oxygen", "heartRate", "breathable", "ship", "location")
+FIELDS = ("condition", "since", "health", "oxygen", "heartRate", "breathable", "ship", "location", "quantumTravel")
 
 users = {}  # id -> {id, username}
 tokens = {}  # access token -> {user, scopes, expires}
@@ -228,8 +228,9 @@ def complaint(uid, data):
     key = (uid, int(time.time()))
     sent[key] = sent.get(key, 0) + 1
     status = data.get("status") or {}
-    ship, place = status.get("ship"), status.get("location")
-    unknown = set(status) - set(FIELDS) | set(ship or {}) - {"className", "hull", "shields", "underFire"}
+    ship, jump = status.get("ship"), status.get("quantumTravel")
+    places = [status.get("location"), (jump or {}).get("destination")]
+    unknown = set(status) - set(FIELDS) | set(ship or {}) - {"className", "hull", "shields", "underFire"} | set(jump or {}) - {"etaSeconds", "destination"}
     if sent[key] > 4:
         return "more than 4 a second"
     if len(json.dumps(data)) > 2048:
@@ -240,7 +241,7 @@ def complaint(uid, data):
         return "bad condition"
     if ship and not re.fullmatch(r"[A-Za-z0-9_]{1,64}", ship["className"]):
         return "bad ship class name"
-    if place and not re.fullmatch(r"[A-Za-z0-9_]{1,128}", place["id"]):
+    if any(p and not re.fullmatch(r"[A-Za-z0-9_]{1,128}", p["id"]) for p in places):
         return "bad location id"
 
 
@@ -326,6 +327,9 @@ def bot_status(i, forced):
                 "className": ("ANVL_Carrack", "DRAK_Cutlass_Black")[i % 2], "hull": 0.9,
                 "shields": round(0.5 + 0.5 * math.sin(t / 7), 2), "underFire": math.sin(t / 7) < -0.3},
             "location": {"id": "Nyx1", "displayName": "Nyx I"},
+            # Those in the first ship are jumping together half of the time.
+            "quantumTravel": {"etaSeconds": round(60 - time.time() % 120, 1), "destination": {"id": "BaijiniPoint", "displayName": "Baijini Point"}}
+            if i % 6 == 0 and time.time() % 120 < 60 else None,
         }
     return {
         "condition": "downed", "since": down_since, "health": {"current": 9, "max": 100}, "oxygen": {"current": 1, "max": 1},
