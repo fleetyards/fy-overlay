@@ -1,13 +1,14 @@
 <script lang="ts">
 import { level, shieldLevel, type Level } from "../lib/ship";
-import { memberView, type SquadStatus } from "../lib/squad";
+import { byShip, memberView, type SquadStatus } from "../lib/squad";
 
 export type HudMember = ReturnType<typeof memberView> & { values: { key: string; value: number | null; level: Level }[] };
 </script>
 
 <script setup lang="ts">
-// The squad in the vitals HUD, for members who share a status: one line each
-// with every value in a fixed column, or a grid of small cells for a large squad.
+// The squad in the vitals HUD, for members who share a status, by the ship they
+// used: one line each with every value in a fixed column, or a grid of small
+// cells for a large squad.
 import { computed, ref, watch } from "vue";
 import { faBurst } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
@@ -39,7 +40,7 @@ watch(
 const shown = computed<HudMember[]>(() => {
   const rank = (m: (typeof others.value)[number]) => (m.needsHelp ? 0 : m.quiet ? 2 : 1);
   const chosen = new Set([...others.value].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_CELLS));
-  // In the usual order: a member only moves when someone comes or goes.
+  // In the usual order: a member only moves when someone comes, goes or changes ships.
   return others.value
     .filter((m) => chosen.has(m))
     .map((m) => ({
@@ -52,6 +53,8 @@ const shown = computed<HudMember[]>(() => {
     }));
 });
 
+const groups = computed(() => byShip(shown.value));
+
 const num = (v: number | null) => (v === null ? "–" : Math.round(v * 100));
 </script>
 
@@ -59,26 +62,27 @@ const num = (v: number | null) => (v === null ? "–" : Math.round(v * 100));
   <div v-if="shown.length" class="mates">
     <HudRaid v-if="raid" :members="shown" :total="others.length" />
     <template v-else>
-      <div class="mates__head caps"><span>Squad</span><span>HP</span><span>Hull</span><span>Shd</span></div>
-      <div
-        v-for="m in shown"
-        :key="m.id"
-        class="mate"
-        :class="{ 'mate--quiet': m.quiet }"
-      >
-        <span class="mate__name">{{ m.name }}</span>
-        <span
-          v-if="m.needsHelp || m.quiet"
-          class="mate__line"
-          :class="{ 'is-warn': m.state.tone === 'warning', 'is-bad': m.state.tone === 'danger' }"
-        >{{ m.state.text }} {{ m.downFor }}</span>
-        <span v-else class="mate__line" :class="{ 'is-bad': m.underFire }">
-          <FaIcon v-if="m.underFire" :icon="faBurst" class="mate__fire" /> {{ m.ship }}
-        </span>
-        <span v-for="v in m.values" :key="v.key" class="mate__value" :class="v.level && `is-${v.level}`">
-          {{ num(v.value) }}
-          <span class="mate__bar"><span :style="{ width: `${(v.value ?? 0) * 100}%` }" /></span>
-        </span>
+      <div v-for="(g, i) in groups" :key="g.key" class="crew">
+        <div class="crew__head caps">
+          <span class="crew__ship">{{ g.label }}</span>
+          <template v-if="i === 0"><span>HP</span><span>Hull</span><span>Shd</span></template>
+        </div>
+        <div v-for="m in g.members" :key="m.id" class="mate" :class="{ 'mate--quiet': m.quiet }">
+          <span class="mate__name" :class="{ 'is-bad': m.underFire && !m.needsHelp }">
+            <FaIcon v-if="m.underFire && !m.needsHelp" :icon="faBurst" class="mate__fire" /> {{ m.name }}
+          </span>
+          <span v-if="m.quiet" class="mate__state mate__state--all">{{ m.state.text }}</span>
+          <template v-else>
+            <span v-for="v in m.needsHelp || m.onFoot ? m.values.slice(0, 1) : m.values" :key="v.key" class="mate__value" :class="v.level && `is-${v.level}`">
+              {{ num(v.value) }}
+              <span class="mate__bar"><span :style="{ width: `${(v.value ?? 0) * 100}%` }" /></span>
+            </span>
+            <span v-if="m.needsHelp" class="mate__state" :class="m.state.tone === 'danger' ? 'is-bad' : 'is-warn'">
+              {{ m.state.tone === "danger" ? "Dead" : "Down" }} {{ m.downFor }}
+            </span>
+            <span v-else-if="m.onFoot" class="mate__state">On foot</span>
+          </template>
+        </div>
       </div>
     </template>
     <p v-if="others.length > shown.length" class="mates__more">+{{ others.length - shown.length }} more</p>
@@ -87,28 +91,31 @@ const num = (v: number | null) => (v === null ? "–" : Math.round(v * 100));
 
 <style scoped>
 .mates { display: grid; gap: 9px; }
-.mates__head,
+.crew { display: grid; gap: 7px; }
+.crew__head,
 .mate {
   display: grid;
   grid-template-columns: minmax(0, 1fr) repeat(3, 33px);
   column-gap: 6px;
+  align-items: center;
   text-align: center;
 }
-.mates__head { color: var(--hud-dim); }
-.mates__head.caps { letter-spacing: 0.06em; }
-.mates__head span:first-child { text-align: left; }
+.crew__head { color: var(--hud-dim); }
+.crew__head.caps { letter-spacing: 0.06em; }
+.crew__ship { grid-column: 1; overflow: hidden; line-height: 13px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+/* Without the columns' names beside it, the ship has the whole line. */
+.crew__ship:last-child { grid-column: 1 / -1; }
 
-.mate { grid-template-rows: 17px 15px; align-items: center; }
+.mate { min-height: 21px; }
 .mate--quiet { opacity: 0.65; }
-.mate__name,
-.mate__line { grid-column: 1; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.mate__name { grid-row: 1; font-size: 14px; line-height: 17px; }
-.mate__line { grid-row: 2; font-size: 12px; font-weight: 400; line-height: 15px; color: var(--hud-dim); }
-.mate__line.is-warn,
-.mate__line.is-bad { font-weight: 600; }
+.mate__name { overflow: hidden; font-size: 14px; line-height: 17px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .mate__fire { font-size: 10px; animation: hud-blink 0.8s ease-in-out infinite; }
+.mate__state { grid-column: 3 / 5; font-size: 12px; font-weight: 400; white-space: nowrap; color: var(--hud-dim); }
+.mate__state--all { grid-column: 2 / 5; }
+.mate__state.is-warn,
+.mate__state.is-bad { font-weight: 600; }
 
-.mate__value { grid-row: 1 / 3; display: grid; gap: 4px; font-family: var(--hud-display); font-size: 13px; }
+.mate__value { display: grid; gap: 4px; font-family: var(--hud-display); font-size: 13px; }
 .mate__bar { display: flex; height: 4px; background: var(--hud-off); }
 .mate__bar span { background: var(--hud-bar); transition: width 0.25s linear; }
 .is-warn .mate__bar span,
