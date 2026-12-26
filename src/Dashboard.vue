@@ -9,6 +9,7 @@ import { faThumbtack, faTriangleExclamation } from "@fortawesome/free-solid-svg-
 import DashBar from "./components/DashBar.vue";
 import DashPanel from "./components/DashPanel.vue";
 import FaIcon from "./components/FaIcon.vue";
+import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
 import { level, shieldLevel, shipLabel } from "./lib/ship";
 import {
@@ -169,6 +170,7 @@ onUnmounted(() => unlisten?.());
 <template>
   <div class="board">
     <header class="board__head">
+      <Transition name="fade"><WarpField v-if="jump" /></Transition>
       <img :src="logo" alt="" />
       <h1>{{ vehicle ? shipLabel(vehicle.class_name) : actor ? "On foot" : "Dashboard" }}</h1>
       <span v-if="actor" class="board__place" :title="place.path">{{ place.name }}</span>
@@ -315,7 +317,12 @@ onUnmounted(() => unlisten?.());
 <style scoped>
 .board { display: flex; flex-direction: column; height: 100%; color: var(--color-text); background: var(--color-background); }
 .board p { margin: 0; }
-.board__head { display: flex; align-items: center; gap: 12px; padding: 12px 21px; }
+.board__head { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 21px; overflow: hidden; }
+.board__head > :not(canvas) { position: relative; }
+.fade-enter-active,
+.fade-leave-active { transition: opacity 0.6s ease; }
+.fade-enter-from,
+.fade-leave-to { opacity: 0; }
 .board__head img { width: 30px; height: 30px; }
 .board__head h1 { flex: none; margin: 0; font-family: var(--orbitron); font-size: 1.125rem; letter-spacing: 0.08em; white-space: nowrap; color: #fff; }
 .board__place { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-dim); }
