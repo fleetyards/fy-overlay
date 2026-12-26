@@ -9,7 +9,7 @@ import VitalsHud from "./VitalsHud.vue";
 import "./style.css";
 
 // One bundle, four windows: the main window ("app"), the quick search over the
-// game ("main"), the vitals HUD and the telemetry dashboard.
+// game ("main"), the vitals HUD and the telemetry inspector.
 const WINDOWS: Record<string, object> = { app: AppWindow, telemetry: TelemetryDashboard, vitals: VitalsHud };
 createApp(WINDOWS[getCurrentWindow().label] ?? App).mount("#app");
 

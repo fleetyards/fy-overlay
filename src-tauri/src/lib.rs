@@ -192,14 +192,14 @@ pub fn run() {
             sync::start(app.handle());
             squad::start(app.handle());
             vitals::start(app.handle());
-            // FY_OVERLAY_DASHBOARD=1 opens the telemetry dashboard at start.
+            // FY_OVERLAY_DASHBOARD=1 opens the telemetry inspector at start.
             if std::env::var("FY_OVERLAY_DASHBOARD").is_ok_and(|v| v == "1") {
                 let _ = inspector::telemetry_open_dashboard(app.handle().clone());
             }
 
             let open_item = MenuItem::with_id(app, "open", "Open Fleetyards Overlay", true, None::<&str>)?;
             let show_item = MenuItem::with_id(app, "show", format!("Item search ({})", hotkey::label()), true, None::<&str>)?;
-            let telemetry_item = MenuItem::with_id(app, "telemetry", "Telemetry dashboard", true, None::<&str>)?;
+            let telemetry_item = MenuItem::with_id(app, "telemetry", "Telemetry inspector", true, None::<&str>)?;
             let vitals_item = CheckMenuItem::with_id(app, "vitals", "Vitals HUD", true, vitals::shown(), None::<&str>)?;
             let vitals_move_item = MenuItem::with_id(app, "vitals-move", "Move vitals HUD", true, None::<&str>)?;
             let update_item = MenuItem::with_id(app, "update", "", true, None::<&str>)?;
@@ -230,7 +230,7 @@ pub fn run() {
                         let app = app.clone();
                         std::thread::spawn(move || {
                             if let Err(e) = inspector::telemetry_open_dashboard(app) {
-                                eprintln!("[telemetry] dashboard: {e}");
+                                eprintln!("[telemetry] inspector: {e}");
                             }
                         });
                     }
