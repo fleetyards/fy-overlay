@@ -23,6 +23,7 @@ This file is the exact contract the overlay implements.
 | `src-tauri/src/auth.rs` | OAuth Authorization Code + PKCE. Refresh token in the Windows Credential Manager (Secret Service on Linux), access token only in memory. |
 | `src-tauri/src/sync.rs` | Disk-backed queue, uploads, the RSI handle check, handling the per-session results. |
 | `src-tauri/src/blueprints.rs` | Reads received blueprints from `Game.log` and `logbackups/`, with a translation's `global.ini` if there is one. Follows fleetyards/fleetyards `blueprintLog.ts` and `blueprintTranslation.ts`. |
+| `src-tauri/src/enemies.rs`, `src/components/EnemiesPanel.vue` | The kill-on-sight list: a local file, kept in step with Fleetyards. |
 | `src/components/SyncPanel.vue` | Connect/disconnect, the toggles, status, "which ship" choices, add-to-hangar suggestions, the telemetry passphrase. |
 
 ## Telemetry passphrase
@@ -72,9 +73,10 @@ The overlay is a first-party OAuth application on Fleetyards, defined in
 - **Redirect URI:** registered as `http://127.0.0.1/callback`. The overlay listens
   on a free port and sends `http://127.0.0.1:<port>/callback`; Fleetyards ignores
   the port of a loopback IP redirect (RFC 8252, 7.3).
-- **Scopes:** `public profile:read hangar:read hangar:write game:write game:wallet game:contract game:live`.
-  Asking for a scope the application doesn't have is refused. `hangar:write` is
-  for "Add as in-game ship", `game:live` for squads. Logins from 0.1.0 lack both;
+- **Scopes:** `public profile:read hangar:read hangar:write game:write game:wallet game:contract game:live game:enemies`.
+  Asking for a scope the application doesn't have is refused, so Fleetyards has to
+  know a new scope before an overlay that asks for it is released. `hangar:write` is
+  for "Add as in-game ship", `game:live` for squads, `game:enemies` for the kill-on-sight list. Older logins lack some of them;
   the sync page offers to update them, which is a second login without a
   disconnect, so the queue is kept.
 - **Endpoints used:** `GET /oauth/authorize`, `POST /oauth/token` (authorization_code, refresh_token), `POST /oauth/revoke`.
@@ -179,6 +181,26 @@ The same endpoints the website's log import uses (scope `hangar:write`).
   picked ones. A name with none is sent once as `unmatchedNames`, and looked up
   again on every read in case the catalogue gains it.
 - Nothing is sent when every name was handled before, so not every read leaves an import on Fleetyards.
+
+## Kill-on-sight list: `/v1/enemies`
+
+Scope `game:enemies`. An entry is `{ "name": "…", "note": "…", "addedAt": "…" }`; the name is an
+RSI handle and is compared ignoring case.
+
+| Request | What it does |
+|---|---|
+| `GET /v1/enemies` | The whole list. |
+| `PUT /v1/enemies/{name}` | Adds the player or changes the note. Body: `note` (left out: a stored note stays) and `addedAt` (only used for a new player). 400: not taken, e.g. the list is full. |
+| `DELETE /v1/enemies/{name}` | Removes the player; also fine if they're not on the list. |
+
+- **When:** at start, after a login, after every change, when the list or the quick search is opened (at
+  most once a minute), and every 15 minutes.
+- Changes are marked in `kill-on-sight.json` until Fleetyards has them. A sync sends the
+  removals, then the marked entries, then gets the list, which replaces everything unmarked. If
+  two computers change the same player, the last one to sync wins.
+- With another account, entries that came from the first one leave this computer. Players added here
+  that were never synced go to the new account.
+- Switched off or disconnected, the list stays as it is on this computer and on Fleetyards.
 
 ## Disconnect
 

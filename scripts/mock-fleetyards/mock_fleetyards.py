@@ -33,6 +33,7 @@ tokens = {}  # access token -> {user, scopes, expires}
 codes = {}  # authorization code -> scopes
 squads = {}  # code -> {created_by, created_at, members: [id], statuses: {id: (status, at, monotonic)}}
 sockets = []
+enemies = {}  # user id -> {name in lower case: {name, note, addedAt}}
 event = None  # {id, title, fleet, opensAt, startsAt, endsAt}
 event_left = set()  # user ids
 
@@ -220,6 +221,30 @@ async def join_event(req):
     return web.json_response(squad_json(code))
 
 
+# --- Kill-on-sight list ----------------------------------------------------
+
+async def list_enemies(req):
+    mine = enemies.get(auth(req, "game:enemies")["id"], {})
+    return web.json_response(sorted(mine.values(), key=lambda e: e["addedAt"], reverse=True))
+
+
+async def put_enemy(req):
+    u, name, body = auth(req, "game:enemies"), req.match_info["name"], await req.json()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", name) or len(body.get("note", "")) > 200:
+        return web.json_response({"code": "enemies.update", "message": "mock: invalid"}, status=400)
+    entry = enemies.setdefault(u["id"], {}).setdefault(name.lower(), {"name": name, "note": "", "addedAt": body.get("addedAt", now())})
+    entry["note"] = body.get("note", entry["note"])
+    log(u["username"], "listed", entry)
+    return web.json_response(entry)
+
+
+async def delete_enemy(req):
+    u, name = auth(req, "game:enemies"), req.match_info["name"]
+    enemies.get(u["id"], {}).pop(name.lower(), None)
+    log(u["username"], "took off the list:", name)
+    return web.json_response({"success": True})
+
+
 sent = {}  # (user id, second) -> messages
 
 
@@ -398,7 +423,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8270)
     ap.add_argument("--player", default="MockPilot", help="who a browser login logs in as")
-    ap.add_argument("--scopes", default="public profile:read hangar:read game:write game:live", help="scopes of a bare refresh token")
+    ap.add_argument("--scopes", default="public profile:read hangar:read game:write game:live game:enemies", help="scopes of a bare refresh token")
     ap.add_argument("--bots", type=int, default=3)
     ap.add_argument("--token-ttl", type=int, default=7200, help="seconds an access token lasts")
     ap.add_argument("--event-in", type=float, metavar="MINUTES", help="a fleet event that starts then; negative for one already running")
@@ -418,7 +443,8 @@ if __name__ == "__main__":
         web.get("/v1/users/me", me), web.get("/v1/squads/current", get_current), web.post("/v1/squads", create),
         web.get("/v1/squads/events", events), web.post("/v1/squads/events/{id}/members", join_event),
         web.get("/v1/squads/{code}", show), web.post("/v1/squads/{code}/members", join),
-        web.delete("/v1/squads/{code}/members/me", leave), web.get("/cable", cable), web.post("/test/{action}", test),
+        web.delete("/v1/squads/{code}/members/me", leave), web.get("/cable", cable),
+        web.get("/v1/enemies", list_enemies), web.put("/v1/enemies/{name}", put_enemy), web.delete("/v1/enemies/{name}", delete_enemy), web.post("/test/{action}", test),
     ])
     app.cleanup_ctx.append(background)
     log(f"mock Fleetyards on http://localhost:{args.port}")

@@ -295,6 +295,8 @@ main { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--color-
 
 /* Result list: home-search popover options. */
 .results {
+  display: flex;
+  flex-direction: column;
   width: 340px;
   overflow-y: auto;
   padding: 6px;
@@ -319,6 +321,31 @@ main { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--color-
   border-radius: 0 2px 2px 0;
   box-shadow: 2px 0 10px color-mix(in srgb, #245682 90%, transparent);
 }
+.results > * { flex-shrink: 0; }
+.enemy,
+.enemy-add__button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  color: var(--color-text);
+  background: var(--color-control);
+  border: 1px solid var(--color-edge-soft);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.enemy { margin-bottom: 6px; border-color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 18%, transparent); }
+.enemy .fa-icon { color: var(--color-danger); }
+.enemy b, .enemy-add b { color: var(--color-lifted); }
+.enemy__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.enemy__note { display: block; }
+.enemy-add { position: sticky; bottom: -6px; margin: auto -6px -6px; padding: 6px; background: var(--color-gray-black); }
+.enemy-add__button:hover { background: var(--color-control-hover); }
+.enemy-add__keys { flex: none; color: var(--color-text-dim); }
 .result__name { font-weight: 600; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result.active .result__name { color: var(--color-lifted); }
 .sub { font-size: 0.8125rem; color: var(--color-text-dim); }

@@ -44,6 +44,8 @@ pub struct Settings {
     pub dismissed: HashSet<String>,
     /// Blueprints received in game, read from its logs.
     pub blueprints: bool,
+    /// The kill-on-sight list.
+    pub enemies: bool,
     /// The folder that holds LIVE and the other channels, from the last time the game ran.
     pub game_dir: Option<PathBuf>,
 }
@@ -57,6 +59,7 @@ impl Default for Settings {
             vehicle_choices: HashMap::new(),
             dismissed: HashSet::new(),
             blueprints: true,
+            enemies: true,
             game_dir: None,
         }
     }
@@ -545,6 +548,7 @@ impl Inner {
         self.queue = Queue::default();
         self.save_queue();
         crate::squad::wake();
+        crate::enemies::wake();
     }
 
     fn http(&self) -> reqwest::Client {
@@ -909,7 +913,7 @@ pub fn start(app: &AppHandle) {
     });
 }
 
-/// An access token for the squad module. Refresh tokens rotate, so only this
+/// An access token for the other modules. Refresh tokens rotate, so only this
 /// module asks for new ones.
 pub struct Token {
     pub access: String,
@@ -948,6 +952,10 @@ pub async fn token(app: &AppHandle, fresh: bool) -> Result<Token, TokenError> {
 
 pub async fn linked(app: &AppHandle) -> bool {
     app.state::<SyncState>().0.lock().await.linked
+}
+
+pub async fn enemies_enabled(app: &AppHandle) -> bool {
+    app.state::<SyncState>().0.lock().await.settings.enemies
 }
 
 type Cmd<T> = Result<T, String>;
@@ -990,6 +998,7 @@ pub async fn sync_connect(app: AppHandle, state: tauri::State<'_, SyncState>) ->
             }
             s.blocked = s.upload_blocker();
             crate::squad::wake();
+            crate::enemies::wake();
             r
         }
         Err(e) => Err(e.to_string()),
@@ -1019,6 +1028,7 @@ pub struct Toggles {
     wallet: bool,
     contract: bool,
     blueprints: bool,
+    enemies: bool,
 }
 
 #[tauri::command]
@@ -1029,6 +1039,8 @@ pub async fn sync_set_settings(state: tauri::State<'_, SyncState>, toggles: Togg
     s.settings.contract = toggles.contract;
     let read_logs = toggles.blueprints && !s.settings.blueprints;
     s.settings.blueprints = toggles.blueprints;
+    let enemies_changed = toggles.enemies != s.settings.enemies;
+    s.settings.enemies = toggles.enemies;
     // Switching something off also drops what was waiting for it.
     if !toggles.enabled {
         s.queue.items.clear();
@@ -1049,6 +1061,9 @@ pub async fn sync_set_settings(state: tauri::State<'_, SyncState>, toggles: Togg
     s.save_settings();
     s.save_queue();
     s.emit();
+    if enemies_changed {
+        crate::enemies::wake();
+    }
     if read_logs {
         spawn_read_blueprints(&state.0);
     }

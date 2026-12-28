@@ -2,6 +2,7 @@ mod auth;
 mod blueprints;
 mod dashboard;
 mod data;
+mod enemies;
 mod holo;
 mod hotkey;
 mod injuries;
@@ -34,6 +35,7 @@ fn show(app: &AppHandle) {
         hotkey::take_focus(&window);
         let _ = window.set_focus();
         let _ = app.emit("overlay-shown", ());
+        enemies::look();
     }
 }
 
@@ -160,6 +162,10 @@ pub fn run() {
             squad::squad_set_location,
             squad::events::squad_join_event,
             squad::events::squad_set_join_events,
+            enemies::enemies_list,
+            enemies::enemies_add,
+            enemies::enemies_set_note,
+            enemies::enemies_remove,
             dashboard::dashboard_open,
             dashboard::dashboard_snapshot,
             dashboard::dashboard_screens,
@@ -211,6 +217,7 @@ pub fn run() {
             injuries::start();
             sync::start(app.handle());
             squad::start(app.handle());
+            enemies::start(app.handle());
             vitals::start(app.handle());
             // FY_OVERLAY_DASHBOARD=1 opens the telemetry inspector at start.
             if std::env::var("FY_OVERLAY_DASHBOARD").is_ok_and(|v| v == "1") {
