@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.0](https://github.com/fleetyards/fy-overlay/compare/v0.9.0...v0.10.0) (2026-12-28)
+
+
+### Features
+
+* **dashboard:** a dashboard for the player on foot ([#74](https://github.com/fleetyards/fy-overlay/issues/74)) ([4a994a8](https://github.com/fleetyards/fy-overlay/commit/4a994a85a011b1afbebda026f4d55d4d46b46112))
+* **dashboard:** presets for the CORSAIR Xeneon Edge, and full screen ([#75](https://github.com/fleetyards/fy-overlay/issues/75)) ([8516e18](https://github.com/fleetyards/fy-overlay/commit/8516e18ce2a1c8f0ce740d5cba1ffa734973572c))
+* **hud:** move and size the vitals HUD with a hotkey ([#71](https://github.com/fleetyards/fy-overlay/issues/71)) ([ae82f9e](https://github.com/fleetyards/fy-overlay/commit/ae82f9e4c3179ad8c58c812c657b0e386dcaf346))
+* **search:** keep a kill-on-sight list and sync it with Fleetyards ([#70](https://github.com/fleetyards/fy-overlay/issues/70)) ([71bff0b](https://github.com/fleetyards/fy-overlay/commit/71bff0b5c3bb9fa3095829750fd3b023fef66c71))
+* **squad:** share the server and the full location path ([#72](https://github.com/fleetyards/fy-overlay/issues/72)) ([59857da](https://github.com/fleetyards/fy-overlay/commit/59857da08f1699241ad16db0975206554bb02fa7))
+
 ## [0.9.0](https://github.com/fleetyards/fy-overlay/compare/v0.8.0...v0.9.0) (2026-12-26)
 
 
