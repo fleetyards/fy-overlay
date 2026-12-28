@@ -1,5 +1,5 @@
-import type { Item } from "./data";
-import { flatten, num, sum, type Value } from "./stats";
+import { humanize, type Item } from "./data";
+import { flatten, format, get, num, sum, type Value } from "./stats";
 
 export interface Headline {
   /** Used to line up the same stat in compare mode and to pick the better/worse direction. */
@@ -7,9 +7,22 @@ export interface Headline {
   label: string;
   value: Value | undefined;
   unit?: string;
+  /** Shown in place of `value` when a stat reads better as text ("2× S3 · 2× S1"); `value` still drives compare. */
+  text?: string;
 }
 
-type Def = { key: string; label: string; unit?: string; value: (item: Item) => Value | undefined };
+export interface Section {
+  title: string;
+  rows: Headline[];
+}
+
+type Def = {
+  key: string;
+  label: string;
+  unit?: string;
+  value: (item: Item) => Value | undefined;
+  text?: (item: Item) => string | undefined;
+};
 
 const path = (label: string, p: string, unit?: string): Def => ({
   key: p,
@@ -62,24 +75,179 @@ const ARMOUR: Def[] = [
   path("Volume", "volume"),
 ];
 
-const SHIP: Def[] = [
-  path("Hull health", "metrics.hullHealth", "HP"),
-  path("SCM speed", "speeds.scmSpeed", "m/s"),
-  path("Max speed", "speeds.maxSpeed", "m/s"),
-  path("Cargo", "metrics.cargo", "SCU"),
+// ---- Ships ------------------------------------------------------------------
+// Grouped like the ship compare on fleetyards.net, with the same units. Layout
+// noise in the dump (cargo hold positions, hull part lists, fleetchart offsets)
+// is left out on purpose.
+
+const arr = (item: Item, p: string): Record<string, unknown>[] => {
+  const v = get(item, p);
+  return Array.isArray(v) ? (v.filter((x) => x && typeof x === "object") as Record<string, unknown>[]) : [];
+};
+const n = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const isGround = (item: Item) => get(item, "metrics.isGroundVehicle") === true;
+const flying = (d: Def): Def => ({ ...d, value: (i) => (isGround(i) ? undefined : d.value(i)) });
+
+function weaponCount(item: Item): number | undefined {
+  const sizes = arr(item, "weaponSizes");
+  return sizes.length ? sizes.reduce((t, w) => t + (n(w.count) ?? 0), 0) : undefined;
+}
+
+function weaponText(item: Item): string | undefined {
+  const sizes = arr(item, "weaponSizes")
+    .filter((w) => n(w.size) !== undefined)
+    .sort((a, b) => n(b.size)! - n(a.size)!);
+  return sizes.length ? sizes.map((w) => `${n(w.count) ?? 1}× S${w.size}`).join(" · ") : undefined;
+}
+
+function sustainedText(item: Item): string | undefined {
+  const lo = num(item, "sustainedDpsMin");
+  const hi = num(item, "sustainedDpsMax");
+  if (hi === undefined) return undefined;
+  return lo !== undefined && Math.round(lo) !== Math.round(hi) ? `${format(lo)} – ${format(hi)}` : format(hi);
+}
+
+function largestContainer(item: Item): number | undefined {
+  const sizes = arr(item, "cargoHolds").map((h) => n((h.maxContainerSize as { size?: unknown } | undefined)?.size) ?? 0);
+  const max = Math.max(0, ...sizes);
+  return max || undefined;
+}
+
+function crossSection(item: Item): number | undefined {
+  const axes = ["x", "y", "z"].map((a) => num(item, `metrics.signatureCrossSection.${a}`));
+  return axes.every((a) => a === undefined) ? undefined : Math.max(...axes.map((a) => a ?? 0));
+}
+
+function crossSectionText(item: Item): string | undefined {
+  const axes = ["x", "y", "z"].map((a) => num(item, `metrics.signatureCrossSection.${a}`));
+  return axes.every((a) => a === undefined) ? undefined : axes.map((a) => format(a)).join(" / ");
+}
+
+function dimensionsText(item: Item): string | undefined {
+  const d = ["length", "beam", "height"].map((k) => num(item, `metrics.${k}`));
+  return d.some((x) => x === undefined) ? undefined : `${d.map((x) => format(x)).join(" × ")} m`;
+}
+
+function massText(item: Item): string | undefined {
+  const kg = num(item, "metrics.mass");
+  if (kg === undefined) return undefined;
+  return kg >= 10_000 ? `${format(kg / 1000)} t` : `${format(kg)} kg`;
+}
+
+function medicalText(item: Item): string | undefined {
+  const tiers = arr(item, "metrics.medicalBeds.tiers")
+    .map((t) => `T${t.tier}${n(t.beds) && n(t.beds)! > 1 ? ` ×${t.beds}` : ""}`);
+  const respawn = num(item, "metrics.medicalBeds.respawnBeds");
+  if (!tiers.length && !respawn) return undefined;
+  return [...tiers, respawn ? "respawn" : ""].filter(Boolean).join(" · ");
+}
+
+function bayText(item: Item): string | undefined {
+  const bays = arr(item, "dockCounts").map((d) => d.label).filter((l): l is string => typeof l === "string");
+  return bays.length ? bays.join(" · ") : undefined;
+}
+
+function weaponRackSlots(item: Item): number | undefined {
+  const racks = arr(item, "weaponRacks");
+  if (!racks.length) return undefined;
+  return racks.reduce((t, r) => t + (n(r.count) ?? 1) * (Array.isArray(r.slots) ? r.slots.length : 0), 0) || undefined;
+}
+
+function servicesText(item: Item): string | undefined {
+  const s = get(item, "landingServices");
+  return Array.isArray(s) && s.length ? s.map((x) => humanize(String(x))).join(" · ") : undefined;
+}
+
+const text = (key: string, label: string, fn: (i: Item) => string | undefined, value?: (i: Item) => Value | undefined): Def => ({
+  key,
+  label,
+  value: value ?? fn,
+  text: fn,
+});
+
+const named = (p: string) => (i: Item) => {
+  const v = get(i, p);
+  return typeof v === "string" ? humanize(v) : undefined;
+};
+
+const SHIP_HERO: Def[] = [
+  path("Hull HP", "metrics.hullHealth"),
+  path("Burst DPS", "burstDps"),
+  flying(path("SCM speed", "speeds.scmSpeed", "m/s")),
+  flying(path("Nav speed", "speeds.maxSpeed", "m/s")),
+  { key: "metrics.cargo", label: "Cargo", unit: "SCU", value: (i) => num(i, "metrics.maxCargo") ?? num(i, "metrics.cargo") },
   path("Crew", "crew.value"),
-  path("Crew (min)", "crew.min"),
-  path("Crew (max)", "crew.max"),
-  path("Mass", "metrics.mass", "kg"),
-  path("Length", "metrics.length", "m"),
-  path("Beam", "metrics.beam", "m"),
-  path("Height", "metrics.height", "m"),
+];
+
+const SHIP_SECTIONS: { title: string; defs: Def[] }[] = [
+  {
+    title: "Combat",
+    defs: [
+      text("sustainedDps", "Sustained DPS", sustainedText, (i) => num(i, "sustainedDpsMax")),
+      path("Alpha strike", "alpha"),
+      text("weapons", "Guns", weaponText, weaponCount),
+      path("Weapon power pool", "metrics.weaponPoolSize"),
+      text("metrics.signatureCrossSection", "Cross section x/y/z", crossSectionText, crossSection),
+    ],
+  },
+  {
+    title: "Flight",
+    defs: [
+      flying(path("Boost speed", "speeds.scmSpeedBoosted", "m/s")),
+      flying(path("Acceleration", "speeds.mainAcceleration", "m/s²")),
+      flying(path("Retro accel.", "speeds.retroAcceleration", "m/s²")),
+      flying(path("0 → SCM", "speeds.secondsToScmSpeed", "s")),
+      flying(path("SCM → stop", "speeds.secondsToStopFromScmSpeed", "s")),
+      flying(path("Pitch", "speeds.pitch", "°/s")),
+      flying(path("Yaw", "speeds.yaw", "°/s")),
+      flying(path("Roll", "speeds.roll", "°/s")),
+      path("Ground speed", "speeds.groundMaxSpeed", "m/s"),
+      path("Reverse speed", "speeds.groundReverseSpeed", "m/s"),
+      path("Ground accel.", "speeds.groundAcceleration", "m/s²"),
+    ],
+  },
+  {
+    title: "Cargo & crew",
+    defs: [
+      { key: "largestContainer", label: "Largest container", unit: "SCU", value: largestContainer },
+      path("Personal inventory", "metrics.personalInventory", "SCU"),
+      path("Beds", "metrics.beds"),
+      text("medical", "Medical", medicalText),
+      text("bays", "Vehicle bays", bayText),
+      { key: "weaponRacks", label: "Weapon rack slots", value: weaponRackSlots },
+      text("services", "Services", servicesText),
+    ],
+  },
+  {
+    title: "Fuel",
+    defs: [
+      path("Hydrogen", "metrics.hydrogenFuelTankSize", "SCU"),
+      path("Quantum", "metrics.quantumFuelTankSize", "SCU"),
+    ],
+  },
+  {
+    title: "Insurance",
+    defs: [
+      path("Claim", "metrics.insurance.claimMinutes", "min"),
+      path("Expedited claim", "metrics.insurance.expeditedClaimMinutes", "min"),
+      path("Expedite fee", "metrics.insurance.expediteFee", "aUEC"),
+    ],
+  },
+  {
+    title: "Size",
+    defs: [
+      text("metrics.length", "L × B × H", dimensionsText, (i) => num(i, "metrics.length")),
+      text("metrics.mass", "Mass", massText, (i) => num(i, "metrics.mass")),
+      text("metrics.size", "Size class", named("metrics.size")),
+      text("metrics.dockSize", "Landing pad", named("metrics.dockSize")),
+    ],
+  },
 ];
 
 const FALLBACK_COUNT = 8;
 
 function defsFor(item: Item): Def[] {
-  if (item.kind === "model") return SHIP;
+  if (item.kind === "model") return SHIP_HERO;
   if (item.kind === "equipment") {
     const defs = ARMOUR.filter((d) => d.value(item) !== undefined);
     return defs.length ? defs : fallback(item);
@@ -96,20 +264,41 @@ function fallback(item: Item): Def[] {
     .map((r) => ({ key: r.path, label: r.label, value: () => r.value }));
 }
 
+const toHeadline = (item: Item) => (d: Def): Headline => ({
+  key: d.key,
+  label: d.label,
+  unit: d.unit,
+  value: d.value(item),
+  text: d.text?.(item),
+});
+
 export function headlines(item: Item): Headline[] {
   return defsFor(item)
-    .map((d) => ({ key: d.key, label: d.label, unit: d.unit, value: d.value(item) }))
+    .map(toHeadline(item))
     .filter((h) => h.value !== undefined);
 }
 
+/** Curated stat groups below the headline tiles. Only ships have them; other items list all stats. */
+export function sections(item: Item): Section[] {
+  if (item.kind !== "model") return [];
+  return SHIP_SECTIONS.map((s) => ({
+    title: s.title,
+    rows: s.defs.map(toHeadline(item)).filter((h) => h.value !== undefined),
+  })).filter((s) => s.rows.length);
+}
+
 /** Headlines for two items lined up by key, so compare mode shows a stat even if only one side has it. */
-export function pairedHeadlines(a: Item, b: Item): { key: string; label: string; unit?: string; a?: Value; b?: Value }[] {
-  const ha = headlines(a);
-  const hb = headlines(b);
+export function pairedHeadlines(
+  a: Item,
+  b: Item,
+): { key: string; label: string; unit?: string; a?: Value; b?: Value; aText?: string; bText?: string }[] {
+  const all = (i: Item) => [...headlines(i), ...sections(i).flatMap((s) => s.rows)];
+  const ha = all(a);
+  const hb = all(b);
   const keys = [...new Set([...ha.map((h) => h.key), ...hb.map((h) => h.key)])];
   return keys.map((key) => {
     const x = ha.find((h) => h.key === key);
     const y = hb.find((h) => h.key === key);
-    return { key, label: (x ?? y)!.label, unit: (x ?? y)!.unit, a: x?.value, b: y?.value };
+    return { key, label: (x ?? y)!.label, unit: (x ?? y)!.unit, a: x?.value, b: y?.value, aText: x?.text, bText: y?.text };
   });
 }
