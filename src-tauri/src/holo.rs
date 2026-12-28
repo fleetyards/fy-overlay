@@ -1,4 +1,5 @@
-//! The 3D model and the pictures of the ship the player is in, from Fleetyards.
+//! The 3D model and the pictures of the ship the player is in, from Fleetyards,
+//! and the body of the dressing room for the player on foot.
 //!
 //! The item data knows which ship a class name belongs to. Its model is a few
 //! megabytes, so the last ones stay in the cache, and without a network the
@@ -167,11 +168,11 @@ async fn download(url: &str) -> Result<Vec<u8>, String> {
     while let Some(chunk) = res.chunk().await.map_err(|e| e.to_string())? {
         bytes.extend_from_slice(&chunk);
         if bytes.len() > MAX_BYTES {
-            return Err("the ship's model is too large".into());
+            return Err("the model is too large".into());
         }
     }
     if !bytes.starts_with(b"glTF") {
-        return Err("the ship's model is not a glTF file".into());
+        return Err("the model is not a glTF file".into());
     }
     Ok(bytes)
 }
@@ -189,12 +190,18 @@ async fn load(dir: &Path, slug: &str, landed: bool) -> Result<Vec<u8>, String> {
         Err(e) => return cached(dir, &prefix).and_then(|p| read(&p)).ok_or(e),
     };
     let file = model.media.pick(landed).ok_or("Fleetyards has no 3D model of this ship")?;
+    store(dir, &prefix, &file).await
+}
+
+/// The file, from the cache if it holds this version of it, else downloaded
+/// into it in place of an older one, which stands in when the download fails.
+async fn store(dir: &Path, prefix: &str, file: &MediaFile) -> Result<Vec<u8>, String> {
     let version = hex::encode(&Sha256::digest(file.signed_id.as_bytes())[..8]);
     let path = dir.join(format!("{prefix}{version}.glb"));
     if let Some(bytes) = read(&path) {
         return Ok(bytes);
     }
-    let old = cached(dir, &prefix);
+    let old = cached(dir, prefix);
     match download(&file.url).await {
         Ok(bytes) => {
             // Renamed into place, so a file cut short is never read.
@@ -219,6 +226,42 @@ pub async fn holo_model(app: AppHandle, slug: String, landed: bool) -> Result<ta
     let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("holos");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     load(&dir, &slug, landed).await.map(tauri::ipc::Response::new)
+}
+
+/// A body of the dressing room, as `character-bodies` lists it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Body {
+    key: String,
+    holo: MediaFile,
+    animations: Option<MediaFile>,
+}
+
+/// The dressing room's body without its skin, or the clips that pose it.
+/// `key` is male or female; `file` is "model" or "poses".
+async fn load_body(dir: &Path, key: &str, file: &str) -> Result<Vec<u8>, String> {
+    let prefix = format!("body-{key}__{file}__");
+    let bodies = match get(&format!("{}/character-bodies", auth::api_base())).await {
+        Ok(res) => res.json::<Vec<Body>>().await.map_err(|e| e.to_string()),
+        Err(e) => Err(e),
+    };
+    let bodies = match bodies {
+        Ok(b) => b,
+        Err(e) => return cached(dir, &prefix).and_then(|p| read(&p)).ok_or(e),
+    };
+    let body = bodies.into_iter().find(|b| b.key == key).ok_or("Fleetyards has no such body")?;
+    let media = if file == "poses" { body.animations.ok_or("Fleetyards has no poses for this body")? } else { body.holo };
+    store(dir, &prefix, &media).await
+}
+
+#[tauri::command]
+pub async fn holo_body(app: AppHandle, key: String, file: String) -> Result<tauri::ipc::Response, String> {
+    if !["male", "female"].contains(&key.as_str()) || !["model", "poses"].contains(&file.as_str()) {
+        return Err("no such body".into());
+    }
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("holos");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    load_body(&dir, &key, &file).await.map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]

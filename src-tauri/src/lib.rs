@@ -162,6 +162,7 @@ pub fn run() {
             dashboard::dashboard_snapshot,
             holo::holo_ship,
             holo::holo_model,
+            holo::holo_body,
             holo::holo_views,
             inspector::telemetry_open_dashboard,
             inspector::telemetry_snapshot,
