@@ -1,17 +1,24 @@
 <script setup lang="ts">
-// The key for the quick search, handled in Rust (src-tauri/src/hotkey.rs).
-// Click, press the new key; Esc cancels. On Wayland the desktop has a shortcut
-// of its own for it.
+// A hotkey, handled in Rust (src-tauri/src/hotkey.rs): the quick search's, or
+// the HUD's. Click, press the new key; Esc cancels. On Wayland the desktop has
+// a shortcut of its own for each.
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import SettingRow from "./SettingRow.vue";
-import { LINUX, type DesktopShortcut, type Hotkey } from "../lib/settings";
+import { LINUX, type DesktopShortcut, type Hotkey, type HotkeyAction, type HotkeyChange } from "../lib/settings";
+
+const props = withDefaults(defineProps<{ action?: HotkeyAction; title?: string; hint?: string }>(), {
+  action: "search",
+  title: "Key",
+  hint: "Opens and closes the quick search, also in game",
+});
+const search = computed(() => props.action === "search");
 
 const hotkey = ref<Hotkey | null>(null);
 const capturing = ref(false);
 const desktop = ref<DesktopShortcut | null>(null);
-let unlisten: UnlistenFn | null = null;
+const unlisten: UnlistenFn[] = [];
 const desktopHint = computed(() => {
   const d = desktop.value;
   if (d?.state === "on" && !d.trigger) return "No key yet, so the key above only works in windows that run through XWayland. Choose one in your desktop's settings.";
@@ -50,7 +57,16 @@ async function onKey(e: KeyboardEvent) {
   const next = { vk: e.keyCode, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey, label: keyLabel(e) };
   stop();
   try {
-    hotkey.value = await invoke<Hotkey>("set_hotkey", { hotkey: next });
+    hotkey.value = await invoke<Hotkey | null>("set_hotkey", { hotkey: next, action: props.action });
+  } catch (err) {
+    error.value = String(err);
+  }
+}
+
+async function clear() {
+  stop();
+  try {
+    hotkey.value = await invoke<Hotkey | null>("set_hotkey", { hotkey: null, action: props.action });
   } catch (err) {
     error.value = String(err);
   }
@@ -59,14 +75,15 @@ async function onKey(e: KeyboardEvent) {
 onMounted(async () => {
   window.addEventListener("keydown", onKey, true);
   window.addEventListener("blur", stop);
-  hotkey.value = await invoke<Hotkey>("get_hotkey");
+  unlisten.push(await listen<HotkeyChange>("hotkey", (e) => e.payload.action === props.action && (hotkey.value = e.payload.hotkey)));
+  hotkey.value = await invoke<Hotkey | null>("get_hotkey", { action: props.action });
   if (LINUX) {
-    unlisten = await listen<DesktopShortcut>("hotkey-desktop", (e) => (desktop.value = e.payload));
+    unlisten.push(await listen<DesktopShortcut>("hotkey-desktop", (e) => (desktop.value = e.payload)));
     desktop.value = await invoke<DesktopShortcut | null>("hotkey_desktop");
   }
 });
 onUnmounted(() => {
-  unlisten?.();
+  unlisten.forEach((u) => u());
   window.removeEventListener("keydown", onKey, true);
   window.removeEventListener("blur", stop);
   stop();
@@ -74,18 +91,22 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <SettingRow title="Key" hint="Opens and closes the quick search, also in game">
+  <SettingRow :title="title" :hint="hint">
     <button class="btn btn--xs key" :class="{ active: capturing }" @click="capture(!capturing)">
-      {{ capturing ? "Press a key, Esc cancels" : hotkey?.label }}
+      {{ capturing ? "Press a key, Esc cancels" : (hotkey?.label ?? "None") }}
     </button>
+    <button v-if="!search && hotkey && !capturing" class="btn btn--xs" @click="clear">Remove</button>
   </SettingRow>
   <p v-if="error" class="warn" role="alert">{{ error }}</p>
   <p v-else-if="hasModifier" class="warn">Star Citizen uses Ctrl, Shift and Alt itself: holding one triggers its game action first.</p>
-  <SettingRow v-if="desktop" title="Desktop shortcut (Wayland)" :hint="desktopHint">
+  <p v-if="!search && desktop?.state === 'on'" class="sub">
+    Your desktop's shortcut for this: {{ desktop.hudTrigger || "none yet, choose one in its settings" }}.
+  </p>
+  <SettingRow v-if="search && desktop" title="Desktop shortcut (Wayland)" :hint="desktopHint">
     <button v-if="desktop.state === 'off'" class="btn btn--xs" @click="invoke('hotkey_desktop_setup')">Set up</button>
     <button v-else-if="desktop.configurable" class="btn btn--xs" @click="invoke('hotkey_desktop_setup')">{{ desktop.trigger ? "Change" : "Choose" }}</button>
   </SettingRow>
-  <code v-if="desktop?.state === 'unavailable'" class="command">{{ desktop.command }}</code>
+  <code v-if="search && desktop?.state === 'unavailable'" class="command">{{ desktop.command }}</code>
 </template>
 
 <style scoped>

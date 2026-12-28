@@ -60,6 +60,7 @@ pub struct Settings {
     hud_locked: bool,
     hud_quantum: bool,
     hud_place: bool,
+    hud_scale: f64,
 }
 
 fn settings(app: &AppHandle) -> Settings {
@@ -70,6 +71,7 @@ fn settings(app: &AppHandle) -> Settings {
         hud_locked: vitals::locked(),
         hud_quantum: vitals::quantum_shown(),
         hud_place: vitals::place_shown(),
+        hud_scale: vitals::scale(),
     }
 }
 

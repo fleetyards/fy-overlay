@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { invoke } from "@tauri-apps/api/core";
+import { faMinus, faPlus } from "@fortawesome/free-solid-svg-icons";
+import FaIcon from "./FaIcon.vue";
+import HotkeyRow from "./HotkeyRow.vue";
 import SettingRow from "./SettingRow.vue";
 import type { AppSettings } from "../lib/settings";
 
-defineProps<{ settings: AppSettings }>();
+const props = defineProps<{ settings: AppSettings }>();
 const emit = defineEmits<{ saved: [settings: AppSettings] }>();
 const set = async (cmd: string, on: boolean) => emit("saved", await invoke<AppSettings>(cmd, { on }));
+const resize = async (scale: number) => {
+  const hudScale = await invoke<number>("vitals_set_scale", { scale });
+  emit("saved", { ...props.settings, hudScale });
+};
 </script>
 
 <template>
@@ -26,5 +33,22 @@ const set = async (cmd: string, on: boolean) => emit("saved", await invoke<AppSe
     </SettingRow>
     <SettingRow title="Quantum travel" hint="Destination and time left, only during a jump" :on="settings.hudQuantum" :disabled="!settings.hud" @change="set('app_set_hud_quantum', $event)" />
     <SettingRow title="Where I am" hint="The place's name. Anyone who sees your screen can read it, for example on a stream." :on="settings.hudPlace" :disabled="!settings.hud" @change="set('app_set_hud_place', $event)" />
+    <SettingRow title="Size" hint="Also with + and − while you move it">
+      <span class="size">
+        <button class="btn btn--xs" title="Smaller" :disabled="settings.hudScale <= 0.6" @click="resize(settings.hudScale - 0.05)"><FaIcon :icon="faMinus" /></button>
+        <button class="btn btn--xs size__pct" title="Own size" @click="resize(1)">{{ Math.round(settings.hudScale * 100) }} %</button>
+        <button class="btn btn--xs" title="Bigger" :disabled="settings.hudScale >= 2" @click="resize(settings.hudScale + 0.05)"><FaIcon :icon="faPlus" /></button>
+      </span>
+    </SettingRow>
+    <HotkeyRow
+      action="hud"
+      title="Move key"
+      hint="In game: unlocks the HUD to move it with the arrow keys and size it with + and −. Press it again, or Enter, when done."
+    />
   </section>
 </template>
+
+<style scoped>
+.size { display: flex; gap: 4px; }
+.size__pct { min-width: 64px; font-variant-numeric: tabular-nums; }
+</style>

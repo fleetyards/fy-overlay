@@ -130,7 +130,7 @@ impl Only {
                 let mut ask = String::new();
                 let _ = stream.take(16).read_to_string(&mut ask);
                 if ask == "search" {
-                    crate::hotkey::fire();
+                    crate::hotkey::fire(crate::hotkey::Action::Search);
                 } else {
                     crate::window::open(&app, None);
                 }

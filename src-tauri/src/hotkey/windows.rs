@@ -3,7 +3,7 @@
 //! WH_KEYBOARD_LL hook still sees the key, and it can swallow it so the game
 //! never acts on it.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::Ordering;
 
 use tauri::{AppHandle, WebviewWindow};
 use windows_sys::Win32::Foundation::{CloseHandle, LPARAM, LRESULT, WPARAM};
@@ -19,12 +19,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
-use super::{fire, is_new_press, matches, ALT, CAPTURING, CTRL, HELD, MODS, SHIFT, VK};
+use super::{action_for, fire, is_new_press, matches, ALT, CAPTURING, CTRL, SHIFT, SLOTS};
 
 const REHOOK_MS: u32 = 1000;
-
-/// When the hotkey last went down or repeated, in the hook's milliseconds.
-static LAST_DOWN: AtomicU32 = AtomicU32::new(0);
 
 /// Any virtual-key code will do.
 pub fn supported(_vk: u32) -> bool {
@@ -63,22 +60,23 @@ fn game_in_front() -> bool {
 unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && !CAPTURING.load(Ordering::Relaxed) {
         let info = &*(lparam as *const KBDLLHOOKSTRUCT);
-        if info.vkCode == VK.load(Ordering::Relaxed) {
+        if let Some(action) = action_for(info.vkCode) {
+            let slot = &SLOTS[action.index()];
             match wparam as u32 {
                 WM_KEYDOWN | WM_SYSKEYDOWN => {
                     let mods = (pressed(VK_CONTROL) as u32) * CTRL
                         | (pressed(VK_SHIFT) as u32) * SHIFT
                         | (pressed(VK_MENU) as u32) * ALT;
-                    let was_held = HELD.load(Ordering::Relaxed);
-                    if was_held || matches(mods, MODS.load(Ordering::Relaxed), game_in_front) {
-                        HELD.store(true, Ordering::Relaxed);
-                        if is_new_press(was_held, LAST_DOWN.swap(info.time, Ordering::Relaxed), info.time) {
-                            fire();
+                    let was_held = slot.held.load(Ordering::Relaxed);
+                    if was_held || matches(mods, slot.mods.load(Ordering::Relaxed), game_in_front) {
+                        slot.held.store(true, Ordering::Relaxed);
+                        if is_new_press(was_held, slot.last_down.swap(info.time, Ordering::Relaxed), info.time) {
+                            fire(action);
                         }
                         return 1;
                     }
                 }
-                WM_KEYUP | WM_SYSKEYUP if HELD.swap(false, Ordering::Relaxed) => return 1,
+                WM_KEYUP | WM_SYSKEYUP if slot.held.swap(false, Ordering::Relaxed) => return 1,
                 _ => {}
             }
         }
