@@ -74,12 +74,28 @@ export interface Weapons {
 }
 
 export interface Actor {
-  vitals?: { health?: Gauge; oxygen?: Gauge; hunger?: Gauge; thirst?: Gauge; body_temperature?: Gauge; heart_rate: number };
+  vitals?: {
+    health?: Gauge;
+    oxygen?: Gauge;
+    hunger?: Gauge;
+    thirst?: Gauge;
+    body_temperature?: Gauge;
+    heart_rate: number;
+    gravity?: number;
+  };
   state?: {
+    locomotion?: string;
     crew_role: string;
     location?: { hierarchy: Place[]; jurisdiction?: Place; armistice_zone: boolean };
     tracked_contract?: {
-      details?: { title: string; giver_name: string; current_objective?: { text: string }; objectives_completed: number; objectives_total: number };
+      details?: {
+        title: string;
+        giver_name: string;
+        current_objective?: { text: string };
+        objectives_completed: number;
+        objectives_total: number;
+        ends_at_unix_ms?: number;
+      };
     };
     crime_stat: number;
   };

@@ -11,6 +11,8 @@ export const MIN_HEIGHT = 110;
 const MIN_WIDTH = 220;
 
 export const TILES = ["Speed", "Altitude", "Vertical", "Heading", "G-force", "Mode"];
+/** The metrics in their place while the player is out of a ship. */
+export const FOOT_TILES = ["Pulse", "Body", "Outside", "Gravity", "Radiation", "Stance"];
 
 const SHIP = "Shows up while you're in a ship.";
 const GAME = "Shows up while you're in game.";
@@ -35,9 +37,10 @@ export const PANELS = [
   { id: "weapons", title: "Weapons", x: 0, items: ["Guns", "Countermeasures"], empty: "Shows up in a ship with weapons." },
   { id: "quantum", title: "Quantum travel", x: 4, items: ["Arrival in", "Distance", "Spool", "Calibration"], empty: "Shows up in a ship with a quantum drive." },
   { id: "fuel", title: "Fuel and boost", x: 4, items: ["Hydrogen", "Quantum fuel", "Boost"], empty: SHIP },
+  { id: "pulse", title: "Heartbeat", x: 4, items: [], empty: GAME },
+  { id: "location", title: "Location", x: 4, items: ["Path", "Jurisdiction", "Armistice zone"], empty: GAME },
   { id: "you", title: "You", x: 8, items: ["Health", "Oxygen", "Food", "Water", "Outside", "Crime stat"], empty: GAME },
-  { id: "location", title: "Location", x: 8, items: ["Path", "Jurisdiction", "Armistice zone"], empty: GAME },
-  { id: "contract", title: "Contract", x: 8, items: ["Current objective", "Objectives"], empty: "Shows up while you track a contract." },
+  { id: "contract", title: "Contract", x: 8, items: ["Current objective", "Objectives", "Time left"], empty: "Shows up while you track a contract." },
   { id: "performance", title: "Performance", x: 4, items: ["FPS", "Frame time", "Server FPS", "Ping", "Packet loss", "Video memory"], empty: GAME },
   ...VIEWS.map((v) => ({ ...v, items: [], empty: SHIP })),
 ] as const satisfies readonly { id: string; title: string; x: number; items: readonly string[]; empty: string }[];
@@ -105,7 +108,7 @@ export function readBoard(json: string | null): Board {
       off: known(c.off, panel.items),
     });
   }
-  return { tilesOff: known(saved.tilesOff, TILES), cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
+  return { tilesOff: known(saved.tilesOff, [...TILES, ...FOOT_TILES]), cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
 }
 
 export type Size = "wide" | "medium" | "narrow";
