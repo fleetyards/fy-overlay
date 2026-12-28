@@ -1,7 +1,7 @@
 # Mock Fleetyards (login, squads, live channel)
 
 Stands in for the parts of Fleetyards the squad feature needs, so it can be
-tested without a local Fleetyards: the login, `/v1/users/me`, the squad API and
+tested without a local Fleetyards: the login, `/v1/users/me`, the kill-on-sight list, the squad API and
 `SquadStatusChannel` (fleetyards/fleetyards#6816, #6819). It keeps everything in
 memory and has no game sync.
 
