@@ -358,7 +358,7 @@ async fn bind(app: &AppHandle) -> ashpd::Result<()> {
     if let Some(f) = refused_file(app) {
         let _ = std::fs::remove_file(f);
     }
-    set(app, "on", &name(bound.shortcuts()), portal.version());
+    set(app, "on", name(bound.shortcuts()), portal.version());
     // KDE repeats a held shortcut like a key.
     let start = Instant::now();
     let mut held = [(false, 0u32); 2];
@@ -381,7 +381,7 @@ async fn bind(app: &AppHandle) -> ashpd::Result<()> {
                     held[action.index()].0 = false;
                 }
             }
-            Some(c) = changes.next() => set(app, "on", &name(c.shortcuts()), portal.version()),
+            Some(c) = changes.next() => set(app, "on", name(c.shortcuts()), portal.version()),
             _ = ASKED.notified() => {
                 if let Err(e) = portal.configure_shortcuts(&session, None, ConfigureShortcutsOptions::default()).await {
                     eprintln!("[hotkey] the desktop's shortcut settings: {e}");
