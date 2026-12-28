@@ -38,6 +38,8 @@ struct State {
     log: Option<PathBuf>,
     /// How far the log is read. None: not opened yet.
     read: Option<u64>,
+    /// The log was looked for and wasn't there yet: once there, it is all new.
+    missed: bool,
     /// The start of a line that the last read cut off.
     rest: String,
     version: u64,
@@ -47,6 +49,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     injuries: BTreeMap::new(),
     log: None,
     read: None,
+    missed: false,
     rest: String::new(),
     version: 0,
 });
@@ -110,6 +113,7 @@ pub fn game(exe: Option<&Path>) {
         if s.log != log {
             s.log = log;
             s.read = None;
+            s.missed = false;
             s.rest.clear();
             s.clear();
         }
@@ -129,9 +133,14 @@ pub fn current() -> (u64, Vec<Injury>) {
 /// Reads what the game added to its log since the last time.
 fn poll() {
     let Some(log) = with(|s| s.log.clone()) else { return };
-    let Ok(mut file) = File::open(&log) else { return };
+    let Ok(mut file) = File::open(&log) else {
+        with(|s| s.missed |= s.read.is_none());
+        return;
+    };
     let Ok(len) = file.metadata().map(|m| m.len()) else { return };
     let start = with(|s| match s.read {
+        // The game started while the dashboard was open: its log is all new.
+        None if s.missed => Some(0),
         // The overlay started during a game: what happened before is unknown, so
         // injuries count from now. Deaths in between are not in the log.
         None => {

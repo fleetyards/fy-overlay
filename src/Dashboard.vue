@@ -7,6 +7,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { faHandPeace, faPlus, faSliders, faThumbtack, faTriangleExclamation, faCrosshairs } from "@fortawesome/free-solid-svg-icons";
 import DashBar from "./components/DashBar.vue";
+import HealthRing from "./components/HealthRing.vue";
 import FaIcon from "./components/FaIcon.vue";
 import HeartTrace from "./components/HeartTrace.vue";
 import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
@@ -225,18 +226,26 @@ const jump = computed(() => {
   return { done: left === null ? null : Math.min(1, Math.max(0, 1 - left)) };
 });
 
+// Health leads, as a ring. Oxygen comes next, as it runs out first; food and water are small.
+const health = computed(() => {
+  const v = actor.value?.vitals;
+  if (!v || !on("you", "Health")) return null;
+  const value = share(v.health);
+  return { value, level: level(value) };
+});
 const vitals = computed(() => {
   const v = actor.value?.vitals;
   if (!v) return [];
   return [
-    { label: "Health", value: share(v.health) },
-    { label: "Oxygen", value: share(v.oxygen) },
-    { label: "Food", value: share(v.hunger) },
-    { label: "Water", value: share(v.thirst) },
+    { label: "Oxygen", value: share(v.oxygen), small: false },
+    { label: "Food", value: share(v.hunger), small: true },
+    { label: "Water", value: share(v.thirst), small: true },
   ]
     .filter((b) => on("you", b.label))
     .map((b) => ({ ...b, level: level(b.value) }));
 });
+/** On foot, outside, in air that can't be breathed: the suit's oxygen is all there is. */
+const noAir = computed(() => onFoot.value && on("you", "Oxygen") && !!actor.value?.environment && !actor.value.environment.breathable_atmosphere);
 const contract = computed(() => actor.value?.state?.tracked_contract?.details);
 const objectives = computed(() => {
   const c = contract.value;
@@ -487,7 +496,13 @@ onUnmounted(() => {
         </template>
         <template #you>
           <template v-if="actor">
-            <DashBar v-for="b in vitals" :key="b.label" v-bind="b" />
+            <div v-if="health || vitals.length" class="vitals">
+              <HealthRing v-if="health" v-bind="health" :dead="dead" />
+              <div v-if="vitals.length" class="vitals__bars">
+                <DashBar v-for="b in vitals" :key="b.label" v-bind="b" />
+              </div>
+            </div>
+            <p v-if="noAir" class="sub warn">The air outside is not breathable.</p>
             <div v-if="on('you', 'Injuries')" class="injuries">
               <span class="row__label">Injuries</span>
               <p v-if="!injuries.length" class="sub">{{ dead ? "–" : "None noted since the game or the overlay started." }}</p>
@@ -625,6 +640,9 @@ button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 .injury__ago { color: var(--color-text-dim); }
 .injury__what { color: var(--tone); }
 .row__value.warn { color: #ff862e; }
+.vitals { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; }
+.vitals__bars { display: flex; flex: 1 1 140px; flex-direction: column; gap: 12px; min-width: 0; }
+.sub.warn { margin: 0; color: #ff862e; }
 .steps { display: flex; flex-wrap: wrap; gap: 2px 0; margin: 4px 0 0; padding: 0; list-style: none; font-size: 0.8125rem; color: var(--color-text-dim); }
 .steps li + li::before { content: "›"; margin: 0 7px; color: var(--color-edge); }
 .faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 10px 18px; }
