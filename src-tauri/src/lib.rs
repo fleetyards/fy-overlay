@@ -162,6 +162,8 @@ pub fn run() {
             squad::events::squad_set_join_events,
             dashboard::dashboard_open,
             dashboard::dashboard_snapshot,
+            dashboard::dashboard_screens,
+            dashboard::dashboard_full_screen,
             holo::holo_ship,
             holo::holo_model,
             holo::holo_body,

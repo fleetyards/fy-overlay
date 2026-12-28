@@ -5,7 +5,7 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { faHandPeace, faPlus, faSliders, faThumbtack, faTriangleExclamation, faCrosshairs } from "@fortawesome/free-solid-svg-icons";
+import { faCompress, faExpand, faHandPeace, faPlus, faSliders, faThumbtack, faTriangleExclamation, faCrosshairs } from "@fortawesome/free-solid-svg-icons";
 import DashBar from "./components/DashBar.vue";
 import HealthRing from "./components/HealthRing.vue";
 import FaIcon from "./components/FaIcon.vue";
@@ -13,7 +13,7 @@ import HeartTrace from "./components/HeartTrace.vue";
 import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
 import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
-import { FOOT_TILES, PANELS, TILES, VIEWS, defaultBoard, readBoard, type Board, type PanelId } from "./lib/board";
+import { FOOT_TILES, PANELS, PRESETS, TILES, VIEWS, defaultBoard, presetBoard, readBoard, type Board, type PanelId, type Preset } from "./lib/board";
 import { level, shieldLevel, shipLabel } from "./lib/ship";
 import {
   connection,
@@ -60,11 +60,46 @@ let before = "";
 function edit() {
   before = JSON.stringify(board.value);
   editing.value = true;
+  void loadScreens();
 }
 function cancelEdit() {
   board.value = readBoard(before);
   editing.value = false;
 }
+// The screen the dashboard fills, kept for the next time it opens; null: a window.
+interface Screen { id: string; width: number; height: number; scale: number; primary: boolean; edge: "wide" | "tall" | null }
+const SCREEN = "fy-overlay.dashboard-screen";
+const screens = ref<Screen[]>([]);
+const fullScreen = ref<string | null>(null);
+const screenError = ref<string | null>(null);
+const screenName = (s: Screen, i: number) => `${s.edge ? "Xeneon Edge" : `Screen ${i + 1}`} · ${s.width}×${s.height}${s.primary ? ", main" : ""}`;
+async function loadScreens() {
+  screens.value = await invoke<Screen[]>("dashboard_screens").catch(() => []);
+}
+async function fill(screen: string | null) {
+  screenError.value = null;
+  try {
+    fullScreen.value = await invoke<string | null>("dashboard_full_screen", { screen });
+  } catch (e) {
+    screenError.value = String(e);
+    return;
+  }
+  try {
+    if (fullScreen.value) localStorage.setItem(SCREEN, fullScreen.value);
+    else localStorage.removeItem(SCREEN);
+  } catch {
+    /* then it lasts until the window closes */
+  }
+}
+/** The preset's layout, sized for a screen of its shape; full screen on one if there is one. */
+async function applyPreset(id: Preset) {
+  const shape = PRESETS.find((p) => p.id === id)!.shape;
+  await loadScreens();
+  const edge = screens.value.find((s) => s.edge === shape);
+  board.value = presetBoard(id, edge ? edge.height / edge.scale : shape === "wide" ? 720 : 2560);
+  if (edge && fullScreen.value !== edge.id) await fill(edge.id);
+}
+
 const hidden = computed(() => PANELS.filter((p) => board.value.cells.some((c) => c.id === p.id && c.hidden)));
 function showPanel(id: PanelId) {
   board.value.cells = board.value.cells.map((c) => (c.id === id ? { ...c, hidden: false } : c));
@@ -348,6 +383,17 @@ onMounted(async () => {
   document.documentElement.classList.add("dashboard");
   unlisten = await listen<DashboardSnapshot>("dashboard", (e) => (snap.value = e.payload));
   snap.value = await invoke<DashboardSnapshot>("dashboard_snapshot");
+  // Back on the screen it filled last time, if that is still connected.
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(SCREEN);
+  } catch {
+    /* none */
+  }
+  if (saved) {
+    await loadScreens();
+    if (screens.value.some((s) => s.id === saved)) await fill(saved);
+  }
 });
 onUnmounted(() => {
   unlisten?.();
@@ -369,6 +415,9 @@ onUnmounted(() => {
       <button class="btn btn--xs" :class="{ active: editing }" :aria-pressed="editing" title="Customize the dashboard" @click="editing ? (editing = false) : edit()">
         <FaIcon :icon="faSliders" />
       </button>
+      <button class="btn btn--xs" :class="{ active: !!fullScreen }" :aria-pressed="!!fullScreen" :title="fullScreen ? 'Leave full screen' : 'Full screen'" @click="fill(fullScreen ? null : 'current')">
+        <FaIcon :icon="fullScreen ? faCompress : faExpand" />
+      </button>
       <button class="btn btn--xs" :class="{ active: onTop }" :aria-pressed="onTop" title="Always on top" @click="toggleTop">
         <FaIcon :icon="faThumbtack" />
       </button>
@@ -386,6 +435,17 @@ onUnmounted(() => {
           <span class="row__label">{{ line.label }}</span>
           <button v-for="t in line.tiles" :key="t" class="chip" :class="board.tilesOff.includes(t) ? 'chip--off' : 'chip--on'" :aria-pressed="!board.tilesOff.includes(t)" @click="toggleTile(t)">{{ t }}</button>
         </div>
+        <div class="edit__line">
+          <span class="row__label">Presets</span>
+          <button v-for="p in PRESETS" :key="p.id" class="chip" @click="applyPreset(p.id)">{{ p.title }}</button>
+          <span class="edit__help">Lays the panels out for the CORSAIR Xeneon Edge, and fills it if it's connected.</span>
+        </div>
+        <div v-if="screens.length > 1 || fullScreen" class="edit__line">
+          <span class="row__label">Screen</span>
+          <button class="chip" :class="fullScreen ? 'chip--off' : 'chip--on'" :aria-pressed="!fullScreen" @click="fill(null)">Window</button>
+          <button v-for="(s, i) in screens" :key="s.id" class="chip" :class="fullScreen === s.id ? 'chip--on' : 'chip--off'" :aria-pressed="fullScreen === s.id" @click="fill(s.id)">{{ screenName(s, i) }}</button>
+        </div>
+        <p v-if="screenError" class="edit__help warn" role="alert">{{ screenError }}</p>
         <div v-if="hidden.length" class="edit__line">
           <span class="row__label">Hidden</span>
           <button v-for="p in hidden" :key="p.id" class="chip" :title="`Show ${p.title}`" @click="showPanel(p.id)"><FaIcon :icon="faPlus" /> {{ p.title }}</button>
@@ -593,6 +653,7 @@ onUnmounted(() => {
 .edit__line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .edit__line .row__label { min-width: 72px; }
 .edit__help { flex: 1; min-width: 220px; font-size: 0.8125rem; color: var(--color-text-dim); }
+.edit__help.warn { margin: 0; color: #ff862e; }
 button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 
 /* The one thing on the page with a glow, in the middle of the stars. */
