@@ -76,7 +76,11 @@ shares the same one. The names only come from members who share where they are.
 Switch it on under **Vitals HUD** or in the tray. It shows while Star Citizen is
 running, in the bottom left corner until you choose **Move**, which also works
 without the game. In the upper half of the screen it grows downwards. Clicks go
-through it. It reads the same telemetry as the game sync and needs no Fleetyards account.
+through it.
+
+In game, the **move key** (Home, changeable under **Vitals HUD**) unlocks it without a mouse
+cursor: the arrow keys move it, Shift for bigger steps, and + and − or the mouse wheel size it
+from 60 to 200 %. Enter or the key again locks it and hands the keyboard back to the game. It reads the same telemetry as the game sync and needs no Fleetyards account.
 
 The game has no event for being revived or hit: the HUD treats a clear rise in
 health while downed or dead as being back up, and shows "Under fire" until 5 seconds after the

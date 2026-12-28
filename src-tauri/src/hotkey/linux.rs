@@ -27,7 +27,7 @@ pub use crate::linux::{is_foreground, take_focus};
 use crate::linux::{wayland, x, X};
 use crate::startup;
 
-use super::{fire, is_new_press, matches, ALT, CAPTURING, CTRL, HELD, MODS, SHIFT, VK};
+use super::{fire, is_new_press, matches, Action, ALT, CAPTURING, CTRL, SHIFT, SLOTS};
 
 /// The X key symbol for a Windows virtual-key code, which is what the settings
 /// page records, and its name.
@@ -104,48 +104,64 @@ fn held_mods(state: KeyButMask) -> u32 {
     on(KeyButMask::CONTROL, CTRL) | on(KeyButMask::SHIFT, SHIFT) | on(KeyButMask::MOD1, ALT)
 }
 
-/// Grabs the current hotkey instead of the one before.
+/// The keys grabbed for each action.
+static GRABBED: Mutex<Vec<(u8, Action)>> = Mutex::new(Vec::new());
+
+/// Grabs the current hotkeys instead of the ones before.
 fn grab(x: &X) -> Option<()> {
     let setup = x.conn.setup();
     x.conn.ungrab_key(0u8, x.root, ModMask::ANY).ok()?;
     let count = setup.max_keycode - setup.min_keycode + 1;
     let map = x.conn.get_keyboard_mapping(setup.min_keycode, count).ok()?.reply().ok()?;
-    let (sym, name) = key(VK.load(Ordering::Relaxed))?;
-    let codes = keycodes(setup.min_keycode, map.keysyms_per_keycode as usize, &map.keysyms, sym);
-    let wanted = MODS.load(Ordering::Relaxed);
+    let mut grabbed = Vec::new();
+    for action in Action::ALL {
+        let slot = &SLOTS[action.index()];
+        let Some((sym, name)) = key(slot.vk.load(Ordering::Relaxed)) else { continue };
+        let codes = keycodes(setup.min_keycode, map.keysyms_per_keycode as usize, &map.keysyms, sym);
+        if !grab_codes(x, &codes, slot.mods.load(Ordering::Relaxed)) {
+            eprintln!("[hotkey] could not grab the key {name}; another program may use it");
+        }
+        grabbed.extend(codes.into_iter().map(|c| (c, action)));
+    }
+    *GRABBED.lock().unwrap() = grabbed;
+    let _ = x.conn.flush();
+    Some(())
+}
+
+/// Whether the plain combination was had.
+fn grab_codes(x: &X, codes: &[u8], wanted: u32) -> bool {
     let mut grabbed = false;
-    for code in codes {
+    for &code in codes {
         // With more modifiers held too: in game they don't matter.
         for mods in (0..8).filter(|m| m & wanted == wanted) {
             // Caps Lock and Num Lock count as modifiers as well.
             for locks in [ModMask::default(), ModMask::LOCK, ModMask::M2, ModMask::LOCK | ModMask::M2] {
                 // The keyboard waits until `press` has decided.
-                let r = x.conn.grab_key(false, x.root, x_mods(mods) | locks, code, GrabMode::ASYNC, GrabMode::SYNC);
+                let Ok(r) = x.conn.grab_key(false, x.root, x_mods(mods) | locks, code, GrabMode::ASYNC, GrabMode::SYNC) else { return false };
                 // Another program may have one of the combinations.
-                grabbed |= r.ok()?.check().is_ok() && mods == wanted;
+                grabbed |= r.check().is_ok() && mods == wanted;
             }
         }
     }
-    if !grabbed {
-        eprintln!("[hotkey] could not grab the key {name}; another program may use it");
-    }
-    let _ = x.conn.flush();
-    Some(())
+    grabbed
 }
 
 /// Takes the hotkey, or passes it on to the window in front.
 fn press(x: &'static X, e: &KeyPressEvent) {
-    let was_held = HELD.load(Ordering::Relaxed);
-    let wanted = MODS.load(Ordering::Relaxed);
-    let ours = !CAPTURING.load(Ordering::Relaxed) && (was_held || matches(held_mods(e.state), wanted, || x.game_in_front()));
+    let action = GRABBED.lock().unwrap().iter().find(|(c, _)| *c == e.detail).map(|(_, a)| *a);
+    let slot = action.map(|a| &SLOTS[a.index()]);
+    let was_held = slot.is_some_and(|s| s.held.load(Ordering::Relaxed));
+    let ours = slot.is_some_and(|s| {
+        !CAPTURING.load(Ordering::Relaxed) && (was_held || matches(held_mods(e.state), s.mods.load(Ordering::Relaxed), || x.game_in_front()))
+    });
     let _ = x.conn.allow_events(if ours { Allow::ASYNC_KEYBOARD } else { Allow::REPLAY_KEYBOARD }, e.time);
     let _ = x.conn.flush();
-    if ours {
-        HELD.store(true, Ordering::Relaxed);
+    if let (true, Some(action), Some(slot)) = (ours, action, slot) {
+        slot.held.store(true, Ordering::Relaxed);
         if !was_held {
             let code = e.detail;
-            std::thread::spawn(move || wait_for_release(x, code));
-            pressed(From::Grab);
+            std::thread::spawn(move || wait_for_release(x, code, action));
+            pressed(From::Grab, action);
         }
     }
 }
@@ -153,14 +169,14 @@ fn press(x: &'static X, e: &KeyPressEvent) {
 /// The key is up once the keyboard says so for a moment. Release events don't
 /// tell: when a press moves the focus, XWayland may send a release and another
 /// press for the key that is still held, or no release at all.
-fn wait_for_release(x: &X, code: u8) {
+fn wait_for_release(x: &X, code: u8, action: Action) {
     let mut up = 0;
     while up < 4 {
         std::thread::sleep(Duration::from_millis(10));
         let Some(keys) = x.conn.query_keymap().ok().and_then(|c| c.reply().ok()) else { break };
         up = if keys.keys[code as usize / 8] & (1 << (code % 8)) == 0 { up + 1 } else { 0 };
     }
-    HELD.store(false, Ordering::Relaxed);
+    SLOTS[action.index()].held.store(false, Ordering::Relaxed);
 }
 
 fn listen(x: &'static X) {
@@ -184,14 +200,15 @@ enum From {
 }
 
 /// On Wayland one press may come both ways; it counts once.
-fn pressed(from: From) {
-    static LAST: Mutex<Option<(From, Instant)>> = Mutex::new(None);
-    let mut last = LAST.lock().unwrap();
+fn pressed(from: From, action: Action) {
+    static LAST: Mutex<[Option<(From, Instant)>; 2]> = Mutex::new([None, None]);
+    let mut all = LAST.lock().unwrap();
+    let last = &mut all[action.index()];
     if last.is_some_and(|(other, at)| other != from && at.elapsed() < Duration::from_millis(150)) {
         return;
     }
     *last = Some((from, Instant::now()));
-    fire();
+    fire(action);
 }
 
 pub fn start(app: &AppHandle) {
@@ -214,7 +231,17 @@ pub fn changed() {
 
 // ---- The portal -----------------------------------------------------------
 
-const SHORTCUT: &str = "search";
+/// The portal's ids for the shortcuts.
+fn shortcut_id(action: Action) -> &'static str {
+    match action {
+        Action::Search => "search",
+        Action::Hud => "hud",
+    }
+}
+
+fn shortcut_action(id: &str) -> Option<Action> {
+    Action::ALL.into_iter().find(|a| shortcut_id(*a) == id)
+}
 
 /// The shortcut the desktop keeps for the overlay.
 #[derive(Clone, Serialize)]
@@ -224,6 +251,8 @@ pub struct DesktopShortcut {
     state: &'static str,
     /// What the desktop calls the key.
     trigger: String,
+    /// ... and the HUD's.
+    hud_trigger: String,
     /// Whether the desktop can open its settings for it.
     configurable: bool,
     /// Does the same from the desktop's own shortcut settings.
@@ -245,18 +274,20 @@ pub fn hotkey_desktop_setup() {
     ASKED.notify_one();
 }
 
-fn set(app: &AppHandle, state: &'static str, trigger: &str, version: u32) {
-    let now = DesktopShortcut { state, trigger: trigger.into(), configurable: version >= 2, command: startup::search_command() };
+fn set(app: &AppHandle, state: &'static str, triggers: [String; 2], version: u32) {
+    let [trigger, hud_trigger] = triggers;
+    let now = DesktopShortcut { state, trigger, hud_trigger, configurable: version >= 2, command: startup::search_command() };
     *DESKTOP.lock().unwrap() = Some(now.clone());
     let _ = app.emit("hotkey-desktop", now);
 }
 
 /// The hotkey in the notation of the XDG shortcuts specification.
-fn trigger() -> Option<String> {
-    let mods = MODS.load(Ordering::Relaxed);
+fn trigger(action: Action) -> Option<String> {
+    let slot = &SLOTS[action.index()];
+    let mods = slot.mods.load(Ordering::Relaxed);
     let names = [(CTRL, "CTRL+"), (SHIFT, "SHIFT+"), (ALT, "ALT+")];
     let held: String = names.iter().filter(|(bit, _)| mods & bit != 0).map(|(_, name)| *name).collect();
-    Some(held + &key(VK.load(Ordering::Relaxed))?.1)
+    Some(held + &key(slot.vk.load(Ordering::Relaxed))?.1)
 }
 
 /// Remembers a "no", so the desktop doesn't ask at every start.
@@ -288,7 +319,7 @@ async fn portal(app: AppHandle) {
     let mut ask = !refused_file(&app).is_some_and(|f| f.exists());
     loop {
         if !ask {
-            set(&app, "off", "", 0);
+            set(&app, "off", Default::default(), 0);
             ASKED.notified().await;
         }
         ask = false;
@@ -303,7 +334,7 @@ async fn portal(app: AppHandle) {
             }
             Err(e) => {
                 eprintln!("[hotkey] no shortcut portal: {e}");
-                return set(&app, "unavailable", "", 0);
+                return set(&app, "unavailable", Default::default(), 0);
             }
         }
     }
@@ -316,31 +347,41 @@ async fn bind(app: &AppHandle) -> ashpd::Result<()> {
     let mut presses = portal.receive_activated().await?;
     let mut releases = portal.receive_deactivated().await?;
     let mut changes = portal.receive_shortcuts_changed().await?;
-    let wanted = NewShortcut::new(SHORTCUT, "Open or close the item search").preferred_trigger(trigger().as_deref());
-    let bound = portal.bind_shortcuts(&session, &[wanted], None, BindShortcutsOptions::default()).await?.response()?;
-    let name = |all: &[Shortcut]| all.iter().find(|s| s.id() == SHORTCUT).map(|s| s.trigger_description().to_string()).unwrap_or_default();
+    let wanted = [
+        NewShortcut::new(shortcut_id(Action::Search), "Open or close the item search").preferred_trigger(trigger(Action::Search).as_deref()),
+        NewShortcut::new(shortcut_id(Action::Hud), "Move and size the vitals HUD").preferred_trigger(trigger(Action::Hud).as_deref()),
+    ];
+    let bound = portal.bind_shortcuts(&session, &wanted, None, BindShortcutsOptions::default()).await?.response()?;
+    let name = |all: &[Shortcut]| {
+        Action::ALL.map(|a| all.iter().find(|s| s.id() == shortcut_id(a)).map(|s| s.trigger_description().to_string()).unwrap_or_default())
+    };
     if let Some(f) = refused_file(app) {
         let _ = std::fs::remove_file(f);
     }
-    set(app, "on", &name(bound.shortcuts()), portal.version());
+    set(app, "on", name(bound.shortcuts()), portal.version());
     // KDE repeats a held shortcut like a key.
     let start = Instant::now();
-    let (mut held, mut last) = (false, 0);
+    let mut held = [(false, 0u32); 2];
     loop {
         tokio::select! {
             press = presses.next() => match press {
                 Some(p) => {
+                    let Some(action) = shortcut_action(p.shortcut_id()) else { continue };
+                    let (was_held, last) = held[action.index()];
                     let now = start.elapsed().as_millis() as u32;
-                    let new = is_new_press(held, last, now);
-                    (held, last) = (true, now);
-                    if new && p.shortcut_id() == SHORTCUT && !CAPTURING.load(Ordering::Relaxed) {
-                        pressed(From::Portal);
+                    held[action.index()] = (true, now);
+                    if is_new_press(was_held, last, now) && !CAPTURING.load(Ordering::Relaxed) {
+                        pressed(From::Portal, action);
                     }
                 }
                 None => return Ok(()),
             },
-            Some(_) = releases.next() => held = false,
-            Some(c) = changes.next() => set(app, "on", &name(c.shortcuts()), portal.version()),
+            Some(r) = releases.next() => {
+                if let Some(action) = shortcut_action(r.shortcut_id()) {
+                    held[action.index()].0 = false;
+                }
+            }
+            Some(c) = changes.next() => set(app, "on", name(c.shortcuts()), portal.version()),
             _ = ASKED.notified() => {
                 if let Err(e) = portal.configure_shortcuts(&session, None, ConfigureShortcutsOptions::default()).await {
                     eprintln!("[hotkey] the desktop's shortcut settings: {e}");

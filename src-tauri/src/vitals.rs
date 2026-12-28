@@ -5,7 +5,11 @@
 //! [`Vitals`] is kept compact and free of anything identifying beyond the ship,
 //! so the same structure can later be shared with a squad.
 //!
-//! Window settings (shown, position) live in `<config>/vitals.json`.
+//! Window settings (shown, position, size) live in `<config>/vitals.json`.
+//!
+//! The HUD hotkey unlocks it and gives it the keyboard, so it can be moved and
+//! sized in game without a mouse cursor (arrow keys, + and −); pressed again,
+//! it locks the HUD and gives the keyboard back to the game.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -25,6 +29,9 @@ const WIDTH: f64 = 280.0;
 const HEIGHT: f64 = 230.0;
 /// Gap to the screen edges in the default position.
 const MARGIN: f64 = 8.0;
+/// How far the HUD can be scaled down and up.
+const MIN_SCALE: f64 = 0.6;
+const MAX_SCALE: f64 = 2.0;
 /// While downed or dead, a rise this many health points above the lowest value counts as back up.
 const REVIVE_MARGIN: f32 = 10.0;
 /// The first health values after a death can still be from before it.
@@ -133,6 +140,15 @@ struct Settings {
     hide_quantum: bool,
     #[serde(default)]
     show_place: bool,
+    /// 1 is the HUD's own size; `None` from before it could be scaled.
+    #[serde(default)]
+    scale: Option<f64>,
+}
+
+/// Within the limits, in steps of 5 %.
+fn clamp_scale(scale: f64) -> f64 {
+    let s = if scale.is_finite() { scale } else { 1.0 };
+    ((s * 20.0).round() / 20.0).clamp(MIN_SCALE, MAX_SCALE)
 }
 
 #[derive(Default)]
@@ -162,6 +178,11 @@ struct State {
     /// Star Citizen is running: the HUD only shows then.
     game: bool,
     settings: Settings,
+    /// The page's content height in CSS pixels, as it last said.
+    content: f64,
+    /// The window that had the keyboard before the HUD hotkey took it.
+    #[cfg(windows)]
+    gave_focus: Option<isize>,
 }
 
 /// How far the arrival has to move before the HUD hears of it.
@@ -295,6 +316,7 @@ fn current_anchor(w: &WebviewWindow, from_top: bool) -> Option<Anchor> {
 
 /// Makes the window as tall as its content, `height` CSS pixels.
 fn fit(w: &WebviewWindow, height: f64) -> Option<()> {
+    with(|s| s.content = height);
     // While it is being moved, the window itself says where it belongs.
     let anchor = if locked() { with(|s| s.anchor)? } else { current_anchor(w, from_top()) }?;
     place(w, anchor, height)
@@ -309,7 +331,8 @@ fn place(w: &WebviewWindow, anchor: Anchor, height: f64) -> Option<()> {
         .flatten()
         .or_else(|| w.current_monitor().ok().flatten())
         .or_else(|| w.primary_monitor().ok().flatten())?;
-    let px = |css: f64| (css * monitor.scale_factor()).round() as i32;
+    let factor = monitor.scale_factor() * scale();
+    let px = |css: f64| (css * factor).round() as i32;
     let top = anchor.top(px(height), span(&monitor));
     put(w, anchor.x, top, px(WIDTH), px(height))
 }
@@ -384,7 +407,7 @@ pub fn start(app: &AppHandle) {
         .unwrap_or_default();
     let _ = HUD.set(Window {
         app: app.clone(),
-        state: Mutex::new(State { locked: true, settings, ..Default::default() }),
+        state: Mutex::new(State { locked: true, settings, content: HEIGHT, ..Default::default() }),
     });
     tauri::async_runtime::spawn(async {
         // At most 5 updates a second: enough for a bar, cheap for the webview.
@@ -579,6 +602,8 @@ fn open(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     #[cfg(target_os = "linux")]
     crate::linux::float(&w, locked());
+    // Zoom scales everything on the page alike; the window is sized to match.
+    let _ = w.set_zoom(scale());
     let anchor = saved_anchor(app);
     with(|s| s.anchor = anchor);
     if let Some(anchor) = anchor {
@@ -624,6 +649,63 @@ pub fn shown() -> bool {
 
 pub fn locked() -> bool {
     with(|s| s.locked).unwrap_or(true)
+}
+
+/// How much bigger than its own size the HUD is drawn.
+pub fn scale() -> f64 {
+    clamp_scale(with(|s| s.settings.scale).flatten().unwrap_or(1.0))
+}
+
+/// Draws the HUD `scale` times its own size; remembered across starts.
+pub fn set_scale(app: &AppHandle, scale: f64) -> f64 {
+    let scale = clamp_scale(scale);
+    with(|s| s.settings.scale = Some(scale));
+    save_settings();
+    if let Some(w) = app.get_webview_window(WINDOW) {
+        let _ = w.set_zoom(scale);
+        let anchor = if locked() { with(|s| s.anchor).flatten() } else { current_anchor(&w, from_top()) };
+        if let (Some(anchor), Some(content)) = (anchor, with(|s| s.content)) {
+            place(&w, anchor, content);
+        }
+    }
+    let _ = app.emit_to(WINDOW, "vitals-scale", scale);
+    crate::window::changed(app);
+    scale
+}
+
+/// The HUD hotkey: unlocks the HUD and gives it the keyboard, or locks it again.
+pub fn hotkey(app: &AppHandle) {
+    if !shown() {
+        return;
+    }
+    if !locked() {
+        return set_locked(app, true);
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+        let before = unsafe { GetForegroundWindow() } as isize;
+        with(|s| s.gave_focus = (before != 0).then_some(before));
+    }
+    set_locked(app, false);
+    if let Some(w) = app.get_webview_window(WINDOW) {
+        crate::hotkey::take_focus(&w);
+        let _ = w.set_focus();
+    }
+}
+
+/// Back to the window the HUD hotkey took the keyboard from, the game.
+fn give_focus_back(w: &WebviewWindow) {
+    #[cfg(windows)]
+    if let Some(before) = with(|s| s.gave_focus.take()).flatten() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+        // Only while the HUD still has it: the player may have gone elsewhere.
+        if crate::hotkey::is_foreground(w) {
+            unsafe { SetForegroundWindow(before as _) };
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = w;
 }
 
 /// The HUD is on screen when it is switched on and the game is running, or
@@ -680,6 +762,7 @@ pub fn set_locked(app: &AppHandle, locked: bool) {
             if let Some(anchor) = current_anchor(&w, from_top()) {
                 save_anchor(app, anchor);
             }
+            give_focus_back(&w);
         }
         #[cfg(target_os = "linux")]
         if locked != was_locked {
@@ -720,6 +803,28 @@ pub fn vitals_from_top() -> bool {
 #[tauri::command(async)]
 pub fn vitals_lock(app: AppHandle) {
     set_locked(&app, true);
+}
+
+#[tauri::command]
+pub fn vitals_scale() -> f64 {
+    scale()
+}
+
+#[tauri::command(async)]
+pub fn vitals_set_scale(app: AppHandle, scale: f64) -> f64 {
+    set_scale(&app, scale)
+}
+
+/// Moves the unlocked HUD by `dx`, `dy` CSS pixels, for the arrow keys.
+#[tauri::command]
+pub fn vitals_nudge(app: AppHandle, dx: f64, dy: f64) {
+    if locked() {
+        return;
+    }
+    let Some(w) = app.get_webview_window(WINDOW) else { return };
+    let (Ok(p), Ok(factor)) = (w.outer_position(), w.scale_factor()) else { return };
+    let step = |css: f64| (css.clamp(-500.0, 500.0) * factor).round() as i32;
+    let _ = w.set_position(tauri::PhysicalPosition::new(p.x + step(dx), p.y + step(dy)));
 }
 
 #[cfg(test)]
@@ -835,6 +940,15 @@ mod tests {
         assert_eq!(label(&["Stanton", "ArcCorp", "Area18"]).as_deref(), Some("Area18 · ArcCorp"));
         assert_eq!(label(&["Stanton", "", "Stanton"]).as_deref(), Some("Stanton"));
         assert_eq!(label(&[]), None);
+    }
+
+    #[test]
+    fn scales_in_steps_within_limits() {
+        assert_eq!(clamp_scale(1.0), 1.0);
+        assert_eq!(clamp_scale(1.13), 1.15);
+        assert_eq!(clamp_scale(0.1), MIN_SCALE);
+        assert_eq!(clamp_scale(9.0), MAX_SCALE);
+        assert_eq!(clamp_scale(f64::NAN), 1.0);
     }
 
     #[test]

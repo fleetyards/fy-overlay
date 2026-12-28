@@ -59,7 +59,9 @@ pub(crate) fn update_tray_vitals(app: &AppHandle) {
     if let Some(items) = app.try_state::<VitalsItems>() {
         let _ = items.0.set_checked(vitals::shown());
         let _ = items.1.set_enabled(vitals::shown());
-        let _ = items.1.set_text(if vitals::locked() { "Move vitals HUD" } else { "Lock vitals HUD" });
+        let key = hotkey::label_of(hotkey::Action::Hud);
+        let text = if vitals::locked() { "Move vitals HUD" } else { "Lock vitals HUD" };
+        let _ = items.1.set_text(if key.is_empty() { text.to_string() } else { format!("{text} ({key})") });
     }
     window::changed(app);
 }
@@ -183,7 +185,10 @@ pub fn run() {
             vitals::vitals_locked,
             vitals::vitals_lock,
             vitals::vitals_fit,
-            vitals::vitals_from_top
+            vitals::vitals_from_top,
+            vitals::vitals_scale,
+            vitals::vitals_set_scale,
+            vitals::vitals_nudge
         ])
         .setup(move |app| {
             #[cfg(target_os = "linux")]

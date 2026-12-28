@@ -8,6 +8,7 @@ export interface AppSettings {
   hudLocked: boolean;
   hudQuantum: boolean;
   hudPlace: boolean;
+  hudScale: number;
 }
 
 // Mirrors hotkey::Hotkey.
@@ -19,10 +20,20 @@ export interface Hotkey {
   label: string;
 }
 
+// Mirrors hotkey::Action.
+export type HotkeyAction = "search" | "hud";
+
+// The "hotkey" event.
+export interface HotkeyChange {
+  action: HotkeyAction;
+  hotkey: Hotkey | null;
+}
+
 // Mirrors DesktopShortcut in src-tauri/src/hotkey/linux.rs.
 export interface DesktopShortcut {
   state: "unavailable" | "off" | "on";
   trigger: string;
+  hudTrigger: string;
   configurable: boolean;
   command: string;
 }

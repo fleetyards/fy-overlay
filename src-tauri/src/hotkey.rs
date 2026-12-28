@@ -1,11 +1,12 @@
-//! The overlay hotkey. How a key reaches the overlay while the game has the
+//! The overlay's hotkeys: one opens the quick search, one unlocks the vitals
+//! HUD to move and size it. How a key reaches the overlay while the game has the
 //! focus differs: a low-level keyboard hook on Windows (hotkey/windows.rs), a
 //! key grab and the desktop's shortcut portal on Linux (hotkey/linux.rs).
 //!
 //! The default is Insert: a single key without modifiers, because Ctrl, Shift
 //! and Alt are all bound in game (crouch, sprint, free look), so holding one
 //! for a chord already triggers the game action. Insert has no binding in
-//! Star Citizen's defaultProfile.xml.
+//! Star Citizen's defaultProfile.xml. The HUD key defaults to Home, next to it.
 
 use std::fs;
 use std::path::PathBuf;
@@ -45,6 +46,39 @@ impl Default for Hotkey {
     }
 }
 
+/// What a hotkey does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    /// Opens or closes the quick search.
+    #[default]
+    Search,
+    /// Unlocks the vitals HUD to move and size it, or locks it again.
+    Hud,
+}
+
+impl Action {
+    pub const ALL: [Action; 2] = [Action::Search, Action::Hud];
+
+    pub(crate) fn index(self) -> usize {
+        self as usize
+    }
+
+    fn file(self) -> &'static str {
+        match self {
+            Action::Search => "hotkey.json",
+            Action::Hud => "hud-hotkey.json",
+        }
+    }
+
+    fn default_key(self) -> Hotkey {
+        match self {
+            Action::Search => Hotkey::default(),
+            Action::Hud => Hotkey { vk: 0x24, label: "Home".into(), ..Hotkey::default() },
+        }
+    }
+}
+
 const CTRL: u32 = 1;
 const SHIFT: u32 = 2;
 const ALT: u32 = 4;
@@ -60,32 +94,53 @@ impl Hotkey {
 /// release in between never arrived.
 const REPEAT_MS: u32 = 1200;
 
-// Read by the hook callback, which must stay fast and lock free.
-static VK: AtomicU32 = AtomicU32::new(0x2D);
-static MODS: AtomicU32 = AtomicU32::new(0);
+/// One hotkey, as the hook callback reads it: it must stay fast and lock free.
+pub(crate) struct Slot {
+    /// 0: no key.
+    pub(crate) vk: AtomicU32,
+    pub(crate) mods: AtomicU32,
+    /// The key is held; ignores auto-repeat and swallows the matching key-up.
+    pub(crate) held: AtomicBool,
+    /// When the key last went down or repeated, in the hook's milliseconds.
+    pub(crate) last_down: AtomicU32,
+}
+
+impl Slot {
+    const fn new(vk: u32) -> Self {
+        Slot { vk: AtomicU32::new(vk), mods: AtomicU32::new(0), held: AtomicBool::new(false), last_down: AtomicU32::new(0) }
+    }
+}
+
+/// By [`Action::index`].
+pub(crate) static SLOTS: [Slot; 2] = [Slot::new(0x2D), Slot::new(0x24)];
 /// While the settings ask for a new key, the hook lets every key through.
 static CAPTURING: AtomicBool = AtomicBool::new(false);
-/// The hotkey is held; ignores auto-repeat and swallows the matching key-up.
-static HELD: AtomicBool = AtomicBool::new(false);
 /// The hook only signals this channel: Windows silently removes a low-level
-/// hook whose callback is ever too slow, so the toggle runs elsewhere.
-static PRESSED: OnceLock<Mutex<Sender<()>>> = OnceLock::new();
-static CURRENT: Mutex<Option<Hotkey>> = Mutex::new(None);
+/// hook whose callback is ever too slow, so the action runs elsewhere.
+static PRESSED: OnceLock<Mutex<Sender<Action>>> = OnceLock::new();
+static CURRENT: Mutex<[Option<Hotkey>; 2]> = Mutex::new([None, None]);
 
-fn settings_file(app: &AppHandle) -> Option<PathBuf> {
-    crate::sync::file(app, true, "hotkey.json")
+fn settings_file(app: &AppHandle, action: Action) -> Option<PathBuf> {
+    crate::sync::file(app, true, action.file())
 }
 
-fn apply(key: &Hotkey) {
-    VK.store(key.vk, Ordering::Relaxed);
-    MODS.store(key.mods(), Ordering::Relaxed);
-    *CURRENT.lock().unwrap() = Some(key.clone());
+/// `None` takes the key away; only the HUD can be without one.
+fn apply(action: Action, key: Option<&Hotkey>) {
+    let slot = &SLOTS[action.index()];
+    slot.vk.store(key.map_or(0, |k| k.vk), Ordering::Relaxed);
+    slot.mods.store(key.map_or(0, |k| k.mods()), Ordering::Relaxed);
+    CURRENT.lock().unwrap()[action.index()] = key.cloned();
 }
 
-/// Opens or closes the quick search.
-pub(crate) fn fire() {
+/// The action whose key is `vk`, if any.
+pub(crate) fn action_for(vk: u32) -> Option<Action> {
+    Action::ALL.into_iter().find(|a| vk != 0 && SLOTS[a.index()].vk.load(Ordering::Relaxed) == vk)
+}
+
+/// Runs the hotkey's action.
+pub(crate) fn fire(action: Action) {
     if let Some(tx) = PRESSED.get() {
-        let _ = tx.lock().unwrap().send(());
+        let _ = tx.lock().unwrap().send(action);
     }
 }
 
@@ -101,32 +156,51 @@ fn is_new_press(was_held: bool, last: u32, now: u32) -> bool {
     !was_held || now.wrapping_sub(last) > REPEAT_MS
 }
 
-/// Loads the saved hotkey and starts listening for it.
+/// What a key file holds: a key, or `null` for none (the HUD only).
+fn load(app: &AppHandle, action: Action) -> Option<Hotkey> {
+    let saved = settings_file(app, action).and_then(|f| fs::read_to_string(f).ok());
+    match saved.and_then(|s| serde_json::from_str::<Option<Hotkey>>(&s).ok()) {
+        Some(None) if action == Action::Hud => None,
+        Some(Some(key)) => Some(key),
+        _ => Some(action.default_key()),
+    }
+}
+
+/// Loads the saved hotkeys and starts listening for them.
 pub fn install(app: &AppHandle) {
-    let key = settings_file(app)
-        .and_then(|f| fs::read_to_string(f).ok())
-        .and_then(|s| serde_json::from_str::<Hotkey>(&s).ok())
-        .unwrap_or_default();
-    apply(&key);
+    for action in Action::ALL {
+        apply(action, load(app, action).as_ref());
+    }
     let (tx, rx) = channel();
     let _ = PRESSED.set(Mutex::new(tx));
     let main = app.clone();
     std::thread::spawn(move || {
-        for () in rx {
+        for action in rx {
             let handle = main.clone();
-            let _ = main.run_on_main_thread(move || crate::toggle(&handle));
+            match action {
+                Action::Search => {
+                    let _ = main.run_on_main_thread(move || crate::toggle(&handle));
+                }
+                // Can create the HUD window, so not on the main thread.
+                Action::Hud => crate::vitals::hotkey(&handle),
+            }
         }
     });
     sys::start(app);
 }
 
+/// The key's name, or "" without one.
+pub fn label_of(action: Action) -> String {
+    CURRENT.lock().unwrap()[action.index()].as_ref().map(|k| k.label.clone()).unwrap_or_default()
+}
+
 pub fn label() -> String {
-    CURRENT.lock().unwrap().clone().unwrap_or_default().label
+    label_of(Action::Search)
 }
 
 #[tauri::command]
-pub fn get_hotkey() -> Hotkey {
-    CURRENT.lock().unwrap().clone().unwrap_or_default()
+pub fn get_hotkey(action: Option<Action>) -> Option<Hotkey> {
+    CURRENT.lock().unwrap()[action.unwrap_or_default().index()].clone()
 }
 
 /// Pauses the hotkey while the settings record a new one.
@@ -135,22 +209,31 @@ pub fn capture_hotkey(active: bool) {
     CAPTURING.store(active, Ordering::Relaxed);
 }
 
+/// Sets the key for `action` (the quick search without one); `None` takes the
+/// HUD's away.
 #[tauri::command]
-pub fn set_hotkey(app: AppHandle, hotkey: Hotkey) -> Result<Hotkey, String> {
-    if hotkey.vk == 0 || hotkey.vk > 0xFE || !sys::supported(hotkey.vk) {
-        return Err("unsupported key".into());
-    }
-    apply(&hotkey);
-    sys::changed();
+pub fn set_hotkey(app: AppHandle, hotkey: Option<Hotkey>, action: Option<Action>) -> Result<Option<Hotkey>, String> {
+    let action = action.unwrap_or_default();
     CAPTURING.store(false, Ordering::Relaxed);
-    if let Some(file) = settings_file(&app) {
+    match &hotkey {
+        None if action == Action::Search => return Err("the quick search needs a key".into()),
+        Some(k) if k.vk == 0 || k.vk > 0xFE || !sys::supported(k.vk) => return Err("unsupported key".into()),
+        Some(k) if action_for(k.vk).is_some_and(|a| a != action) => {
+            return Err(format!("{} is already the key for the other shortcut", k.label));
+        }
+        _ => {}
+    }
+    apply(action, hotkey.as_ref());
+    sys::changed();
+    if let Some(file) = settings_file(&app, action) {
         if let Some(dir) = file.parent() {
             fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         fs::write(&file, serde_json::to_string_pretty(&hotkey).unwrap()).map_err(|e| e.to_string())?;
     }
     crate::update_tray_label(&app);
-    let _ = app.emit("hotkey", &hotkey);
+    crate::update_tray_vitals(&app);
+    let _ = app.emit("hotkey", serde_json::json!({ "action": action, "hotkey": hotkey }));
     Ok(hotkey)
 }
 

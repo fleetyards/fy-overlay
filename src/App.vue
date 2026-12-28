@@ -13,7 +13,7 @@ import ItemCard from "./components/ItemCard.vue";
 import ResultLabel from "./components/ResultLabel.vue";
 import CompareView from "./components/CompareView.vue";
 import SquadPanel from "./components/SquadPanel.vue";
-import type { Hotkey } from "./lib/settings";
+import type { Hotkey, HotkeyChange } from "./lib/settings";
 import { useUpdate } from "./lib/update";
 
 const channel = ref<Channel>(readPref("channel", "live") as Channel);
@@ -196,7 +196,9 @@ watch(
 onMounted(async () => {
   window.addEventListener("keydown", onHotkey, true);
   hotkey.value = await invoke<Hotkey>("get_hotkey");
-  await listen<Hotkey>("hotkey", (e) => (hotkey.value = e.payload));
+  await listen<HotkeyChange>("hotkey", (e) => {
+    if (e.payload.action === "search" && e.payload.hotkey) hotkey.value = e.payload.hotkey;
+  });
   await listen("overlay-shown", () => {
     input.value?.focus();
     input.value?.select();

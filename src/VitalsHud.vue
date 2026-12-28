@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // The vitals HUD window (src-tauri/src/vitals.rs): the player's own health,
 // oxygen and condition, and the hull and shields of their ship. Click-through
-// while locked; tray → "Move vitals HUD" unlocks it for dragging.
+// while locked; the HUD hotkey or tray → "Move vitals HUD" unlocks it. Unlocked,
+// it can be dragged, or moved and sized from the keyboard without a cursor.
 import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { faBurst, faDroplet, faHeartPulse, faTemperatureHalf, faTowerBroadcast, faUtensils } from "@fortawesome/free-solid-svg-icons";
+import { faBurst, faDroplet, faHeartPulse, faMinus, faPlus, faTemperatureHalf, faTowerBroadcast, faUtensils } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./components/FaIcon.vue";
 import HudGauge from "./components/HudGauge.vue";
 import HudEvent from "./components/HudEvent.vue";
@@ -123,6 +124,33 @@ const trouble = computed(() => {
 
 const squad = shallowRef<SquadStatus | null>(null);
 
+// Size, 1 being the HUD's own; the window follows it.
+const scale = ref(1);
+const STEP = 0.05;
+const resizeBy = async (by: number) => (scale.value = await invoke<number>("vitals_set_scale", { scale: scale.value + by }));
+const resetSize = async () => (scale.value = await invoke<number>("vitals_set_scale", { scale: 1 }));
+
+// Unlocked by the hotkey, the HUD has the keyboard but no cursor in game.
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+function onKey(e: KeyboardEvent) {
+  if (locked.value || e.ctrlKey || e.altKey || e.metaKey) return;
+  const arrow = ARROWS[e.key];
+  if (arrow) {
+    const step = e.shiftKey ? 50 : 10;
+    invoke("vitals_nudge", { dx: arrow[0] * step, dy: arrow[1] * step });
+  } else if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") resizeBy(STEP);
+  else if (e.key === "-" || e.code === "NumpadSubtract") resizeBy(-STEP);
+  else if (e.key === "0" || e.code === "Numpad0") resetSize();
+  else if (e.key === "Enter" || e.key === "Escape") invoke("vitals_lock");
+  else return;
+  e.preventDefault();
+}
+function onWheel(e: WheelEvent) {
+  if (locked.value || !e.deltaY) return;
+  e.preventDefault();
+  resizeBy(e.deltaY < 0 ? STEP : -STEP);
+}
+
 // The window is as tall as this page's content. It grows upwards, or downwards
 // in the upper half of the screen; what comes and goes is on the growing side.
 const hud = useTemplateRef<HTMLElement>("hud");
@@ -141,6 +169,10 @@ onMounted(async () => {
   unlisten.push(await listen<boolean>("vitals-locked", (e) => (locked.value = e.payload)));
   unlisten.push(await listen<SquadStatus>("squad-status", (e) => (squad.value = e.payload)));
   unlisten.push(await listen<boolean>("vitals-from-top", (e) => (fromTop.value = e.payload)));
+  unlisten.push(await listen<number>("vitals-scale", (e) => (scale.value = e.payload)));
+  window.addEventListener("keydown", onKey);
+  window.addEventListener("wheel", onWheel, { passive: false });
+  scale.value = await invoke<number>("vitals_scale");
   squad.value = await invoke<SquadStatus>("squad_status");
   latest.value = await invoke<Vitals>("vitals_snapshot");
   locked.value = await invoke<boolean>("vitals_locked");
@@ -150,6 +182,8 @@ onMounted(async () => {
 });
 onUnmounted(() => {
   unlisten.forEach((u) => u());
+  window.removeEventListener("keydown", onKey);
+  window.removeEventListener("wheel", onWheel);
   clearInterval(timer);
   resize.disconnect();
 });
@@ -158,8 +192,16 @@ onUnmounted(() => {
 <template>
   <div ref="hud" class="hud" :class="{ 'hud--unlocked': !locked, 'hud--from-top': fromTop }" @mousedown="drag">
     <div v-if="!locked" class="hud__move">
-      <span class="caps">Drag to move</span>
-      <button class="hud__done caps" @click="invoke('vitals_lock')">Done</button>
+      <div class="hud__bar">
+        <span class="hud__size">
+          <span class="caps">Size</span>
+          <button class="hud__step" title="Smaller (−)" :disabled="scale <= 0.6" @click="resizeBy(-STEP)"><FaIcon :icon="faMinus" /></button>
+          <button class="hud__pct" title="Own size (0)" @click="resetSize">{{ Math.round(scale * 100) }}%</button>
+          <button class="hud__step" title="Bigger (+)" :disabled="scale >= 2" @click="resizeBy(STEP)"><FaIcon :icon="faPlus" /></button>
+        </span>
+        <button class="hud__done caps" @click="invoke('vitals_lock')">Done</button>
+      </div>
+      <p class="hud__keys">Drag or use the arrow keys · + and − size it · Enter when done</p>
     </div>
 
     <div class="plate" :class="trouble && `plate--${trouble}`">
@@ -229,10 +271,23 @@ onUnmounted(() => {
 .opaque .plate { border-radius: 0; }
 .hud p { margin: 0; }
 
-.hud__move { display: flex; align-items: center; justify-content: space-between; padding: 5px 6px 5px 14px; }
+.hud__move { display: grid; gap: 4px; padding: 5px 6px 7px 14px; }
+.hud__bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hud__keys { font-size: 11px; line-height: 13px; color: var(--hud-dim); }
+.hud__size { display: flex; align-items: center; gap: 2px; }
+.hud__size .caps { margin-right: 8px; }
+.hud__step,
+.hud__pct { height: 26px; padding: 0 7px; font: inherit; font-size: 12px; color: var(--hud-ink); background: rgb(122 130 136 / 0.2); border: 0; border-radius: 6px; cursor: pointer; }
+.hud__pct { min-width: 46px; font-variant-numeric: tabular-nums; }
+.hud__step:hover:not(:disabled),
+.hud__pct:hover { background: rgb(122 130 136 / 0.35); }
+.hud__step:disabled { opacity: 0.4; cursor: default; }
+.hud__step .fa-icon { font-size: 10px; }
 .hud__done { padding: 6px 12px; color: #fff; background: #3071a9; border: 0; border-radius: 8px; cursor: pointer; }
 .hud__done:hover { background: #245682; }
-.hud__done:focus-visible { outline: 2px solid var(--hud-ink); }
+.hud__done:focus-visible,
+.hud__step:focus-visible,
+.hud__pct:focus-visible { outline: 2px solid var(--hud-ink); }
 
 .plate {
   position: relative;
