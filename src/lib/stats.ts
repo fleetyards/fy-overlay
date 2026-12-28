@@ -11,6 +11,14 @@ export interface Row {
 
 const MAX_ARRAY = 12;
 
+// Keys whose subtree is layout or bookkeeping, not something a player reads:
+// hold positions, attachment hardpoints, grid cells, fleetchart offsets.
+const NOISE = new Set([
+  "position", "orientation", "placedIn", "source", "editable", "hardpoints", "gridCells",
+  "fleetchartOffsetBeam", "fleetchartOffsetLength", "cargoHolds", "hullParts", "hullDoors",
+  "powerRanges", "servicingAreas", "storageContainers", "weaponRacks", "aimAssist",
+]);
+
 /** Flattens an item's stats into labelled rows; arrays of objects become "name" rows when possible. */
 export function flatten(item: Item): Row[] {
   const rows: Row[] = [];
@@ -25,7 +33,7 @@ export function flatten(item: Item): Row[] {
     }
     if (typeof value === "object") {
       for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-        if (k === "name" && path.length) continue;
+        if ((k === "name" && path.length) || NOISE.has(k)) continue;
         walk(v, [...path, k]);
       }
       return;
@@ -70,7 +78,7 @@ export function sum(item: Item, path: string): number | undefined {
 const LOWER_IS_BETTER = [
   /heat/, /signature/, /^em$/, /^ir$/, /^cs$/, /consumption/, /draw/, /spread/, /recoil/,
   /cooldown/, /delay/, /spool/, /timetill/, /overheatfixtime/, /reload/, /mass/, /^volume$/,
-  /cost/, /charge.*time/, /falloff/, /^weight$/, /fueluse/, /fuelrequirement/, /calibration/,
+  /cost/, /fee/, /minutes/, /^secondsto/, /charge.*time/, /falloff/, /^weight$/, /fueluse/, /fuelrequirement/, /calibration/,
   /radiationscrubrate/,
 ];
 // Stats that are not better or worse (dimensions, counts that depend on the design).

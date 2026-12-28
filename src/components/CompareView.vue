@@ -58,10 +58,10 @@ function deltaClass(path: string, a: Value | undefined, b: Value | undefined) {
           <tr v-for="h in heads" :key="h.key">
             <th class="rail">{{ h.label }}</th>
             <td :class="cell(h.key, h.a, h.b)">
-              <span class="cmp-value">{{ format(h.a) }}<span v-if="h.unit && h.a !== undefined" class="unit">{{ h.unit }}</span></span>
+              <span class="cmp-value">{{ h.aText ?? format(h.a) }}<span v-if="h.unit && h.a !== undefined && !h.aText" class="unit">{{ h.unit }}</span></span>
             </td>
             <td :class="cell(h.key, h.b, h.a)">
-              <span class="cmp-value">{{ format(h.b) }}<span v-if="h.unit && h.b !== undefined" class="unit">{{ h.unit }}</span></span>
+              <span class="cmp-value">{{ h.bText ?? format(h.b) }}<span v-if="h.unit && h.b !== undefined && !h.bText" class="unit">{{ h.unit }}</span></span>
             </td>
             <td class="delta" :class="deltaClass(h.key, h.a, h.b)">{{ delta(h.a, h.b) }}</td>
           </tr>
