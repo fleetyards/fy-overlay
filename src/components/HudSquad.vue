@@ -10,7 +10,7 @@ export type HudMember = ReturnType<typeof memberView> & { values: { key: string;
 // used: one line each with every value in a fixed column, or a grid of small
 // cells for a large squad.
 import { computed, ref, watch } from "vue";
-import { faBurst } from "@fortawesome/free-solid-svg-icons";
+import { faBurst, faServer } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
 import HudRaid from "./HudRaid.vue";
 
@@ -22,7 +22,9 @@ const MAX_ROWS = 9;
 const MAX_CELLS = 40;
 
 const others = computed(() =>
-  (props.squad.squad?.members ?? []).filter((m) => m.id !== props.squad.me && m.status).map((m) => memberView(m, props.now)),
+  (props.squad.squad?.members ?? [])
+    .filter((m) => m.id !== props.squad.me && m.status)
+    .map((m) => memberView(m, props.now, props.squad.shard)),
 );
 
 // Back to lines only at one below the limit, or one member coming and going
@@ -73,6 +75,7 @@ const num = (v: number | null) => (v === null ? "–" : Math.round(v * 100));
         <div v-for="m in g.members" :key="m.id" class="mate" :class="{ 'mate--quiet': m.quiet }">
           <span class="mate__name" :class="{ 'is-bad': m.underFire && !m.needsHelp }">
             <FaIcon v-if="m.underFire && !m.needsHelp" :icon="faBurst" class="mate__fire" /> {{ m.name }}
+            <FaIcon v-if="m.sameServer === false" :icon="faServer" class="mate__away is-warn" title="On another server" />
           </span>
           <span v-if="m.quiet" class="mate__state mate__state--all">{{ m.state.text }}</span>
           <template v-else>
@@ -94,6 +97,7 @@ const num = (v: number | null) => (v === null ? "–" : Math.round(v * 100));
 
 <style scoped>
 .mates { display: grid; gap: 9px; }
+.mate__away { margin-left: 4px; font-size: 10px; }
 .crew { display: grid; gap: 7px; }
 .crew__head,
 .mate {

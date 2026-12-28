@@ -55,7 +55,7 @@ const shareHint = computed(() => {
   if (!s.game) return "On: your squad sees your status once you're in game.";
   if (!s.playing) return "On, but the game isn't sending your status right now.";
   if (s.link !== "live") return "On, waiting for the connection.";
-  return "Your squad sees your condition, health, oxygen, pulse, ship, hull and shields, and the time left in a quantum jump.";
+  return "Your squad sees your condition, health, oxygen, pulse, ship, hull and shields, your server, and the time left in a quantum jump.";
 });
 
 const link = computed(() => {
@@ -71,7 +71,7 @@ const place = computed(() => {
 
 const percent = (v: number | null) => (v === null ? "–" : `${Math.round(v * 100)} %`);
 const rows = computed(() =>
-  (status.value?.squad?.members ?? []).map((m) => ({ ...memberView(m, now.value), me: m.id === status.value?.me })),
+  (status.value?.squad?.members ?? []).map((m) => ({ ...memberView(m, now.value, status.value?.shard), me: m.id === status.value?.me })),
 );
 const groups = computed(() => byShip(rows.value));
 
@@ -122,11 +122,12 @@ onUnmounted(() => {
             <th>Ship</th>
             <th class="num">Hull</th>
             <th class="num">Shields</th>
+            <th>Server</th>
           </tr>
         </thead>
         <tbody v-for="g in groups" :key="g.key">
           <tr class="ship">
-            <th colspan="6" scope="rowgroup">
+            <th colspan="7" scope="rowgroup">
               {{ g.label }}
               <span v-if="g.key" class="sub">{{ g.aboard }} of {{ g.members.length }} aboard</span>
             </th>
@@ -134,7 +135,7 @@ onUnmounted(() => {
           <tr v-for="m in g.members" :key="m.id" :class="{ quiet: m.quiet }">
             <td class="name" :title="m.name">{{ m.name }}<span v-if="m.me" class="sub"> (you)</span>
               <div v-if="m.jump" class="where"><span class="where__name">{{ m.jump.to ? `To ${m.jump.to}` : "Quantum travel" }}</span><span>{{ m.jump.left }}</span></div>
-              <div v-else-if="m.place" class="where"><span class="where__name">{{ m.place }}</span></div>
+              <div v-else-if="m.place" class="where" :title="m.placePath ?? undefined"><span class="where__name">{{ m.place }}</span></div>
             </td>
             <td><span class="pill" :class="`pill--${m.state.tone}`">{{ m.state.text }}</span></td>
             <td class="num">{{ percent(m.health) }}</td>
@@ -142,6 +143,11 @@ onUnmounted(() => {
             <td v-else>{{ !m.shared ? "–" : m.onFoot ? "On foot" : "Aboard" }}</td>
             <td class="num">{{ percent(m.hull) }}</td>
             <td class="num">{{ percent(m.shields) }}</td>
+            <td>
+              <span v-if="!m.me && m.sameServer" class="server server--same">Yours</span>
+              <span v-else-if="!m.me && m.sameServer === false" class="server server--other">Another</span>
+              <span v-else class="sub">–</span>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -158,7 +164,7 @@ onUnmounted(() => {
 
     <template v-else>
       <p class="squad__block sub">
-        In a squad, the others see your live status while you play: condition, health, oxygen, pulse, ship and the time left in a quantum jump<template
+        In a squad, the others see your live status while you play: condition, health, oxygen, pulse, ship, your server and the time left in a quantum jump<template
           v-if="status.shareLocation"
           >, and where you are and are going</template
         >. You can switch that off at any time.
@@ -257,6 +263,10 @@ onUnmounted(() => {
 .members th:nth-child(4) { width: 112px; }
 .members th:nth-child(5) { width: 58px; }
 .members th:nth-child(6) { width: 78px; }
+.members th:nth-child(7) { width: 80px; }
+.server { font-weight: 600; }
+.server--same { color: #8fd18f; }
+.server--other { color: #ffa25c; }
 .members td { height: 34px; padding: 0 8px 0 0; border-top: 1px solid var(--color-edge-faint); white-space: nowrap; }
 .members .ship th { padding-top: 14px; font-family: var(--orbitron); font-size: 12px; letter-spacing: 0.06em; color: var(--color-lifted); }
 .members .ship .sub { margin-left: 8px; font-family: "Open Sans", sans-serif; letter-spacing: 0; }

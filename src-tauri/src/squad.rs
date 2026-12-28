@@ -69,11 +69,26 @@ pub struct MemberShip {
 pub struct Place {
     pub id: String,
     pub display_name: Option<String>,
+    /// For the member's location: from the system down to this place, which
+    /// comes last. None for a destination, and from older overlays.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hierarchy: Vec<Place>,
 }
 
 impl From<LocName> for Place {
     fn from(p: LocName) -> Self {
-        Place { id: p.id, display_name: Some(p.display_name).filter(|n| !n.is_empty()) }
+        Place { id: p.id, display_name: Some(p.display_name).filter(|n| !n.is_empty()), hierarchy: Vec::new() }
+    }
+}
+
+/// At most this many steps of a path go out: a message must stay under 2 KB.
+const MAX_PATH: usize = 8;
+
+impl Place {
+    /// The place with the path to it, its deepest steps if it is long.
+    fn with_path(place: LocName, path: Vec<LocName>) -> Self {
+        let skip = path.len().saturating_sub(MAX_PATH);
+        Place { hierarchy: path.into_iter().skip(skip).map(Place::from).collect(), ..Place::from(place) }
     }
 }
 
@@ -99,6 +114,9 @@ pub struct MemberStatus {
     pub location: Option<Place>,
     /// Only while travelling.
     pub quantum_travel: Option<QuantumTravel>,
+    /// The game server the member plays on, e.g. "pub_euw1b_13459838_110".
+    #[serde(default)]
+    pub shard: Option<String>,
 }
 
 /// Three decimals are plenty, and keep the messages short.
@@ -109,6 +127,7 @@ fn short(v: f32) -> f32 {
 impl MemberStatus {
     /// What the squad gets to see. Anything added here leaves the computer.
     /// `places`: the player also shares where they are and where they are going.
+    /// The server goes out either way: it says who plays together, not where.
     fn new(own: vitals::Own, places: bool, now: DateTime<Utc>) -> Self {
         let v = own.vitals;
         let gauge = |g: vitals::Gauge| Gauge { current: short(g.current), max: short(g.max) };
@@ -131,11 +150,12 @@ impl MemberStatus {
                 shields: s.shields.map(short),
                 under_fire: Some(s.last_hit.is_some_and(|t| (now - t).num_milliseconds() < FIRE_HOLD_MS)),
             }),
-            location: own.place.filter(|_| places).map(Place::from),
+            location: own.place.filter(|_| places).map(|p| Place::with_path(p, own.path)),
             quantum_travel: own.jump.map(|j| QuantumTravel {
                 eta_seconds: j.arrives.map(|at| short((at - now).num_milliseconds().max(0) as f32 / 1000.0)),
                 destination: j.destination.filter(|_| places).map(Place::from),
             }),
+            shard: own.shard,
         }
     }
 
@@ -337,6 +357,8 @@ pub struct Status {
     pub game: bool,
     /// The game is sending the player's status, so there is something to share.
     pub playing: bool,
+    /// The game server the player is on, to tell who of the squad is on it too.
+    pub shard: Option<String>,
 }
 
 impl Status {
@@ -355,6 +377,7 @@ impl Status {
             events: Vec::new(),
             game,
             playing: false,
+            shard: None,
         }
     }
 
@@ -647,8 +670,10 @@ async fn follow(app: &AppHandle, code: &str, fresh: bool, live: &mut bool) -> En
             _ = tick.tick() => {
                 let own = vitals::current();
                 let playing = own.is_some();
+                let shard = own.as_ref().and_then(|o| o.shard.clone());
                 let (sharing, places, changed) = with(|s| {
                     let changed = std::mem::replace(&mut s.playing, playing) != playing;
+                    let changed = std::mem::replace(&mut s.shard, shard) != s.shard || changed;
                     // This connection may still be the one of the squad before.
                     let here = s.squad.as_ref().is_some_and(|q| q.code == code);
                     (s.sharing && here, *s.location_switch(), changed)
@@ -916,7 +941,8 @@ mod tests {
         let name = |n: &str| Some(LocName { id: n.replace(' ', ""), display_name: n.into() });
         let arrives = Some(now + chrono::Duration::milliseconds(83_400));
         let jump = vitals::Jump { destination: name("Baijini Point"), started: now, arrives };
-        vitals::Own { vitals, place: name("Area18"), jump: Some(jump) }
+        let path = ["Stanton", "ArcCorp", "Area18"].into_iter().filter_map(name).collect();
+        vitals::Own { vitals, place: name("Area18"), path, jump: Some(jump), shard: Some("pub_euw1b_1_110".into()) }
     }
 
     #[test]
@@ -924,7 +950,7 @@ mod tests {
         let now = Utc::now();
         let json = serde_json::to_value(MemberStatus::new(own(now, Some(4000)), false, now)).unwrap();
         let keys: Vec<_> = json.as_object().unwrap().keys().map(String::as_str).collect();
-        let mut expected = ["condition", "since", "health", "oxygen", "heartRate", "breathable", "ship", "location", "quantumTravel"];
+        let mut expected = ["condition", "since", "health", "oxygen", "heartRate", "breathable", "ship", "location", "quantumTravel", "shard"];
         expected.sort();
         let mut keys = keys;
         keys.sort();
@@ -932,6 +958,8 @@ mod tests {
         assert_eq!(json["ship"]["underFire"], true);
         assert_eq!(json["heartRate"], 72.0);
         assert!(json["location"].is_null());
+        // The server needs no consent for places.
+        assert_eq!(json["shard"], "pub_euw1b_1_110");
         let later = MemberStatus::new(own(now, Some(5000)), false, now);
         assert_eq!(later.ship.unwrap().under_fire, Some(false));
     }
@@ -946,8 +974,22 @@ mod tests {
         let json = share(true);
         assert_eq!(json["quantumTravel"]["destination"], serde_json::json!({ "id": "BaijiniPoint", "displayName": "Baijini Point" }));
         assert_eq!(json["location"]["displayName"], "Area18");
+        let path: Vec<_> = json["location"]["hierarchy"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+        assert_eq!(path, ["Stanton", "ArcCorp", "Area18"]);
+        // A destination has no path.
+        assert!(json["quantumTravel"]["destination"].get("hierarchy").is_none());
         let landed = MemberStatus::new(vitals::Own { jump: None, ..own(now, None) }, true, now);
         assert_eq!(landed.quantum_travel, None);
+    }
+
+    #[test]
+    fn a_long_path_keeps_its_deepest_steps() {
+        let step = |i: usize| LocName { id: format!("P{i}"), display_name: String::new() };
+        let place = Place::with_path(step(11), (0..12).map(step).collect());
+        assert_eq!((place.hierarchy.len(), place.hierarchy[0].id.as_str(), place.id.as_str()), (MAX_PATH, "P4", "P11"));
+        // What an older overlay sends still reads.
+        let old: Place = serde_json::from_str(r#"{"id":"Lorville","displayName":"Lorville"}"#).unwrap();
+        assert!(old.hierarchy.is_empty());
     }
 
     #[test]
