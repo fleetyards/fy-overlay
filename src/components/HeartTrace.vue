@@ -1,27 +1,89 @@
 <script setup lang="ts">
-// A monitor's trace of the player's heartbeat: it beats at their pulse, takes
-// the colour of their health, and lies flat when there is no pulse.
-import { computed } from "vue";
+// A monitor's trace of the player's heartbeat: it runs at a steady speed with
+// more beats on it the faster their pulse, takes the colour of its level,
+// and lies flat when there is no pulse.
+import { computed, onBeforeUnmount, useTemplateRef, watch } from "vue";
 import type { Level } from "../lib/ship";
 
 const props = defineProps<{ bpm: number | null; health: number | null; level?: Level }>();
 
-const BEATS = 4;
-/** One beat, 100 wide: the line, a small wave, the spike and a wider wave. */
-const BEAT = "L22 50 Q26 43 30 50 L38 50 L41 56 L45 14 L49 70 L52 50 L62 50 Q69 38 76 50 L100 50";
-const path = Array.from({ length: BEATS * 2 }, (_, i) => `M${i * 100} 50 ${BEAT.replace(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g, (_, x, y) => `${+x + i * 100} ${y}`)}`).join(" ");
+/** How far the trace runs in a second, and how much of it the screen shows: 4 seconds. */
+const SPEED = 100;
+const SCREEN = 400;
+/** One beat: the line, a small wave, the spike and a wider wave. */
+const BEAT = "L22 50 Q26 43 30 50 L38 50 L41 56 L45 14 L49 70 L52 50 L62 50 Q69 38 76 50";
+const BEAT_WIDTH = 76;
 
 const beating = computed(() => (props.bpm ?? 0) >= 1);
-/** The trace moves on by BEATS beats, then starts over where it looks the same. */
-const period = computed(() => (beating.value ? `${(BEATS * 60) / props.bpm!}s` : "0s"));
+
+const line = useTemplateRef<SVGSVGElement>("line");
+/** The beats drawn, oldest first. `scale` narrows a beat that has less than a second. */
+let beats: { x: number; scale: number }[] = [];
+/** The left edge of the screen on the trace. */
+let left = 0;
+let frame = 0;
+
+/** Adds the beats that start between `from` and `to`, spaced by the pulse as it is now. */
+function addBeats(from: number, to: number): boolean {
+  const gap = (SPEED * 60) / Math.max(props.bpm ?? 0, 1);
+  const count = beats.length;
+  for (;;) {
+    const last = beats.at(-1);
+    const x = last ? Math.max(from, last.x + gap, last.x + last.scale * BEAT_WIDTH) : from;
+    if (x > to) return beats.length > count;
+    beats.push({ x, scale: Math.min(1, gap / SPEED) });
+  }
+}
+
+function draw(svg: SVGSVGElement) {
+  const d = beats.map((b) => `L${b.x} 50 ${BEAT.replace(/([\d.]+) ([\d.]+)/g, (_, x, y) => `${(b.x + x * b.scale).toFixed(1)} ${y}`)}`);
+  svg.firstElementChild!.setAttribute("d", `M${Math.min(0, beats[0]?.x ?? 0)} 50 ${d.join(" ")} L${SCREEN * 2} 50`);
+}
+
+function start(svg: SVGSVGElement) {
+  beats = [];
+  left = 0;
+  addBeats(0, SCREEN);
+  draw(svg);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  let before = performance.now();
+  const run = (now: number) => {
+    // A window that was hidden gets no frames: go on from where it was.
+    const step = (Math.min(Math.max(now - before, 0), 100) / 1000) * SPEED;
+    before = now;
+    // New beats come in at the right edge, so those on screen stay as they are.
+    let changed = addBeats(left + SCREEN, left + SCREEN + step);
+    left += step;
+    if (left >= SCREEN) {
+      left -= SCREEN;
+      beats = beats.map((b) => ({ ...b, x: b.x - SCREEN })).filter((b, i, all) => i === all.length - 1 || b.x + b.scale * BEAT_WIDTH > 0);
+      changed = true;
+    }
+    if (changed) draw(svg);
+    svg.style.transform = `translateX(${(-left / (SCREEN * 2)) * 100}%)`;
+    frame = requestAnimationFrame(run);
+  };
+  frame = requestAnimationFrame(run);
+}
+
+watch(line, (svg) => {
+  cancelAnimationFrame(frame);
+  if (svg) start(svg);
+}, { flush: "post" });
+// Without motion no beats come in: draw them anew.
+watch(() => props.bpm, () => {
+  if (line.value && matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    cancelAnimationFrame(frame);
+    start(line.value);
+  }
+}, { flush: "post" });
+onBeforeUnmount(() => cancelAnimationFrame(frame));
 </script>
 
 <template>
   <div class="trace" :class="[level && `trace--${level}`, { 'trace--flat': !beating }]">
     <div class="trace__screen" role="img" :aria-label="beating ? `Heartbeat at ${Math.round(bpm!)} beats a minute` : 'No pulse'">
-      <svg v-if="beating" class="trace__line" :viewBox="`0 0 ${BEATS * 200} 80`" preserveAspectRatio="none" :style="{ '--period': period }">
-        <path :d="path" />
-      </svg>
+      <svg v-if="beating" ref="line" class="trace__line" :viewBox="`0 0 ${SCREEN * 2} 80`" preserveAspectRatio="none"><path /></svg>
       <svg v-else class="trace__flat" viewBox="0 0 100 80" preserveAspectRatio="none"><path d="M0 50 L100 50" /></svg>
     </div>
     <div class="trace__read">
@@ -47,14 +109,13 @@ const period = computed(() => (beating.value ? `${(BEATS * 60) / props.bpm!}s` :
   border: 1px solid var(--color-edge-soft);
   border-radius: 8px;
 }
-/* Twice as wide as the screen, and moved on by half of it. */
-.trace__line { position: absolute; top: 0; left: 0; width: 200%; height: 100%; animation: run var(--period) linear infinite; }
+/* Twice as wide as the screen, and moved on by up to half of it. */
+.trace__line { position: absolute; top: 0; left: 0; width: 200%; height: 100%; will-change: transform; }
 .trace__flat { width: 100%; height: 100%; }
 .trace path { fill: none; stroke: var(--tone); stroke-width: 2.2; stroke-linejoin: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 4px var(--tone)); }
 .trace--flat path { animation: blink 1.2s steps(2) infinite; }
-@keyframes run { to { transform: translateX(-50%); } }
 @keyframes blink { 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .trace__line, .trace--flat path { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .trace--flat path { animation: none; } }
 .trace__read { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .trace__bpm { font-family: var(--orbitron); font-size: 30px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: var(--tone); }
 .trace__bpm .unit { margin-left: 6px; font-size: 12px; letter-spacing: 0.1em; }
