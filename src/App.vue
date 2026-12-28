@@ -6,13 +6,15 @@ import { invoke } from "@tauri-apps/api/core";
 import type Fuse from "fuse.js";
 import { compareGroup, loadDataset, type Channel, type Dataset, type Item } from "./lib/data";
 import { buildIndex, search } from "./lib/search";
-import { faGear, faMagnifyingGlass, faRightLeft, faThumbtack, faUserGroup, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faCrosshairs, faGear, faMagnifyingGlass, faRightLeft, faThumbtack, faUserGroup, faXmark } from "@fortawesome/free-solid-svg-icons";
 import logo from "./assets/logo.png";
+import EnemiesPanel from "./components/EnemiesPanel.vue";
 import FaIcon from "./components/FaIcon.vue";
 import ItemCard from "./components/ItemCard.vue";
 import ResultLabel from "./components/ResultLabel.vue";
 import CompareView from "./components/CompareView.vue";
 import SquadPanel from "./components/SquadPanel.vue";
+import { isPlayerName, sameName, useEnemies } from "./lib/enemies";
 import type { Hotkey, HotkeyChange } from "./lib/settings";
 import { useUpdate } from "./lib/update";
 
@@ -31,7 +33,19 @@ const keepOpen = ref(readPref("keepOpen", "false") === "true");
 const recent = shallowRef<Item[]>([]);
 const input = ref<HTMLInputElement | null>(null);
 // The panel open in place of the search results.
-const panel = ref<"squad" | null>(null);
+const panel = ref<"squad" | "enemies" | null>(null);
+
+// ---- Kill on sight ---------------------------------------------------------
+const { enemies, error: enemyError, add: addEnemy } = useEnemies();
+const foundEnemies = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  return q.length < 3 ? [] : enemies.value.filter((e) => e.name.toLowerCase().includes(q)).slice(0, 5);
+});
+const newEnemy = computed(() => {
+  const name = query.value.trim();
+  return !pinnedA.value && isPlayerName(name) && !enemies.value.some((e) => sameName(e.name, name)) ? name : null;
+});
+watch(query, () => (enemyError.value = null));
 
 // ---- Hotkey ---------------------------------------------------------------
 // The Rust hook (src-tauri/src/hotkey.rs) normally takes it before the page
@@ -113,6 +127,8 @@ function hide() {
 }
 
 function onKey(e: KeyboardEvent) {
+  // An open panel has its own fields and buttons.
+  if (panel.value && e.key !== "Escape") return;
   const list = results.value;
   if (e.key === "ArrowDown") {
     cursor.value = Math.min(list.length - 1, cursor.value + 1);
@@ -122,13 +138,16 @@ function onKey(e: KeyboardEvent) {
     cursor.value = Math.max(0, cursor.value - 1);
     e.preventDefault();
     scrollToCursor();
+  } else if (e.key === "Enter" && e.shiftKey) {
+    if (newEnemy.value) addEnemy(newEnemy.value);
+    e.preventDefault();
   } else if (e.key === "Enter" && list[cursor.value]) {
     const item = list[cursor.value];
     if (e.ctrlKey) startCompare(item);
     else open(item);
     e.preventDefault();
   } else if (e.key === "Escape") {
-    // Step back one level per press: squad panel, query, open item, compare, then hide.
+    // Step back one level per press: panel, query, open item, compare, then hide.
     if (panel.value) panel.value = null;
     else if (query.value) query.value = "";
     else if (selected.value) selected.value = null;
@@ -243,6 +262,9 @@ const generated = computed(() => {
       <button class="btn btn--bare" :class="{ active: panel === 'squad' }" title="Squad" @click="panel = panel === 'squad' ? null : 'squad'">
         <FaIcon :icon="faUserGroup" />
       </button>
+      <button class="btn btn--bare" :class="{ active: panel === 'enemies' }" title="Kill on sight" @click="panel = panel === 'enemies' ? null : 'enemies'">
+        <FaIcon :icon="faCrosshairs" />
+      </button>
       <button class="btn btn--bare" :class="{ active: keepOpen }" title="Keep open when the game has focus" @click="keepOpen = !keepOpen">
         <FaIcon :icon="faThumbtack" />
       </button>
@@ -255,6 +277,7 @@ const generated = computed(() => {
     <div class="drawer" :class="{ open: drawerOpen }" :style="{ '--drawer-h': `${EXPANDED_HEIGHT - barHeight}px` }">
       <div class="drawer__inner">
         <main v-if="panel === 'squad'" class="squad-page"><SquadPanel @open-sync="openWindow('sync')" /></main>
+        <main v-else-if="panel === 'enemies'" class="squad-page"><EnemiesPanel @open-sync="openWindow('sync')" /></main>
         <template v-else>
         <div v-if="pinnedA" class="compare-bar">
           <span class="compare-bar__text">Comparing with <b>{{ pinnedA.name }}</b></span>
@@ -265,6 +288,10 @@ const generated = computed(() => {
 
         <main>
           <aside class="results">
+            <button v-for="e in foundEnemies" :key="e.name" class="enemy" title="Open the list" @click="panel = 'enemies'">
+              <FaIcon :icon="faCrosshairs" />
+              <span class="enemy__text"><b>{{ e.name }}</b> is on your kill on sight list<span v-if="e.note" class="sub enemy__note">{{ e.note }}</span></span>
+            </button>
             <p v-if="loading && !dataset" class="state">Loading data…</p>
             <p v-else-if="error && !dataset" class="state state--error">{{ error }}</p>
             <p v-else-if="!results.length" class="state">
@@ -280,6 +307,14 @@ const generated = computed(() => {
               @click="open(item)"
             >
               <ResultLabel :item="item" :query="query" />
+            </div>
+            <div v-if="newEnemy" class="enemy-add">
+              <p v-if="enemyError" class="state state--error" role="alert">{{ enemyError }}</p>
+              <button class="enemy-add__button" @click="addEnemy(newEnemy)">
+                <FaIcon :icon="faCrosshairs" />
+                <span class="enemy__text">Add player <b>{{ newEnemy }}</b> to kill on sight</span>
+                <span class="enemy-add__keys"><kbd>Shift</kbd>+<kbd>Enter</kbd></span>
+              </button>
             </div>
           </aside>
 

@@ -114,6 +114,18 @@ overlay keeps a copy, so the search also works offline. The key can be changed u
 
 ![The quick search comparing two ship guns](docs/images/search.png)
 
+## Kill on sight
+
+Keep a list of players you want to recognise again, each with a note. Add them on the **Kill on sight**
+page, or in game: press **Insert**, type the name and press **Shift+Enter**. If you search for a player
+who is already on the list, the quick search says so and shows your note. The game doesn't tell the
+overlay who attacks you, so you type the names yourself.
+
+The list works without an account. With a connected Fleetyards account it is saved there too, so you have
+it on every computer. Only you see it, and you can switch the syncing off on the **Fleetyards sync**
+page. Changes made offline are sent later. A login from before this feature needs
+**Update permissions** on that page once.
+
 ## Start with the computer
 
 **General** → **Start with Windows**, or **Start when you sign in** on Linux (off by default), starts the overlay in the tray when
@@ -239,6 +251,8 @@ The overlay has no analytics and no ads. This is all it sends over the internet:
   sent if you switch them on; they only appear in the metrics on your own hangar page. A ship is only added to your hangar when you click the button.
 - **Received blueprints:** with a connected account, the names of the blueprints in your LIVE and
   HOTFIX game logs. The rest of a log stays on your computer. You can switch it off on the sync page.
+- **Your kill-on-sight list:** with a connected account, the names on it, your notes and when you added them.
+  Only you see it. Switching this off on the sync page or disconnecting stops the syncing; what is already on Fleetyards stays there.
 - **While you play in a squad:** your condition, health, oxygen,
   heart rate, ship (with hull, shields and whether it is under fire) and the time left in a quantum jump to the squad's members, through Fleetyards. You can
   switch that off on the squad page. Where you are and the jump's destination are only sent if you switch it on.

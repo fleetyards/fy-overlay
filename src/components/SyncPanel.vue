@@ -9,7 +9,7 @@ import { useSync } from "../lib/sync";
 const emit = defineEmits<{ openGame: [] }>();
 const { status, error, busy, call, game } = useSync();
 
-function setToggle(key: "enabled" | "wallet" | "contract" | "blueprints", value: boolean) {
+function setToggle(key: "enabled" | "wallet" | "contract" | "blueprints" | "enemies", value: boolean) {
   if (!status.value) return;
   call("sync_set_settings", { toggles: { ...status.value.settings, [key]: value } });
 }
@@ -55,7 +55,7 @@ const blueprintSync = computed(() => {
     <p v-if="error" class="warn" role="alert">{{ error }}</p>
 
     <div v-if="status.outdatedLogin" class="banner banner--warn">
-      <span>Squads and adding ships to your hangar need new permissions. Flights waiting for their upload are kept.</span>
+      <span>Your kill-on-sight list, squads and adding ships to your hangar need permissions this login doesn't have yet. Flights waiting for their upload are kept.</span>
       <button class="btn btn--xs" :disabled="busy || status.connecting" @click="call('sync_connect')">
         {{ status.connecting ? "Waiting for the browser…" : "Update permissions" }}
       </button>
@@ -133,6 +133,13 @@ const blueprintSync = computed(() => {
       :on="status.settings.blueprints"
       :disabled="busy"
       @change="setToggle('blueprints', $event)"
+    />
+    <SettingRow
+      title="Kill-on-sight list"
+      hint="Keeps the players and your notes in your Fleetyards account, so you have them on every computer. Only you see it."
+      :on="status.settings.enemies"
+      :disabled="busy"
+      @change="setToggle('enemies', $event)"
     />
     <p class="sub never">
       Never synced: live flight data, health, weapons, crime stat, performance, shard, your in-game name. While you are in a squad, it sees your live
