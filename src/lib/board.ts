@@ -116,6 +116,60 @@ export function readBoard(json: string | null): Board {
   return { tilesOff: known(saved.tilesOff, [...TILES, ...FOOT_TILES]), cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
 }
 
+/** Layouts made for one screen, picked in the customize bar. */
+export const PRESETS = [
+  { id: "edge-wide", title: "Xeneon Edge, wide", shape: "wide" },
+  { id: "edge-tall", title: "Xeneon Edge, tall", shape: "tall" },
+] as const;
+export type Preset = (typeof PRESETS)[number]["id"];
+
+/** Above the panels: the heading, the metrics row and the margins, in a wide window. */
+const CHROME = 186;
+
+/**
+ * A layout for a CORSAIR Xeneon Edge, 2560×720. `height` is the screen's, in
+ * CSS pixels. Wide, every panel stands in one row the height of the screen, the
+ * hologram or the body on the left; on foot the ship's columns drop out and the
+ * rest share the width. Tall, the hologram or the body is on top and the rest
+ * fall into two columns under it.
+ */
+export function presetBoard(preset: Preset, height: number): Board {
+  const board = defaultBoard();
+  const fill = Math.max(MIN_HEIGHT, Math.round(height - CHROME));
+  const layout: [PanelId, number, number, number | null][] =
+    preset === "edge-wide"
+      ? [
+          ["holo", 0, 3, fill],
+          ["body", 0, 3, fill],
+          ["ship", 3, 2, null],
+          ["power", 3, 2, null],
+          ["weapons", 5, 2, null],
+          ["quantum", 5, 2, null],
+          ["fuel", 5, 2, null],
+          ["pulse", 7, 2, null],
+          ["location", 7, 2, null],
+          ["you", 9, 3, null],
+          ["contract", 9, 3, null],
+        ]
+      : [
+          ["holo", 0, 12, 960],
+          ["body", 0, 12, 1100],
+          ["ship", 0, 6, null],
+          ["power", 0, 6, null],
+          ["weapons", 0, 6, null],
+          ["pulse", 0, 6, null],
+          ["quantum", 6, 6, null],
+          ["fuel", 6, 6, null],
+          ["you", 6, 6, null],
+          ["location", 6, 6, null],
+          ["contract", 6, 6, null],
+        ];
+  const cells: Cell[] = layout.map(([id, x, w, h]) => ({ ...board.cells.find((c) => c.id === id)!, x, w, h }));
+  // Performance and the ship's pictures stay hidden, last.
+  const rest = board.cells.filter((c) => !cells.some((o) => o.id === c.id)).map((c) => ({ ...c, hidden: true }));
+  return { tilesOff: [], cells: [...cells, ...rest] };
+}
+
 export type Size = "wide" | "medium" | "narrow";
 export const sizeOf = (width: number): Size => (width >= 942 ? "wide" : width >= 621 ? "medium" : "narrow");
 

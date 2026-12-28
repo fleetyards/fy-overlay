@@ -105,6 +105,13 @@ the You panel lists those injuries with their treatment tier. The game notes inj
 location shows its path and whether it is an armistice zone, and a contract its objectives and
 the time left.
 
+The expand button fills the screen the dashboard is on, and **Screen** in the customize bar
+picks another; it opens there again next time. **Presets** lay the panels out for a CORSAIR
+Xeneon Edge (2560×720), wide or tall, and fill it if it's connected. Wide, the hologram or the
+body stands on the left at the screen's full height with the rest beside it; tall, it is on top
+with the rest in two columns under it. The holograms hold still until dragged; **Turn by
+itself** in their options makes them turn.
+
 ## Quick search
 
 Press **Insert** in game and type an item or ship name. You see its stats and can

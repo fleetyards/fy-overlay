@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
 use crate::inspector;
 use crate::telemetry::{pb, TelemetryStatus};
@@ -181,6 +181,76 @@ pub fn dashboard_open(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// A screen the dashboard can fill.
+#[derive(Serialize)]
+pub struct Screen {
+    /// The system's name for it, or its place in the list when it has none.
+    id: String,
+    /// In physical pixels.
+    width: u32,
+    height: u32,
+    /// CSS pixels to physical ones.
+    scale: f64,
+    primary: bool,
+    /// The shape of a CORSAIR Xeneon Edge: "wide" or "tall".
+    edge: Option<&'static str>,
+}
+
+/// The Xeneon Edge is 2560×720, mounted either way round.
+fn edge(width: u32, height: u32) -> Option<&'static str> {
+    match (width, height) {
+        (2560, 720) => Some("wide"),
+        (720, 2560) => Some("tall"),
+        _ => None,
+    }
+}
+
+fn screen_id(m: &Monitor, index: usize) -> String {
+    m.name().cloned().unwrap_or_else(|| format!("screen-{}", index + 1))
+}
+
+#[tauri::command(async)]
+pub fn dashboard_screens(app: AppHandle) -> Result<Vec<Screen>, String> {
+    let w = app.get_webview_window(WINDOW).ok_or("the dashboard isn't open")?;
+    let primary = w.primary_monitor().ok().flatten().map(|m| *m.position());
+    let monitors = w.available_monitors().map_err(|e| e.to_string())?;
+    Ok(monitors
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let size = m.size();
+            Screen { id: screen_id(m, i), width: size.width, height: size.height, scale: m.scale_factor(), primary: primary.as_ref() == Some(m.position()), edge: edge(size.width, size.height) }
+        })
+        .collect())
+}
+
+/// Fills `screen` with the dashboard: a [`Screen`]'s id, or "current" for the
+/// one it is on. None goes back to a window. Gives back the screen it fills.
+#[tauri::command(async)]
+pub fn dashboard_full_screen(app: AppHandle, screen: Option<String>) -> Result<Option<String>, String> {
+    let w = app.get_webview_window(WINDOW).ok_or("the dashboard isn't open")?;
+    let Some(screen) = screen else {
+        w.set_fullscreen(false).map_err(|e| e.to_string())?;
+        return Ok(None);
+    };
+    let monitors = w.available_monitors().map_err(|e| e.to_string())?;
+    let at = if screen == "current" {
+        let here = w.current_monitor().ok().flatten().ok_or("the dashboard is on no screen")?;
+        monitors.iter().position(|m| m.position() == here.position())
+    } else {
+        monitors.iter().enumerate().position(|(i, m)| screen_id(m, i) == screen)
+    };
+    let at = at.ok_or("that screen isn't connected")?;
+    let m = &monitors[at];
+    // A window is moved onto the screen first: full screen fills the one it is on.
+    let _ = w.set_fullscreen(false);
+    let _ = w.unmaximize();
+    let p = m.position();
+    w.set_position(PhysicalPosition::new(p.x + 40, p.y + 40)).map_err(|e| e.to_string())?;
+    w.set_fullscreen(true).map_err(|e| e.to_string())?;
+    Ok(Some(screen_id(m, at)))
+}
+
 #[tauri::command]
 pub fn dashboard_snapshot() -> Snapshot {
     with(|s| {
@@ -202,6 +272,13 @@ mod tests {
 
     fn keys(s: &State) -> Vec<&str> {
         s.snap.sections.keys().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn knows_the_xeneon_edge_either_way_round() {
+        assert_eq!(edge(2560, 720), Some("wide"));
+        assert_eq!(edge(720, 2560), Some("tall"));
+        assert_eq!(edge(2560, 1440), None);
     }
 
     #[test]
