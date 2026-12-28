@@ -14,7 +14,7 @@ import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
 import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
 import { FOOT_TILES, PANELS, PRESETS, TILES, VIEWS, defaultBoard, presetBoard, readBoard, type Board, type PanelId, type Preset } from "./lib/board";
-import { level, shieldLevel, shipLabel } from "./lib/ship";
+import { level, pulseLevel, shieldLevel, shipLabel, worse } from "./lib/ship";
 import {
   connection,
   connectionHint,
@@ -170,7 +170,7 @@ const footTiles = computed(() => {
   const outside = env?.external_temperature;
   const radiation = env?.ambient_radiation_rate;
   return [
-    { label: "Pulse", value: pulse ? fixed(pulse) : "–", unit: "bpm", warn: (pulse ?? 0) > 140 },
+    { label: "Pulse", value: pulse ? fixed(pulse) : "–", unit: "bpm", warn: !!pulseLevel(pulse ?? null) },
     { label: "Body", value: fixed(body, 1), unit: "°C", warn: body !== undefined && (body < 35 || body > 38.5) },
     { label: "Outside", value: fixed(outside), unit: "°C", warn: !!env && !env.breathable_atmosphere },
     { label: "Gravity", value: fixed(v?.gravity, 2), unit: "g", warn: false },
@@ -336,7 +336,8 @@ const intoxication = computed(() => actor.value?.vitals?.intoxication_level ?? 0
 const heart = computed(() => {
   const v = actor.value?.vitals;
   const health = share(v?.health);
-  return v ? { bpm: v.heart_rate || null, health, level: level(health) } : null;
+  const bpm = v?.heart_rate || null;
+  return v ? { bpm, health, level: worse(level(health), pulseLevel(bpm)) } : null;
 });
 
 const performance = computed(() => {

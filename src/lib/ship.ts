@@ -10,3 +10,7 @@ export type Level = "" | "warn" | "bad";
 export const level = (v: number | null): Level => (v === null || v > 0.6 ? "" : v > 0.3 ? "warn" : "bad");
 /** Shields drop in every fight, so they only count once nearly gone. */
 export const shieldLevel = (v: number | null): Level => (v === null || v > 0.3 ? "" : v > 0.05 ? "warn" : "bad");
+/** How worrying a pulse is, in beats a minute. */
+export const pulseLevel = (bpm: number | null): Level => ((bpm ?? 0) > 170 ? "bad" : (bpm ?? 0) > 140 ? "warn" : "");
+/** The more worrying of two levels. */
+export const worse = (a: Level, b: Level): Level => (a === "bad" || b === "bad" ? "bad" : a || b);

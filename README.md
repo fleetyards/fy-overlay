@@ -98,8 +98,9 @@ the pin keeps it on top. It reads the same telemetry as the HUD, needs no Fleety
 panels, and choose what each one shows, with the sliders button.
 
 Out of a ship, the top row shows your pulse, body and outside temperature, gravity, radiation
-and stance instead, and the Heartbeat panel traces your pulse in the colour of your health. The
-Body panel shows you as a hologram, with the parts the game reports as injured in orange or red;
+and stance instead, and the Heartbeat panel traces your pulse, in orange or red when your
+health is low or your pulse is too high. The Body panel shows you as a hologram, with the
+parts the game reports as injured in orange or red;
 the You panel lists those injuries with their treatment tier. The game notes injuries in its
 `Game.log` but not their treatment, so they stay until you die or start the game again. The
 location shows its path and whether it is an armistice zone, and a contract its objectives and
