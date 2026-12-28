@@ -11,6 +11,8 @@ export const MIN_HEIGHT = 110;
 const MIN_WIDTH = 220;
 
 export const TILES = ["Speed", "Altitude", "Vertical", "Heading", "G-force", "Mode"];
+/** The metrics in their place while the player is out of a ship. */
+export const FOOT_TILES = ["Pulse", "Body", "Outside", "Gravity", "Radiation", "Stance"];
 
 const SHIP = "Shows up while you're in a ship.";
 const GAME = "Shows up while you're in game.";
@@ -30,14 +32,16 @@ export type View = (typeof VIEWS)[number]["view"];
 /** `items` can be switched off one by one; `empty` stands in while there is nothing to show. */
 export const PANELS = [
   { id: "holo", title: "Hologram", x: 0, items: [], empty: SHIP },
+  { id: "body", title: "Body", x: 0, items: [], empty: "Shows up while you're out of a ship." },
   { id: "ship", title: "Ship", x: 0, items: ["Hull", "Shields", "Shield sides", "Warnings", "Gear", "Doors", "Lights"], empty: SHIP },
   { id: "power", title: "Power", x: 0, items: [], empty: SHIP },
   { id: "weapons", title: "Weapons", x: 0, items: ["Guns", "Countermeasures"], empty: "Shows up in a ship with weapons." },
   { id: "quantum", title: "Quantum travel", x: 4, items: ["Arrival in", "Distance", "Spool", "Calibration"], empty: "Shows up in a ship with a quantum drive." },
   { id: "fuel", title: "Fuel and boost", x: 4, items: ["Hydrogen", "Quantum fuel", "Boost"], empty: SHIP },
-  { id: "you", title: "You", x: 8, items: ["Health", "Oxygen", "Food", "Water", "Outside", "Crime stat"], empty: GAME },
-  { id: "location", title: "Location", x: 8, items: ["Path", "Jurisdiction", "Armistice zone"], empty: GAME },
-  { id: "contract", title: "Contract", x: 8, items: ["Current objective", "Objectives"], empty: "Shows up while you track a contract." },
+  { id: "pulse", title: "Heartbeat", x: 4, items: [], empty: GAME },
+  { id: "location", title: "Location", x: 4, items: ["Path", "Jurisdiction", "Armistice zone"], empty: GAME },
+  { id: "you", title: "You", x: 8, items: ["Health", "Oxygen", "Food", "Water", "Injuries", "Outside", "Intoxication", "Crime stat"], empty: GAME },
+  { id: "contract", title: "Contract", x: 8, items: ["Current objective", "Objectives", "Time left"], empty: "Shows up while you track a contract." },
   { id: "performance", title: "Performance", x: 4, items: ["FPS", "Frame time", "Server FPS", "Ping", "Packet loss", "Video memory"], empty: GAME },
   ...VIEWS.map((v) => ({ ...v, items: [], empty: SHIP })),
 ] as const satisfies readonly { id: string; title: string; x: number; items: readonly string[]; empty: string }[];
@@ -46,7 +50,8 @@ export type PanelId = (typeof PANELS)[number]["id"];
 
 const isView = (id: PanelId) => VIEWS.some((v) => v.id === id);
 /** A picture of the ship, which can do without the panel around it. */
-export const isPicture = (id: PanelId) => id === "holo" || isView(id);
+export const isPicture = (id: PanelId) => id === "holo" || id === "body" || isView(id);
+export const isHolo = (id: PanelId) => id === "holo" || id === "body";
 
 export interface Cell {
   id: PanelId;
@@ -57,8 +62,10 @@ export interface Cell {
   hidden: boolean;
   /** Without a heading and a background. */
   bare: boolean;
-  /** The side the hologram shows; null while it turns. */
+  /** The side the hologram shows first; null: the default view. */
   view: View | null;
+  /** The hologram turns by itself. Off, it holds still until dragged. */
+  spin: boolean;
   /** The items that are switched off. */
   off: string[];
 }
@@ -75,7 +82,7 @@ const whole = (v: unknown, fallback: number) => (typeof v === "number" && Number
 
 export const defaultBoard = (): Board => ({
   tilesOff: [],
-  cells: PANELS.map(({ id, x }) => ({ id, x, w: 4, h: null, hidden: isView(id), bare: false, view: null, off: [] })),
+  cells: PANELS.map(({ id, x }) => ({ id, x, w: 4, h: null, hidden: isView(id), bare: false, view: null, spin: false, off: [] })),
 });
 
 /** A saved layout. What it doesn't know, such as a panel added since, is as in the default one. */
@@ -102,10 +109,11 @@ export function readBoard(json: string | null): Board {
       hidden: c.hidden === true,
       bare: c.bare === true && isPicture(panel.id),
       view: (panel.id === "holo" && VIEWS.find((v) => v.view === c.view)?.view) || null,
+      spin: c.spin === true && isHolo(panel.id),
       off: known(c.off, panel.items),
     });
   }
-  return { tilesOff: known(saved.tilesOff, TILES), cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
+  return { tilesOff: known(saved.tilesOff, [...TILES, ...FOOT_TILES]), cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
 }
 
 export type Size = "wide" | "medium" | "narrow";

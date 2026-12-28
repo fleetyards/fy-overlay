@@ -97,6 +97,14 @@ weapons, your vitals, location and contract, and how the game runs. Open it from
 the pin keeps it on top. It reads the same telemetry as the HUD, needs no Fleetyards account, and nothing on it is uploaded. Move, size and hide its
 panels, and choose what each one shows, with the sliders button.
 
+Out of a ship, the top row shows your pulse, body and outside temperature, gravity, radiation
+and stance instead, and the Heartbeat panel traces your pulse in the colour of your health. The
+Body panel shows you as a hologram, with the parts the game reports as injured in orange or red;
+the You panel lists those injuries with their treatment tier. The game notes injuries in its
+`Game.log` but not their treatment, so they stay until you die or start the game again. The
+location shows its path and whether it is an armistice zone, and a contract its objectives and
+the time left.
+
 ## Quick search
 
 Press **Insert** in game and type an item or ship name. You see its stats and can

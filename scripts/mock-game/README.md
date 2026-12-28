@@ -24,6 +24,11 @@ set FY_OVERLAY_DASHBOARD=1
 dev.bat
 ```
 
+Injuries come from the game's `Game.log`, which the mock doesn't write. Set
+`FY_OVERLAY_GAME_LOG` to a file of your own and append lines like
+`<2026-12-28T18:00:00.000Z> [Notice] <SHUDEvent_OnNotification> Added notification "Moderate Injury Detected - Left arm - Tier 2 Treatment Required : " [54]`.
+The overlay reads only what is added after it starts.
+
 `--combat` adds a 100 s injury cycle for the vitals HUD: damage, downed,
 revived, dead, respawn, then low oxygen. While you're seated, hull and shields
 take damage too, and the hit light blinks. A death ends the flight session, so leave it out when testing

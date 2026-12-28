@@ -227,6 +227,9 @@ impl State {
     }
 
     fn set_condition(&mut self, condition: Condition, since: Option<DateTime<Utc>>) {
+        if condition == Condition::Dead && self.vitals.condition != Condition::Dead {
+            crate::injuries::died();
+        }
         self.vitals.condition = condition;
         self.vitals.since = since;
     }

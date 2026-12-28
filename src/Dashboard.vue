@@ -5,13 +5,15 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { faPlus, faSliders, faThumbtack, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import { faHandPeace, faPlus, faSliders, faThumbtack, faTriangleExclamation, faCrosshairs } from "@fortawesome/free-solid-svg-icons";
 import DashBar from "./components/DashBar.vue";
+import HealthRing from "./components/HealthRing.vue";
 import FaIcon from "./components/FaIcon.vue";
+import HeartTrace from "./components/HeartTrace.vue";
 import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
 import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
-import { PANELS, TILES, VIEWS, defaultBoard, readBoard, type Board, type PanelId } from "./lib/board";
+import { FOOT_TILES, PANELS, TILES, VIEWS, defaultBoard, readBoard, type Board, type PanelId } from "./lib/board";
 import { level, shieldLevel, shipLabel } from "./lib/ship";
 import {
   connection,
@@ -21,11 +23,13 @@ import {
   fraction,
   share,
   weaponLabel,
+  type BodyPart,
   type DashboardSnapshot,
 } from "./lib/telemetry";
 
 // three.js is large, and only this window needs it.
 const ShipHolo = defineAsyncComponent(() => import("./components/ShipHolo.vue"));
+const BodyHolo = defineAsyncComponent(() => import("./components/BodyHolo.vue"));
 
 const snap = shallowRef<DashboardSnapshot | null>(null);
 const onTop = ref(false);
@@ -100,7 +104,13 @@ watch([ship, landed, wantsViews], async ([now, onGear, wanted], [before]) => {
   const found = await invoke<Record<string, string>>("holo_views", { slug: now.slug, landed: onGear }).catch(() => null);
   if (found && ship.value?.slug === now.slug && landed.value === onGear) views.value = found;
 });
+/** Out of a ship: no flight to show, so the player is the subject. */
+const onFoot = computed(() => !!actor.value && !vehicle.value);
+const STANCES: Record<string, string> = { ON_FOOT: "On foot", EVA: "EVA", SEATED: "Seated" };
+const stance = computed(() => STANCES[actor.value?.state?.locomotion?.replace("ACTOR_LOCOMOTION_STATE_", "") ?? ""] ?? null);
+
 const holoView = computed(() => board.value.cells.find((c) => c.id === "holo")?.view ?? null);
+const spins = (id: PanelId) => board.value.cells.find((c) => c.id === id)?.spin ?? false;
 const instruments = computed(() => vehicle.value?.flight?.instruments);
 
 const waiting = computed(() => {
@@ -111,13 +121,32 @@ const waiting = computed(() => {
 const place = computed(() => {
   const l = actor.value?.state?.location;
   const names = (l?.hierarchy ?? []).map((p) => p.display_name).filter(Boolean);
-  return { name: names.at(-1) ?? "Unknown", path: names.slice(0, -1).join(" › "), jurisdiction: l?.jurisdiction?.display_name, armistice: !!l?.armistice_zone };
+  return { name: names.at(-1) ?? "Unknown", path: names.slice(0, -1).join(" › "), steps: names.slice(0, -1), jurisdiction: l?.jurisdiction?.display_name, armistice: !!l?.armistice_zone };
+});
+
+const fixed = (v: number | undefined, digits = 0) => (typeof v === "number" ? v.toFixed(digits) : "–");
+
+/** The player's own readings, where the flight's would be. `warn` when one needs a look. */
+const footTiles = computed(() => {
+  const v = actor.value?.vitals;
+  const env = actor.value?.environment;
+  const pulse = v?.heart_rate;
+  const body = v?.body_temperature?.current;
+  const outside = env?.external_temperature;
+  const radiation = env?.ambient_radiation_rate;
+  return [
+    { label: "Pulse", value: pulse ? fixed(pulse) : "–", unit: "bpm", warn: (pulse ?? 0) > 140 },
+    { label: "Body", value: fixed(body, 1), unit: "°C", warn: body !== undefined && (body < 35 || body > 38.5) },
+    { label: "Outside", value: fixed(outside), unit: "°C", warn: !!env && !env.breathable_atmosphere },
+    { label: "Gravity", value: fixed(v?.gravity, 2), unit: "g", warn: false },
+    { label: "Radiation", value: fixed(radiation, 2), unit: "", warn: (radiation ?? 0) > 0 },
+    { label: "Stance", value: stance.value ?? "–", unit: "", warn: false },
+  ].filter((t) => !board.value.tilesOff.includes(t.label));
 });
 
 const tiles = computed(() => {
   const i = instruments.value;
-  if (!i) return [];
-  const fixed = (v: number | undefined, digits = 0) => (typeof v === "number" ? v.toFixed(digits) : "–");
+  if (!i) return onFoot.value ? footTiles.value : [];
   const altitude = distance(i.altitude) ?? { value: "–", unit: "" };
   return [
     { label: "Speed", value: fixed(i.speed), unit: "m/s" },
@@ -198,19 +227,82 @@ const jump = computed(() => {
   return { done: left === null ? null : Math.min(1, Math.max(0, 1 - left)) };
 });
 
+// Health leads, as a ring. Oxygen comes next, as it runs out first; food and water are small.
+const health = computed(() => {
+  const v = actor.value?.vitals;
+  if (!v || !on("you", "Health")) return null;
+  const value = share(v.health);
+  return { value, level: level(value) };
+});
 const vitals = computed(() => {
   const v = actor.value?.vitals;
   if (!v) return [];
   return [
-    { label: "Health", value: share(v.health) },
-    { label: "Oxygen", value: share(v.oxygen) },
-    { label: "Food", value: share(v.hunger) },
-    { label: "Water", value: share(v.thirst) },
+    { label: "Oxygen", value: share(v.oxygen), small: false },
+    { label: "Food", value: share(v.hunger), small: true },
+    { label: "Water", value: share(v.thirst), small: true },
   ]
     .filter((b) => on("you", b.label))
     .map((b) => ({ ...b, level: level(b.value) }));
 });
+/** On foot, outside, in air that can't be breathed: the suit's oxygen is all there is. */
+const noAir = computed(() => onFoot.value && on("you", "Oxygen") && !!actor.value?.environment && !actor.value.environment.breathable_atmosphere);
 const contract = computed(() => actor.value?.state?.tracked_contract?.details);
+const objectives = computed(() => {
+  const c = contract.value;
+  return c?.objectives_total ? Math.min(1, c.objectives_completed / c.objectives_total) : null;
+});
+
+/** A clock for the contract's time left, only while there is one. */
+const now = ref(Date.now());
+let clock: ReturnType<typeof setInterval> | undefined;
+watch(
+  () => !!contract.value?.ends_at_unix_ms || !!snap.value?.injuries?.length,
+  (ticking) => {
+    clearInterval(clock);
+    if (ticking) clock = setInterval(() => (now.value = Date.now()), 1000);
+  },
+  { immediate: true },
+);
+const timeLeft = computed(() => {
+  const at = contract.value?.ends_at_unix_ms;
+  if (!at) return null;
+  const s = Math.max(0, Math.floor((at - now.value) / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h} h ${m} min` : `${m}:${String(s % 60).padStart(2, "0")}`;
+});
+
+const PART_NAMES: Record<BodyPart, string> = {
+  head: "Head", torso: "Torso", left_arm: "Left arm", right_arm: "Right arm", left_leg: "Left leg", right_leg: "Right leg",
+};
+/** Worst first; "3 min ago" from the clock below. */
+const injuries = computed(() => {
+  const order = { severe: 0, moderate: 1, minor: 2 };
+  return [...(snap.value?.injuries ?? [])]
+    .sort((a, b) => order[a.severity] - order[b.severity])
+    .map((i) => {
+      const min = Math.max(0, Math.floor((now.value - new Date(i.at).getTime()) / 60_000));
+      return {
+        ...i,
+        name: PART_NAMES[i.part],
+        severityLabel: i.severity[0].toUpperCase() + i.severity.slice(1),
+        ago: min < 1 ? "just now" : min < 60 ? `${min} min ago` : `${Math.floor(min / 60)} h ago`,
+        bad: i.severity === "severe",
+      };
+    });
+});
+const dead = computed(() => {
+  const h = actor.value?.vitals?.health;
+  return !!h && h.max > 0 && h.current <= 0;
+});
+const intoxication = computed(() => actor.value?.vitals?.intoxication_level ?? 0);
+
+const heart = computed(() => {
+  const v = actor.value?.vitals;
+  const health = share(v?.health);
+  return v ? { bpm: v.heart_rate || null, health, level: level(health) } : null;
+});
 
 const performance = computed(() => {
   const d = debug.value;
@@ -235,7 +327,13 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
   // The jump has the quantum travel's values in its own place.
   quantum: { shown: !!quantum.value && !jump.value, keep: !!jump.value, meta: quantum.value?.state },
   fuel: { shown: fuel.value.length > 0 },
-  you: { shown: !!actor.value, meta: actor.value?.vitals ? `${Math.round(actor.value.vitals.heart_rate)} bpm` : null },
+  pulse: { shown: !!heart.value },
+  body: { shown: onFoot.value, meta: dead.value ? "Dead" : injuries.value.length ? `${injuries.value.length} injured` : "Unhurt" },
+  you: {
+    shown: !!actor.value,
+    // On foot the pulse has the top row and a panel of its own.
+    meta: onFoot.value ? stance.value : actor.value?.vitals ? `${Math.round(actor.value.vitals.heart_rate)} bpm` : null,
+  },
   location: { shown: !!actor.value },
   contract: { shown: !!contract.value, meta: contract.value?.giver_name },
   performance: { shown: performance.value.length > 0 },
@@ -251,7 +349,10 @@ onMounted(async () => {
   unlisten = await listen<DashboardSnapshot>("dashboard", (e) => (snap.value = e.payload));
   snap.value = await invoke<DashboardSnapshot>("dashboard_snapshot");
 });
-onUnmounted(() => unlisten?.());
+onUnmounted(() => {
+  unlisten?.();
+  clearInterval(clock);
+});
 </script>
 
 <template>
@@ -261,7 +362,7 @@ onUnmounted(() => unlisten?.());
     </Transition>
     <header class="board__head">
       <img :src="logo" alt="" />
-      <h1>{{ vehicle ? shipLabel(vehicle.class_name) : actor ? "On foot" : "Dashboard" }}</h1>
+      <h1>{{ vehicle ? shipLabel(vehicle.class_name) : actor ? (stance === "EVA" ? "EVA" : "On foot") : "Dashboard" }}</h1>
       <span v-if="actor" class="board__place" :title="place.path">{{ place.name }}</span>
       <span class="board__spacer" />
       <span class="status" :class="`status--${state.tone}`">{{ state.label }}</span>
@@ -281,9 +382,9 @@ onUnmounted(() => unlisten?.());
           <button class="btn btn--xs" @click="cancelEdit">Cancel</button>
           <button class="btn btn--xs active" @click="editing = false">Done</button>
         </div>
-        <div class="edit__line">
-          <span class="row__label">Metrics</span>
-          <button v-for="t in TILES" :key="t" class="chip" :class="board.tilesOff.includes(t) ? 'chip--off' : 'chip--on'" :aria-pressed="!board.tilesOff.includes(t)" @click="toggleTile(t)">{{ t }}</button>
+        <div v-for="line in [{ label: 'In a ship', tiles: TILES }, { label: 'On foot', tiles: FOOT_TILES }]" :key="line.label" class="edit__line">
+          <span class="row__label">{{ line.label }}</span>
+          <button v-for="t in line.tiles" :key="t" class="chip" :class="board.tilesOff.includes(t) ? 'chip--off' : 'chip--on'" :aria-pressed="!board.tilesOff.includes(t)" @click="toggleTile(t)">{{ t }}</button>
         </div>
         <div v-if="hidden.length" class="edit__line">
           <span class="row__label">Hidden</span>
@@ -295,7 +396,7 @@ onUnmounted(() => unlisten?.());
       <p v-else-if="waiting && !editing" class="board__empty">{{ waiting }}</p>
 
       <div v-if="tiles.length" class="hero" :style="{ '--tiles': tiles.length, '--tiles-narrow': Math.min(3, tiles.length) }">
-        <div v-for="(t, i) in tiles" :key="t.label" class="tile" :class="{ 'tile--primary': i === 0 }">
+        <div v-for="(t, i) in tiles" :key="t.label" class="tile" :class="{ 'tile--primary': i === 0, 'tile--warn': 'warn' in t && t.warn }">
           <div class="tile__label">{{ t.label }}</div>
           <div class="tile__value">{{ t.value }} <span v-if="t.unit" class="unit">{{ t.unit }}</span></div>
         </div>
@@ -329,12 +430,16 @@ onUnmounted(() => unlisten?.());
                 v-bind="ship"
                 :landed="landed"
                 :view="holoView"
+                :spin="spins('holo')"
                 :hull="level(fraction(vehicle.health))"
                 :shields="fraction(vehicle.shields?.level)"
                 :hit="/_M(AJ|IN)OR_/.test(vehicle.annunciators?.hit ?? '')"
               />
             </div>
           </template>
+        </template>
+        <template #body>
+          <div v-if="actor" class="stage stage--body"><BodyHolo :spin="spins('body')" :health="level(share(actor.vitals?.health))" :dead="dead" :injuries="snap?.injuries ?? []" /></div>
         </template>
         <template v-for="v in VIEWS" :key="v.id" #[v.id]>
           <img class="picture" :src="views[v.view]" :alt="`${ship?.name}, ${v.title.toLowerCase()}`" draggable="false" />
@@ -385,17 +490,37 @@ onUnmounted(() => unlisten?.());
             </template>
           </template>
         </template>
+        <template #pulse>
+          <HeartTrace v-if="heart" v-bind="heart" />
+        </template>
         <template #fuel>
           <DashBar v-for="b in fuelShown" :key="b.label" v-bind="b" />
         </template>
         <template #you>
           <template v-if="actor">
-            <DashBar v-for="b in vitals" :key="b.label" v-bind="b" />
-            <div v-if="on('you', 'Outside') || on('you', 'Crime stat')" class="list">
-              <div v-if="actor.environment && on('you', 'Outside')" class="row">
+            <div v-if="health || vitals.length" class="vitals">
+              <HealthRing v-if="health" v-bind="health" :dead="dead" />
+              <div v-if="vitals.length" class="vitals__bars">
+                <DashBar v-for="b in vitals" :key="b.label" v-bind="b" />
+              </div>
+            </div>
+            <p v-if="noAir" class="sub warn">The air outside is not breathable.</p>
+            <div v-if="on('you', 'Injuries')" class="injuries">
+              <span class="row__label">Injuries</span>
+              <p v-if="!injuries.length" class="sub">{{ dead ? "–" : "None noted since the game or the overlay started." }}</p>
+              <div v-for="i in injuries" :key="i.part" class="injury" :class="i.bad ? 'injury--bad' : 'injury--warn'">
+                <span class="injury__part">{{ i.name }}</span>
+                <span class="injury__what">{{ i.severityLabel }} · tier {{ i.tier }}</span>
+                <span class="injury__ago">{{ i.ago }}</span>
+              </div>
+            </div>
+            <div v-if="on('you', 'Outside') || on('you', 'Intoxication') || on('you', 'Crime stat')" class="list">
+              <!-- On foot the top row says it. -->
+              <div v-if="actor.environment && !onFoot && on('you', 'Outside')" class="row">
                 <span class="row__label">Outside</span>
                 <span class="row__value">{{ actor.environment.external_temperature.toFixed(0) }} °C, {{ actor.environment.breathable_atmosphere ? "breathable" : "no air" }}</span>
               </div>
+              <div v-if="intoxication > 0 && on('you', 'Intoxication')" class="row"><span class="row__label">Intoxication</span><span class="row__value warn">{{ intoxication }}</span></div>
               <div v-if="on('you', 'Crime stat')" class="row"><span class="row__label">Crime stat</span><span class="row__value">{{ actor.state?.crime_stat ?? 0 }}</span></div>
             </div>
           </template>
@@ -403,11 +528,16 @@ onUnmounted(() => unlisten?.());
         <template #location>
           <div>
             <p class="lead">{{ place.name }}</p>
-            <p v-if="place.path && on('location', 'Path')" class="sub">{{ place.path }}</p>
+            <ol v-if="place.steps.length && on('location', 'Path')" class="steps" aria-label="Where it is">
+              <li v-for="(s, i) in place.steps" :key="i">{{ s }}</li>
+            </ol>
           </div>
-          <div v-if="on('location', 'Jurisdiction') || on('location', 'Armistice zone')" class="list">
-            <div v-if="place.jurisdiction && on('location', 'Jurisdiction')" class="row"><span class="row__label">Jurisdiction</span><span class="row__value">{{ place.jurisdiction }}</span></div>
-            <div v-if="on('location', 'Armistice zone')" class="row"><span class="row__label">Armistice zone</span><span class="row__value">{{ place.armistice ? "Yes" : "No" }}</span></div>
+          <div v-if="on('location', 'Armistice zone')" class="chips">
+            <span v-if="place.armistice" class="chip chip--on"><FaIcon :icon="faHandPeace" /> Armistice zone</span>
+            <span v-else class="chip chip--warn"><FaIcon :icon="faCrosshairs" /> Weapons free</span>
+          </div>
+          <div v-if="place.jurisdiction && on('location', 'Jurisdiction')" class="list">
+            <div class="row"><span class="row__label">Jurisdiction</span><span class="row__value">{{ place.jurisdiction }}</span></div>
           </div>
         </template>
         <template #contract>
@@ -416,8 +546,14 @@ onUnmounted(() => unlisten?.());
               <p class="lead">{{ contract.title }}</p>
               <p v-if="contract.current_objective && on('contract', 'Current objective')" class="sub">{{ contract.current_objective.text }}</p>
             </div>
-            <div v-if="contract.objectives_total && on('contract', 'Objectives')" class="list">
-              <div class="row"><span class="row__label">Objectives</span><span class="row__value">{{ contract.objectives_completed }} of {{ contract.objectives_total }}</span></div>
+            <DashBar
+              v-if="objectives !== null && on('contract', 'Objectives')"
+              label="Objectives"
+              :value="objectives"
+              :text="`${contract.objectives_completed} of ${contract.objectives_total}`"
+            />
+            <div v-if="timeLeft && on('contract', 'Time left')" class="list">
+              <div class="row"><span class="row__label">Time left</span><span class="row__value">{{ timeLeft }}</span></div>
             </div>
           </template>
         </template>
@@ -495,7 +631,22 @@ button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 /* As high as the picture, or as large as fits a height the player chose. */
 .picture { flex: 1 1 auto; width: 100%; min-height: 0; padding: 14px; object-fit: contain; }
 .stage { flex: 1 1 240px; min-height: 0; }
+.stage--body { flex-basis: 320px; }
 
+.tile--warn .tile__value { color: #ff862e; }
+.injuries { display: grid; gap: 6px; }
+.injury { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 7px 10px; font-size: 0.8125rem; border-left: 3px solid var(--tone); border-radius: 4px; background: color-mix(in srgb, var(--tone) 14%, transparent); }
+.injury--warn { --tone: var(--color-warning); }
+.injury--bad { --tone: var(--color-danger); }
+.injury__part { font-weight: 600; color: var(--color-lifted); }
+.injury__ago { color: var(--color-text-dim); }
+.injury__what { color: var(--tone); }
+.row__value.warn { color: #ff862e; }
+.vitals { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; }
+.vitals__bars { display: flex; flex: 1 1 140px; flex-direction: column; gap: 12px; min-width: 0; }
+.sub.warn { margin: 0; color: #ff862e; }
+.steps { display: flex; flex-wrap: wrap; gap: 2px 0; margin: 4px 0 0; padding: 0; list-style: none; font-size: 0.8125rem; color: var(--color-text-dim); }
+.steps li + li::before { content: "›"; margin: 0 7px; color: var(--color-edge); }
 .faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 10px 18px; }
 .lead { font-size: 0.9375rem; font-weight: 600; color: var(--color-lifted); }
 

@@ -4,6 +4,7 @@ mod dashboard;
 mod data;
 mod holo;
 mod hotkey;
+mod injuries;
 mod inspector;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -163,6 +164,7 @@ pub fn run() {
             dashboard::dashboard_snapshot,
             holo::holo_ship,
             holo::holo_model,
+            holo::holo_body,
             holo::holo_views,
             inspector::telemetry_open_dashboard,
             inspector::telemetry_snapshot,
@@ -204,6 +206,7 @@ pub fn run() {
             hotkey::install(app.handle());
             inspector::start(app.handle());
             dashboard::start(app.handle());
+            injuries::start();
             sync::start(app.handle());
             squad::start(app.handle());
             vitals::start(app.handle());

@@ -35,7 +35,7 @@ import dracoWasm from "three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url
 import type { View } from "../lib/board";
 import type { Level } from "../lib/ship";
 
-const props = defineProps<{ slug: string; name: string; image: string | null; landed: boolean; hull: Level; shields: number | null; hit: boolean; view: View | null }>();
+const props = defineProps<{ slug: string; name: string; image: string | null; landed: boolean; hull: Level; shields: number | null; hit: boolean; view: View | null; spin?: boolean }>();
 
 const COLORS: Record<Level, string> = { "": "#428bca", warn: "#fa6800", bad: "#dc3545" };
 const FRAME_MS = 1000 / 30;
@@ -77,7 +77,8 @@ function start(el: HTMLCanvasElement) {
   controls.autoRotateSpeed = 1.2;
 
   const look = () => {
-    camera.position.fromArray(props.view ? FROM[props.view] : [1.9, 1.15, 2.4]).setLength(DISTANCE);
+    // By default from above, in front and to its right, so the nose points to the bottom right.
+    camera.position.fromArray(props.view ? FROM[props.view] : [1.9, 1.5, -2.2]).setLength(DISTANCE);
     controls.update();
   };
   look();
@@ -193,7 +194,7 @@ function start(el: HTMLCanvasElement) {
     if (!onScreen || !ship || now - last < FRAME_MS - 2) return;
     const passed = Math.min(0.1, (now - last) / 1000);
     last = now;
-    controls.autoRotate = !props.view && !still.matches;
+    controls.autoRotate = !!props.spin && !still.matches;
     controls.update(passed);
     const ease = 1 - Math.exp(-passed * 5);
     color.lerp(target.set(COLORS[props.hull]), ease);

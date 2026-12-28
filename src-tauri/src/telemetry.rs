@@ -70,6 +70,7 @@ pub async fn run(tx: mpsc::Sender<Event>) {
             Some(_) => Some(Game { pid: 0, exe: PathBuf::new() }),
             None => sys::find_game(),
         };
+        crate::injuries::game(game.as_ref().map(|g| g.exe.as_path()).filter(|e| !e.as_os_str().is_empty()));
         let Some(game) = game else {
             status(TelemetryStatus { state: "no-game".into(), ..Default::default() }, &tx);
             tokio::time::sleep(Duration::from_secs(10)).await;

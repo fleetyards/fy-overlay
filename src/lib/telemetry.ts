@@ -74,12 +74,29 @@ export interface Weapons {
 }
 
 export interface Actor {
-  vitals?: { health?: Gauge; oxygen?: Gauge; hunger?: Gauge; thirst?: Gauge; body_temperature?: Gauge; heart_rate: number };
+  vitals?: {
+    health?: Gauge;
+    oxygen?: Gauge;
+    hunger?: Gauge;
+    thirst?: Gauge;
+    body_temperature?: Gauge;
+    heart_rate: number;
+    gravity?: number;
+    intoxication_level?: number;
+  };
   state?: {
+    locomotion?: string;
     crew_role: string;
     location?: { hierarchy: Place[]; jurisdiction?: Place; armistice_zone: boolean };
     tracked_contract?: {
-      details?: { title: string; giver_name: string; current_objective?: { text: string }; objectives_completed: number; objectives_total: number };
+      details?: {
+        title: string;
+        giver_name: string;
+        current_objective?: { text: string };
+        objectives_completed: number;
+        objectives_total: number;
+        ends_at_unix_ms?: number;
+      };
     };
     crime_stat: number;
   };
@@ -97,11 +114,23 @@ export interface Game {
   };
 }
 
+export type BodyPart = "head" | "torso" | "left_arm" | "right_arm" | "left_leg" | "right_leg";
+
+/** From the game's log: src-tauri/src/injuries.rs. */
+export interface Injury {
+  part: BodyPart;
+  severity: "minor" | "moderate" | "severe";
+  /** The medical tier that can treat it: 1 the best, 3 a med pen. */
+  tier: number;
+  at: string;
+}
+
 export interface DashboardSnapshot {
   status: TelemetryStatus;
   /** How long the running quantum jump was at its start. */
   jump: { distanceM: number; etaSeconds: number } | null;
   sections: { vehicle?: { state?: Vehicle }; weapons?: Weapons; actor?: Actor; game?: Game };
+  injuries: Injury[];
 }
 
 /** "QUANTUM_TRAVEL_STATE_TRAVELING" without its enum's prefix → "Traveling"; null when unspecified. */
