@@ -82,6 +82,7 @@ export interface Actor {
     body_temperature?: Gauge;
     heart_rate: number;
     gravity?: number;
+    intoxication_level?: number;
   };
   state?: {
     locomotion?: string;
@@ -113,11 +114,23 @@ export interface Game {
   };
 }
 
+export type BodyPart = "head" | "torso" | "left_arm" | "right_arm" | "left_leg" | "right_leg";
+
+/** From the game's log: src-tauri/src/injuries.rs. */
+export interface Injury {
+  part: BodyPart;
+  severity: "minor" | "moderate" | "severe";
+  /** The medical tier that can treat it: 1 the best, 3 a med pen. */
+  tier: number;
+  at: string;
+}
+
 export interface DashboardSnapshot {
   status: TelemetryStatus;
   /** How long the running quantum jump was at its start. */
   jump: { distanceM: number; etaSeconds: number } | null;
   sections: { vehicle?: { state?: Vehicle }; weapons?: Weapons; actor?: Actor; game?: Game };
+  injuries: Injury[];
 }
 
 /** "QUANTUM_TRAVEL_STATE_TRAVELING" without its enum's prefix → "Traveling"; null when unspecified. */

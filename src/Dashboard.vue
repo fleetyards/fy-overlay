@@ -22,11 +22,13 @@ import {
   fraction,
   share,
   weaponLabel,
+  type BodyPart,
   type DashboardSnapshot,
 } from "./lib/telemetry";
 
 // three.js is large, and only this window needs it.
 const ShipHolo = defineAsyncComponent(() => import("./components/ShipHolo.vue"));
+const BodyHolo = defineAsyncComponent(() => import("./components/BodyHolo.vue"));
 
 const snap = shallowRef<DashboardSnapshot | null>(null);
 const onTop = ref(false);
@@ -245,7 +247,7 @@ const objectives = computed(() => {
 const now = ref(Date.now());
 let clock: ReturnType<typeof setInterval> | undefined;
 watch(
-  () => !!contract.value?.ends_at_unix_ms,
+  () => !!contract.value?.ends_at_unix_ms || !!snap.value?.injuries?.length,
   (ticking) => {
     clearInterval(clock);
     if (ticking) clock = setInterval(() => (now.value = Date.now()), 1000);
@@ -260,6 +262,31 @@ const timeLeft = computed(() => {
   const m = Math.floor((s % 3600) / 60);
   return h ? `${h} h ${m} min` : `${m}:${String(s % 60).padStart(2, "0")}`;
 });
+
+const PART_NAMES: Record<BodyPart, string> = {
+  head: "Head", torso: "Torso", left_arm: "Left arm", right_arm: "Right arm", left_leg: "Left leg", right_leg: "Right leg",
+};
+/** Worst first; "3 min ago" from the clock below. */
+const injuries = computed(() => {
+  const order = { severe: 0, moderate: 1, minor: 2 };
+  return [...(snap.value?.injuries ?? [])]
+    .sort((a, b) => order[a.severity] - order[b.severity])
+    .map((i) => {
+      const min = Math.max(0, Math.floor((now.value - new Date(i.at).getTime()) / 60_000));
+      return {
+        ...i,
+        name: PART_NAMES[i.part],
+        severityLabel: i.severity[0].toUpperCase() + i.severity.slice(1),
+        ago: min < 1 ? "just now" : min < 60 ? `${min} min ago` : `${Math.floor(min / 60)} h ago`,
+        bad: i.severity === "severe",
+      };
+    });
+});
+const dead = computed(() => {
+  const h = actor.value?.vitals?.health;
+  return !!h && h.max > 0 && h.current <= 0;
+});
+const intoxication = computed(() => actor.value?.vitals?.intoxication_level ?? 0);
 
 const heart = computed(() => {
   const v = actor.value?.vitals;
@@ -291,7 +318,12 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
   quantum: { shown: !!quantum.value && !jump.value, keep: !!jump.value, meta: quantum.value?.state },
   fuel: { shown: fuel.value.length > 0 },
   pulse: { shown: !!heart.value },
-  you: { shown: !!actor.value, meta: actor.value?.vitals ? `${Math.round(actor.value.vitals.heart_rate)} bpm` : null },
+  body: { shown: onFoot.value, meta: dead.value ? "Dead" : injuries.value.length ? `${injuries.value.length} injured` : "Unhurt" },
+  you: {
+    shown: !!actor.value,
+    // On foot the pulse has the top row and a panel of its own.
+    meta: onFoot.value ? stance.value : actor.value?.vitals ? `${Math.round(actor.value.vitals.heart_rate)} bpm` : null,
+  },
   location: { shown: !!actor.value },
   contract: { shown: !!contract.value, meta: contract.value?.giver_name },
   performance: { shown: performance.value.length > 0 },
@@ -395,6 +427,9 @@ onUnmounted(() => {
             </div>
           </template>
         </template>
+        <template #body>
+          <div v-if="actor" class="stage stage--body"><BodyHolo :health="level(share(actor.vitals?.health))" :dead="dead" :injuries="snap?.injuries ?? []" /></div>
+        </template>
         <template v-for="v in VIEWS" :key="v.id" #[v.id]>
           <img class="picture" :src="views[v.view]" :alt="`${ship?.name}, ${v.title.toLowerCase()}`" draggable="false" />
         </template>
@@ -453,11 +488,22 @@ onUnmounted(() => {
         <template #you>
           <template v-if="actor">
             <DashBar v-for="b in vitals" :key="b.label" v-bind="b" />
-            <div v-if="on('you', 'Outside') || on('you', 'Crime stat')" class="list">
-              <div v-if="actor.environment && on('you', 'Outside')" class="row">
+            <div v-if="on('you', 'Injuries')" class="injuries">
+              <span class="row__label">Injuries</span>
+              <p v-if="!injuries.length" class="sub">{{ dead ? "–" : "None noted since the game or the overlay started." }}</p>
+              <div v-for="i in injuries" :key="i.part" class="injury" :class="i.bad ? 'injury--bad' : 'injury--warn'">
+                <span class="injury__part">{{ i.name }}</span>
+                <span class="injury__what">{{ i.severityLabel }} · tier {{ i.tier }}</span>
+                <span class="injury__ago">{{ i.ago }}</span>
+              </div>
+            </div>
+            <div v-if="on('you', 'Outside') || on('you', 'Intoxication') || on('you', 'Crime stat')" class="list">
+              <!-- On foot the top row says it. -->
+              <div v-if="actor.environment && !onFoot && on('you', 'Outside')" class="row">
                 <span class="row__label">Outside</span>
                 <span class="row__value">{{ actor.environment.external_temperature.toFixed(0) }} °C, {{ actor.environment.breathable_atmosphere ? "breathable" : "no air" }}</span>
               </div>
+              <div v-if="intoxication > 0 && on('you', 'Intoxication')" class="row"><span class="row__label">Intoxication</span><span class="row__value warn">{{ intoxication }}</span></div>
               <div v-if="on('you', 'Crime stat')" class="row"><span class="row__label">Crime stat</span><span class="row__value">{{ actor.state?.crime_stat ?? 0 }}</span></div>
             </div>
           </template>
@@ -568,8 +614,17 @@ button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 /* As high as the picture, or as large as fits a height the player chose. */
 .picture { flex: 1 1 auto; width: 100%; min-height: 0; padding: 14px; object-fit: contain; }
 .stage { flex: 1 1 240px; min-height: 0; }
+.stage--body { flex-basis: 320px; }
 
 .tile--warn .tile__value { color: #ff862e; }
+.injuries { display: grid; gap: 6px; }
+.injury { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 7px 10px; font-size: 0.8125rem; border-left: 3px solid var(--tone); border-radius: 4px; background: color-mix(in srgb, var(--tone) 14%, transparent); }
+.injury--warn { --tone: var(--color-warning); }
+.injury--bad { --tone: var(--color-danger); }
+.injury__part { font-weight: 600; color: var(--color-lifted); }
+.injury__ago { color: var(--color-text-dim); }
+.injury__what { color: var(--tone); }
+.row__value.warn { color: #ff862e; }
 .steps { display: flex; flex-wrap: wrap; gap: 2px 0; margin: 4px 0 0; padding: 0; list-style: none; font-size: 0.8125rem; color: var(--color-text-dim); }
 .steps li + li::before { content: "›"; margin: 0 7px; color: var(--color-edge); }
 .faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 10px 18px; }

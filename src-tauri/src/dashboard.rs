@@ -33,6 +33,8 @@ pub struct Snapshot {
     jump: Option<Jump>,
     /// The latest of each of [`SECTIONS`], named like in the game's API.
     sections: Map<String, Value>,
+    /// From the game's log, see [`crate::injuries`].
+    injuries: Vec<crate::injuries::Injury>,
 }
 
 #[derive(Default)]
@@ -40,6 +42,19 @@ struct State {
     open: bool,
     dirty: bool,
     snap: Snapshot,
+    /// Of the injuries in `snap`.
+    injuries: u64,
+}
+
+impl State {
+    fn injuries(&mut self) {
+        let (version, list) = crate::injuries::current();
+        if version != self.injuries {
+            self.injuries = version;
+            self.snap.injuries = list;
+            self.dirty = true;
+        }
+    }
 }
 
 impl State {
@@ -102,7 +117,11 @@ pub fn start(app: &AppHandle) {
         loop {
             tick.tick().await;
             let Some(d) = DASHBOARD.get() else { continue };
-            let snap = with(|s| (s.open && std::mem::take(&mut s.dirty)).then(|| s.snap.clone())).flatten();
+            let snap = with(|s| {
+                s.injuries();
+                (s.open && std::mem::take(&mut s.dirty)).then(|| s.snap.clone())
+            })
+            .flatten();
             if let Some(snap) = snap {
                 let _ = d.app.emit_to(WINDOW, "dashboard", snap);
             }
@@ -166,6 +185,7 @@ pub fn dashboard_open(app: AppHandle) -> Result<(), String> {
 pub fn dashboard_snapshot() -> Snapshot {
     with(|s| {
         s.open = true;
+        s.injuries();
         s.snap.clone()
     })
     .unwrap_or_default()
