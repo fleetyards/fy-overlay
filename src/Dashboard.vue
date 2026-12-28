@@ -110,6 +110,7 @@ const STANCES: Record<string, string> = { ON_FOOT: "On foot", EVA: "EVA", SEATED
 const stance = computed(() => STANCES[actor.value?.state?.locomotion?.replace("ACTOR_LOCOMOTION_STATE_", "") ?? ""] ?? null);
 
 const holoView = computed(() => board.value.cells.find((c) => c.id === "holo")?.view ?? null);
+const spins = (id: PanelId) => board.value.cells.find((c) => c.id === id)?.spin ?? false;
 const instruments = computed(() => vehicle.value?.flight?.instruments);
 
 const waiting = computed(() => {
@@ -429,6 +430,7 @@ onUnmounted(() => {
                 v-bind="ship"
                 :landed="landed"
                 :view="holoView"
+                :spin="spins('holo')"
                 :hull="level(fraction(vehicle.health))"
                 :shields="fraction(vehicle.shields?.level)"
                 :hit="/_M(AJ|IN)OR_/.test(vehicle.annunciators?.hit ?? '')"
@@ -437,7 +439,7 @@ onUnmounted(() => {
           </template>
         </template>
         <template #body>
-          <div v-if="actor" class="stage stage--body"><BodyHolo :health="level(share(actor.vitals?.health))" :dead="dead" :injuries="snap?.injuries ?? []" /></div>
+          <div v-if="actor" class="stage stage--body"><BodyHolo :spin="spins('body')" :health="level(share(actor.vitals?.health))" :dead="dead" :injuries="snap?.injuries ?? []" /></div>
         </template>
         <template v-for="v in VIEWS" :key="v.id" #[v.id]>
           <img class="picture" :src="views[v.view]" :alt="`${ship?.name}, ${v.title.toLowerCase()}`" draggable="false" />

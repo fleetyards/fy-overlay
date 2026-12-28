@@ -5,7 +5,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, useTemplateRef } from 
 import { faEyeSlash, faListCheck, faSquare, faUpDownLeftRight } from "@fortawesome/free-solid-svg-icons";
 import DashPanel from "./DashPanel.vue";
 import FaIcon from "./FaIcon.vue";
-import { COLUMNS, GAP, MIN_HEIGHT, PANELS, VIEWS, drop, fit, isPicture, minColumns, place, shift, sizeOf, squeeze, type Cell, type PanelId } from "../lib/board";
+import { COLUMNS, GAP, MIN_HEIGHT, PANELS, VIEWS, drop, fit, isHolo, isPicture, minColumns, place, shift, sizeOf, squeeze, type Cell, type PanelId } from "../lib/board";
 
 export interface PanelState {
   shown: boolean;
@@ -183,7 +183,7 @@ onUnmounted(() => watcher.disconnect());
             <button v-if="isPicture(panel.id)" class="btn btn--xs btn--bare" :class="{ active: !cell.bare }" :aria-pressed="!cell.bare" :aria-label="`Panel around ${panel.title}`" title="With or without the panel" @click="change(panel.id, { bare: !cell.bare })">
               <FaIcon :icon="faSquare" />
             </button>
-            <button v-if="panel.items.length || panel.id === 'holo'" class="btn btn--xs btn--bare" :class="{ active: options === panel.id }" :aria-expanded="options === panel.id" :aria-label="`What ${panel.title} shows`" title="What it shows" @click="options = options === panel.id ? null : panel.id">
+            <button v-if="panel.items.length || isHolo(panel.id)" class="btn btn--xs btn--bare" :class="{ active: options === panel.id }" :aria-expanded="options === panel.id" :aria-label="`What ${panel.title} shows`" title="What it shows" @click="options = options === panel.id ? null : panel.id">
               <FaIcon :icon="faListCheck" />
             </button>
             <button class="btn btn--xs btn--bare" :aria-label="`Hide ${panel.title}`" title="Hide" @click="change(panel.id, { hidden: true })"><FaIcon :icon="faEyeSlash" /></button>
@@ -193,8 +193,9 @@ onUnmounted(() => watcher.disconnect());
         </DashPanel>
         <div v-if="editing && options === panel.id" class="cell__options" role="group" :aria-label="`What ${panel.title} shows`">
           <template v-if="panel.id === 'holo'">
-            <label v-for="v in [{ view: null, title: 'Turning' }, ...VIEWS]" :key="v.title"><input type="radio" name="holo-view" :checked="cell.view === v.view" @change="change(panel.id, { view: v.view })" /> {{ v.title }}</label>
+            <label v-for="v in [{ view: null, title: 'Default view' }, ...VIEWS]" :key="v.title"><input type="radio" name="holo-view" :checked="cell.view === v.view" @change="change(panel.id, { view: v.view })" /> {{ v.title }}</label>
           </template>
+          <label v-if="isHolo(panel.id)"><input type="checkbox" :checked="cell.spin" @change="change(panel.id, { spin: !cell.spin })" /> Turn by itself</label>
           <label v-for="item in panel.items" :key="item"><input type="checkbox" :checked="!cell.off.includes(item)" @change="toggleItem(cell, item)" /> {{ item }}</label>
         </div>
         <button

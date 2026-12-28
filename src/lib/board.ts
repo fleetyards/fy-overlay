@@ -51,6 +51,7 @@ export type PanelId = (typeof PANELS)[number]["id"];
 const isView = (id: PanelId) => VIEWS.some((v) => v.id === id);
 /** A picture of the ship, which can do without the panel around it. */
 export const isPicture = (id: PanelId) => id === "holo" || id === "body" || isView(id);
+export const isHolo = (id: PanelId) => id === "holo" || id === "body";
 
 export interface Cell {
   id: PanelId;
@@ -61,8 +62,10 @@ export interface Cell {
   hidden: boolean;
   /** Without a heading and a background. */
   bare: boolean;
-  /** The side the hologram shows; null while it turns. */
+  /** The side the hologram shows first; null: the default view. */
   view: View | null;
+  /** The hologram turns by itself. Off, it holds still until dragged. */
+  spin: boolean;
   /** The items that are switched off. */
   off: string[];
 }
@@ -79,7 +82,7 @@ const whole = (v: unknown, fallback: number) => (typeof v === "number" && Number
 
 export const defaultBoard = (): Board => ({
   tilesOff: [],
-  cells: PANELS.map(({ id, x }) => ({ id, x, w: 4, h: null, hidden: isView(id), bare: false, view: null, off: [] })),
+  cells: PANELS.map(({ id, x }) => ({ id, x, w: 4, h: null, hidden: isView(id), bare: false, view: null, spin: false, off: [] })),
 });
 
 /** A saved layout. What it doesn't know, such as a panel added since, is as in the default one. */
@@ -106,6 +109,7 @@ export function readBoard(json: string | null): Board {
       hidden: c.hidden === true,
       bare: c.bare === true && isPicture(panel.id),
       view: (panel.id === "holo" && VIEWS.find((v) => v.view === c.view)?.view) || null,
+      spin: c.spin === true && isHolo(panel.id),
       off: known(c.off, panel.items),
     });
   }

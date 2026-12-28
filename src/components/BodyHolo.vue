@@ -34,7 +34,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import type { Level } from "../lib/ship";
 import type { BodyPart, Injury } from "../lib/telemetry";
 
-const props = defineProps<{ health: Level; dead: boolean; injuries: Injury[] }>();
+const props = defineProps<{ health: Level; dead: boolean; injuries: Injury[]; spin?: boolean }>();
 
 const COLORS: Record<Level, string> = { "": "#428bca", warn: "#fa6800", bad: "#dc3545" };
 const FRAME_MS = 1000 / 30;
@@ -162,7 +162,8 @@ function start(el: HTMLCanvasElement) {
       const centre = box.getCenter(new Vector3());
       model.position.sub(new Vector3(centre.x, box.min.y, centre.z));
       controls.target.set(0, size.y * 0.5, 0);
-      camera.position.set(size.y * 0.7, size.y * 0.8, size.y * 2.4);
+      // From the front, a little to its right: the body faces -Z.
+      camera.position.set(-size.y * 0.7, size.y * 0.8, -size.y * 2.4);
       controls.update();
       state.value = "ready";
     })
@@ -195,7 +196,7 @@ function start(el: HTMLCanvasElement) {
     if (!onScreen || state.value !== "ready" || now - last < FRAME_MS - 2) return;
     const passed = Math.min(0.1, (now - last) / 1000);
     last = now;
-    controls.autoRotate = !still.matches;
+    controls.autoRotate = !!props.spin && !still.matches;
     controls.update(passed);
     mixer?.update(passed);
     const ease = 1 - Math.exp(-passed * 5);
