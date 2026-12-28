@@ -162,8 +162,9 @@ function start(el: HTMLCanvasElement) {
       const centre = box.getCenter(new Vector3());
       model.position.sub(new Vector3(centre.x, box.min.y, centre.z));
       controls.target.set(0, size.y * 0.5, 0);
-      // From the front, a little to its right: the body faces -Z.
-      camera.position.set(-size.y * 0.7, size.y * 0.8, -size.y * 2.4);
+      // From above, in front and to its right, so it looks to the bottom right.
+      // The body faces -Z, and +X is its right.
+      camera.position.set(size.y * 1.2, size.y * 1.55, -size.y * 2.2);
       controls.update();
       state.value = "ready";
     })
