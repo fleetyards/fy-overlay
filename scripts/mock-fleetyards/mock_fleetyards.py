@@ -26,7 +26,7 @@ from aiohttp import WSMsgType, web
 
 ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 STATUS_TTL = 15
-FIELDS = ("condition", "since", "health", "oxygen", "heartRate", "breathable", "ship", "location", "quantumTravel")
+FIELDS = ("condition", "since", "health", "oxygen", "heartRate", "breathable", "ship", "location", "quantumTravel", "shard")
 
 users = {}  # id -> {id, username}
 tokens = {}  # access token -> {user, scopes, expires}
@@ -243,6 +243,12 @@ def complaint(uid, data):
         return "bad ship class name"
     if any(p and not re.fullmatch(r"[A-Za-z0-9_]{1,128}", p["id"]) for p in places):
         return "bad location id"
+    path = (status.get("location") or {}).get("hierarchy") or []
+    if len(path) > 8 or any(not re.fullmatch(r"[A-Za-z0-9_]{1,128}", p.get("id", "")) for p in path):
+        return "bad location path"
+    shard = status.get("shard")
+    if shard is not None and not re.fullmatch(r"[A-Za-z0-9_]{1,128}", shard):
+        return "bad shard"
 
 
 async def publish(code, uid, status):

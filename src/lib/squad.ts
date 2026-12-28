@@ -5,6 +5,8 @@ import { shipLabel } from "./ship";
 export interface Place {
   id: string;
   displayName: string | null;
+  /** A location's path from the system, this place last. Not on a destination, nor from older overlays. */
+  hierarchy?: Place[];
 }
 
 export interface SquadMember {
@@ -19,6 +21,8 @@ export interface SquadMember {
     location: Place | null;
     /** Only while travelling; the destination like the location. */
     quantumTravel: { etaSeconds: number | null; destination: Place | null } | null;
+    /** The game server they play on; not from the website or older overlays. */
+    shard?: string | null;
   } | null;
   at: string | null;
   /** Class name of the ship they are in, or were in last. */
@@ -54,6 +58,8 @@ export interface SquadStatus {
   events: SquadEvent[];
   game: boolean;
   playing: boolean;
+  /** The server the player is on, while the game says. */
+  shard: string | null;
 }
 
 // A member quiet for longer than this has stopped sending, like on the website.
@@ -79,7 +85,21 @@ export function remaining(at: number | null, now: number): string {
 }
 
 /** One member, ready to show. Fractions are 0–1, null when unknown. */
-export function memberView(m: SquadMember, now: number) {
+/** System › planet › place, or just the place from an older overlay. */
+export function placePath(p: Place | null | undefined): string | null {
+  if (!p) return null;
+  const names = (p.hierarchy?.length ? p.hierarchy : [p]).map((s) => s.displayName).filter(Boolean);
+  return names.length ? names.join(" › ") : null;
+}
+
+/** Whether a member plays on the player's server: null while either is unknown. */
+export function sameServer(m: SquadMember, own: string | null | undefined): boolean | null {
+  const theirs = m.status?.shard;
+  return own && theirs ? own === theirs : null;
+}
+
+/** `shard` is the player's own server. */
+export function memberView(m: SquadMember, now: number, shard?: string | null) {
   const s = m.status;
   const quiet = !m.at || now - new Date(m.at).getTime() > STALE_MS;
   const state = !s
@@ -104,6 +124,8 @@ export function memberView(m: SquadMember, now: number) {
     shields: s?.ship?.shields ?? null,
     underFire: !quiet && !!s?.ship?.underFire,
     place: s?.location?.displayName ?? null,
+    placePath: placePath(s?.location),
+    sameServer: quiet ? null : sameServer(m, shard),
     jump: travel ? { to: travel.destination?.displayName ?? null, arrives, left: remaining(arrives, now) } : null,
   };
 }

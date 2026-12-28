@@ -113,7 +113,12 @@ pub struct Hud {
 pub struct Own {
     pub vitals: Vitals,
     pub place: Option<LocName>,
+    /// From the system down to `place`, which comes last.
+    pub path: Vec<LocName>,
     pub jump: Option<Jump>,
+    /// The game server the player is on. Shared without the place switch: it
+    /// tells who plays together, not where.
+    pub shard: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -147,9 +152,13 @@ struct State {
     /// The innermost named place the player is in. Not part of [`Vitals`]:
     /// it only leaves this module for a squad the player shares it with.
     place: Option<LocName>,
+    /// The path to it from the system, the place last.
+    path: Vec<LocName>,
     /// The same place for the HUD, see [`Hud::place`].
     place_label: Option<String>,
     jump: Option<Jump>,
+    /// The game server (shard) the player is on.
+    shard: Option<String>,
     /// Star Citizen is running: the HUD only shows then.
     game: bool,
     settings: Settings,
@@ -412,8 +421,10 @@ pub fn status(status: &TelemetryStatus) {
         if !live {
             s.vitals = Vitals { reason: Some(status.state.clone()), ..Default::default() };
             s.place = None;
+            s.path.clear();
             s.place_label = None;
             s.jump = None;
+            s.shard = None;
             s.dirty = true;
         } else if s.vitals.reason.as_deref() != Some("menu") && !s.vitals.live {
             s.vitals.live = true;
@@ -442,6 +453,10 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
             let in_game = g.state == pb::GameState::InGame as i32 || g.state == pb::GameState::Unspecified as i32;
             v.live = in_game;
             v.reason = (!in_game).then(|| "menu".to_string());
+            // Not every frame has the debug block; the last shard holds until one does.
+            if let Some(d) = &g.debug {
+                s.shard = d.shard_id.as_deref().and_then(shard);
+            }
         } else if v.reason.is_none() {
             v.live = true;
         }
@@ -449,7 +464,8 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
         if let Some(actor) = &frame.actor {
             if let Some(l) = actor.state.as_ref().and_then(|st| st.location.as_ref()) {
                 s.place_label = place_label(&l.hierarchy);
-                s.place = l.hierarchy.last().map(|n| LocName { id: n.id.clone(), display_name: n.display_name.clone() });
+                s.path = l.hierarchy.iter().map(|n| LocName { id: n.id.clone(), display_name: n.display_name.clone() }).collect();
+                s.place = s.path.last().cloned();
             }
             if let Some(vit) = &actor.vitals {
                 v.health = vit.health.as_ref().map(Gauge::from);
@@ -583,7 +599,23 @@ pub fn game() -> bool {
 
 /// The player's state, while they are in game.
 pub fn current() -> Option<Own> {
-    with(|s| s.vitals.live.then(|| Own { vitals: s.vitals.clone(), place: s.place.clone(), jump: s.jump.clone() })).flatten()
+    with(|s| {
+        s.vitals.live.then(|| Own {
+            vitals: s.vitals.clone(),
+            place: s.place.clone(),
+            path: s.path.clone(),
+            jump: s.jump.clone(),
+            shard: s.shard.clone(),
+        })
+    })
+    .flatten()
+}
+
+/// A server's ID, as the squad gets it. The menu runs on a shard of its own,
+/// "local_shard", which says nothing about where the player will be.
+fn shard(id: &str) -> Option<String> {
+    let ok = !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    (ok && id != "local_shard").then(|| id.to_string())
 }
 
 pub fn shown() -> bool {
@@ -710,6 +742,14 @@ mod tests {
     }
 
     use Condition::{Dead, Downed, Ok as Up, Unknown};
+
+    #[test]
+    fn names_only_real_servers() {
+        assert_eq!(shard("ptu_use1b_13459838_010").as_deref(), Some("ptu_use1b_13459838_010"));
+        assert_eq!(shard("local_shard"), None);
+        assert_eq!(shard(""), None);
+        assert_eq!(shard("evil\n"), None);
+    }
 
     #[test]
     fn a_respawn_ends_dead_without_its_event() {

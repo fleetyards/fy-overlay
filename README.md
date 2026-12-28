@@ -37,8 +37,8 @@ blueprint, the sync page asks which one you got.
 ## Squads (preview)
 
 The **Squad** page creates a squad or joins one by its 6-character
-code, and shows the members' live status: condition, health, ship, hull, shields
-and "Under fire". Members are listed by the ship they are in, or were in last. The vitals HUD shows them the same way in game, and the squad button in the
+code, and shows the members' live status: condition, health, ship, hull, shields,
+"Under fire", and whether they play on your server. Members are listed by the ship they are in, or were in last. The vitals HUD shows them the same way in game, and the squad button in the
 quick search opens the same list. A squad joined on the website shows up too.
 
 Fleet events have a squad too. From 15 minutes before the start, the overlay reminds you of
@@ -49,9 +49,9 @@ you're in, if any, and doesn't bring you back into one you left. Switch
 without an end counts as over after 4 hours. You stay in its squad until you leave, or until you
 start the game more than 2 hours after the event's end.
 
-In a squad, the others see your own status by itself while you play. Switch it off in
-the list of members and it stays off for that squad, also after a restart. Where you are and
-where you're going is a separate switch, off until you turn it on, with one of its own for the squads of events. If you connected your account with
+In a squad, the others see your own status by itself while you play, and the game server
+you're on. Switch it off in the list of members and it stays off for that squad, also after a
+restart. Where you are, from the system down to the place, and where you're going is a separate switch, off until you turn it on, with one of its own for the squads of events. If you connected your account with
 0.1.0, choose **Update permissions** on the sync page once. For testing,
 [scripts/mock-fleetyards](scripts/mock-fleetyards/README.md) stands in for Fleetyards.
 
