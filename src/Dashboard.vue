@@ -13,13 +13,8 @@ import HeartTrace from "./components/HeartTrace.vue";
 import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
 import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
-<<<<<<< ours
 import { FOOT_TILES, PANELS, PRESETS, TILES, VIEWS, defaultBoard, presetBoard, readBoard, type Board, type PanelId, type Preset } from "./lib/board";
-import { level, shieldLevel, shipLabel } from "./lib/ship";
-=======
-import { FOOT_TILES, PANELS, TILES, VIEWS, defaultBoard, readBoard, type Board, type PanelId } from "./lib/board";
 import { level, pulseLevel, shieldLevel, shipLabel, worse } from "./lib/ship";
->>>>>>> theirs
 import {
   connection,
   connectionHint,
