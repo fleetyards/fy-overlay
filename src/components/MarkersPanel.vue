@@ -1,0 +1,169 @@
+<script setup lang="ts">
+import { computed, nextTick, onUnmounted, ref } from "vue";
+import { invoke } from "@tauri-apps/api/core";
+import { faCheck, faLocationArrow, faPlus, faShareNodes, faTrash } from "@fortawesome/free-solid-svg-icons";
+import FaIcon from "./FaIcon.vue";
+import HotkeyRow from "./HotkeyRow.vue";
+import SettingRow from "./SettingRow.vue";
+import { ago, climb, degrees, KINDS, kindOf, step, systemName, useMarkers, type Marker } from "../lib/markers";
+
+const { status, markers, error, wait, stopWaiting, edit, remove, guide, code, add } = useMarkers();
+const filter = ref("");
+const theirs = ref("");
+const removing = ref<string | null>(null);
+const copied = ref<string | null>(null);
+const now = ref(Date.now());
+const clock = window.setInterval(() => (now.value = Date.now()), 10_000);
+onUnmounted(() => clearInterval(clock));
+
+const shown = computed(() => {
+  const q = filter.value.trim().toLowerCase();
+  return markers.value.filter((m) => `${m.name}\n${m.note}\n${m.near ?? ""}\n${kindOf(m.kind).title}\n${systemName(m.spot.system)}`.toLowerCase().includes(q));
+});
+const way = computed(() => status.value?.guide?.way ?? null);
+
+const where = (m: Marker) =>
+  [m.near !== m.name && m.near, systemName(m.spot.system), new Date(m.spot.at).toLocaleDateString(), m.shared && "from a code"].filter(Boolean).join(" · ");
+
+async function change(m: Marker, field: "name" | "note" | "kind", e: Event) {
+  const input = e.target as HTMLInputElement | HTMLSelectElement;
+  const value = input.value.trim();
+  if (value !== m[field]) await edit(m, { [field]: value });
+  // A refused name goes back to what it was.
+  await nextTick();
+  const saved = markers.value.find((x) => x.id === m.id);
+  if (saved) input.value = saved[field];
+}
+
+async function share(m: Marker) {
+  const text = await code(m.id);
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    copied.value = m.id;
+    setTimeout(() => copied.value === m.id && (copied.value = null), 2000);
+  } catch {
+    error.value = "The code could not be copied.";
+  }
+}
+
+async function confirmRemove(m: Marker) {
+  if (removing.value !== m.id) return void (removing.value = m.id);
+  removing.value = null;
+  await remove(m.id);
+}
+
+async function addTheirs() {
+  if (theirs.value.trim() && (await add(theirs.value))) theirs.value = filter.value = "";
+}
+</script>
+
+<template>
+  <section class="markers">
+    <p class="intro">Save where you are in game, and let the vitals HUD guide you back. The game only gives your exact position when asked with its chat command /showlocation.</p>
+    <HotkeyRow
+      action="mark"
+      title="Marker key"
+      :hint="
+        status?.types
+          ? 'In game: opens the chat, sends /showlocation for you and saves a marker. While the HUD guides you to one, it updates the way instead.'
+          : 'In game: then type /showlocation into the chat to save a marker, or to update the way while the HUD guides you to one.'
+      "
+    />
+    <SettingRow title="Without the key" hint="Choose Save a marker, then type /showlocation into the game's chat within 2 minutes">
+      <button v-if="status?.state === 'waiting'" class="btn btn--xs active" @click="stopWaiting">Waiting for the game… Cancel</button>
+      <template v-else>
+        <button class="btn btn--xs" :disabled="status?.state === 'typing'" @click="wait(true)">Save a marker</button>
+        <button v-if="status?.guide" class="btn btn--xs" :disabled="status?.state === 'typing'" @click="wait(false)">Update the way</button>
+      </template>
+    </SettingRow>
+    <SettingRow title="Marker from somebody else" hint="Paste the code they gave you">
+      <form class="code" @submit.prevent="addTheirs">
+        <input v-model="theirs" class="text" placeholder="FYM1-…" aria-label="Marker code" spellcheck="false" autocomplete="off" />
+        <button class="btn btn--xs" type="submit" :disabled="!theirs.trim()"><FaIcon :icon="faPlus" /> Add</button>
+      </form>
+    </SettingRow>
+    <p v-if="error || status?.problem" class="warn" role="alert">{{ error ?? status?.problem }}</p>
+
+    <div v-if="status?.guide" class="guide" role="status">
+      <FaIcon :icon="faLocationArrow" class="guide__icon" />
+      <div class="guide__text">
+        <strong>{{ status.guide.name }}</strong>
+        <span>
+          {{ step(way) }}<template v-if="way?.step === 'ground'"><template v-if="way.bearing !== null">, course {{ degrees(way.bearing) }}</template><template v-if="climb(way.up)">, {{ climb(way.up) }}</template></template>
+          <span class="sub since">{{ status.fix ? ` · you were located ${ago(status.fix.at, now)}` : " · press the marker key in game" }}</span>
+        </span>
+      </div>
+      <button class="btn btn--xs" @click="guide(null)">Stop</button>
+    </div>
+
+    <template v-if="markers.length">
+      <div class="head">
+        <span class="label">{{ markers.length }} {{ markers.length === 1 ? "marker" : "markers" }}</span>
+        <button class="btn btn--xs head__map" @click="invoke('map_open')">Open the map</button>
+        <input v-model="filter" class="text head__filter" placeholder="Filter" aria-label="Filter markers" spellcheck="false" autocomplete="off" />
+      </div>
+      <ul>
+        <li v-for="m in shown" :key="m.id" :class="{ on: status?.guiding === m.id }">
+          <label class="kind" :title="kindOf(m.kind).title">
+            <FaIcon :icon="kindOf(m.kind).icon" />
+            <select :value="m.kind" :aria-label="`Kind of ${m.name}`" @change="change(m, 'kind', $event)">
+              <option v-for="(k, id) in KINDS" :key="id" :value="id">{{ k.title }}</option>
+            </select>
+          </label>
+          <div class="what">
+            <div class="what__edit">
+              <input class="text quiet name" :value="m.name" aria-label="Name" maxlength="60" autocomplete="off" @change="change(m, 'name', $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+              <input class="text quiet note" :value="m.note" :aria-label="`Note on ${m.name}`" placeholder="Add a note" maxlength="200" autocomplete="off" @change="change(m, 'note', $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+            </div>
+            <span class="sub where">{{ where(m) }}</span>
+          </div>
+          <button class="btn btn--xs go" :class="{ active: status?.guiding === m.id }" @click="guide(status?.guiding === m.id ? null : m.id)">
+            {{ status?.guiding === m.id ? "Stop" : "Guide me" }}
+          </button>
+          <button class="btn btn--xs" :title="copied === m.id ? 'Copied' : 'Copy a code to share. Anyone with it can find this place.'" :aria-label="copied === m.id ? 'Copied' : `Copy a code for ${m.name}`" @click="share(m)">
+            <FaIcon :icon="copied === m.id ? faCheck : faShareNodes" />
+          </button>
+          <button class="btn btn--xs remove" :title="`Remove ${m.name}`" :aria-label="removing === m.id ? `Confirm removing ${m.name}` : `Remove ${m.name}`" @click="confirmRemove(m)" @blur="removing = null">
+            <template v-if="removing === m.id">Remove?</template>
+            <FaIcon v-else :icon="faTrash" />
+          </button>
+        </li>
+      </ul>
+      <p v-if="!shown.length" class="sub">No marker matches.</p>
+    </template>
+    <p v-else class="sub none">No markers yet.</p>
+  </section>
+</template>
+
+<style scoped>
+.markers { min-width: 0; }
+.code { display: flex; gap: 8px; }
+.code .text { width: 200px; }
+.warn { margin: 12px 0 0; }
+.guide { display: flex; align-items: center; gap: 14px; margin-top: 18px; padding: 12px 14px; background: color-mix(in srgb, var(--color-primary) 14%, transparent); border: 1px solid color-mix(in srgb, var(--color-primary) 45%, transparent); border-radius: var(--radius-control); }
+.guide__icon { color: var(--color-primary-tint); }
+.guide__text { flex: 1; min-width: 0; display: grid; font-size: 0.875rem; }
+.guide__text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-lifted); }
+.since { white-space: pre-wrap; }
+.head { display: flex; align-items: center; justify-content: space-between; margin: 22px 0 6px; }
+.head__map { margin-left: auto; margin-right: 8px; }
+.head__filter { width: 220px; }
+.none { margin-top: 18px; }
+ul { margin: 0; padding: 0; list-style: none; }
+li { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 6px 0; border-top: 1px solid var(--color-edge-faint); }
+.kind { position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; color: var(--color-gray-light); border-radius: 7px; }
+.kind:hover { background: rgb(122 130 136 / 0.12); }
+.kind:focus-within { outline: 2px solid var(--color-primary); }
+li.on .kind { color: var(--color-primary-tint); }
+.kind select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.kind option { color: var(--color-text); background: var(--color-gray-black); }
+.what { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.what__edit { display: flex; gap: 4px; }
+.name { flex: 0 1 210px; min-width: 0; font-weight: 600; color: var(--color-lifted); text-overflow: ellipsis; }
+.note { flex: 1; width: 0; min-width: 0; text-overflow: ellipsis; }
+.quiet:not(:hover, :focus) { background: transparent; border-color: transparent; }
+.where { padding-left: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.go { width: 78px; }
+.remove { width: 78px; }
+</style>

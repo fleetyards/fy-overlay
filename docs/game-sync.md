@@ -24,6 +24,8 @@ This file is the exact contract the overlay implements.
 | `src-tauri/src/sync.rs` | Disk-backed queue, uploads, the RSI handle check, handling the per-session results. |
 | `src-tauri/src/blueprints.rs` | Reads received blueprints from `Game.log` and `logbackups/`, with a translation's `global.ini` if there is one. Follows fleetyards/fleetyards `blueprintLog.ts` and `blueprintTranslation.ts`. |
 | `src-tauri/src/enemies.rs`, `src/components/EnemiesPanel.vue` | The kill-on-sight list: a local file, kept in step with Fleetyards. |
+| `src-tauri/src/markers.rs`, `src-tauri/src/markers/`, `src/components/MarkersPanel.vue`, `src/components/HudGuide.vue` | Markers: asking the game for the position (`chat.rs`), the way to one (`geo.rs`), the planets' positions and day lengths (`bodies.rs`), the file and the share codes (`book.rs`). Nothing from it is uploaded. |
+| `src-tauri/src/starmap.rs`, `src/MapWindow.vue`, `src/components/StarmapView.vue`, `src/lib/starmap.ts` | The map: `GET /v1/locations/{system}/starmap`, cached for 12 hours, and where the player is. The telemetry's places are found on it by name (`findPlace`). Nothing from it is uploaded. |
 | `src/components/SyncPanel.vue` | Connect/disconnect, the toggles, status, "which ship" choices, add-to-hangar suggestions, the telemetry passphrase. |
 
 ## Telemetry passphrase

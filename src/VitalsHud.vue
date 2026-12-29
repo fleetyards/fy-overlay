@@ -12,6 +12,7 @@ import { faBurst, faDroplet, faHeartPulse, faMinus, faPlus, faTemperatureHalf, f
 import FaIcon from "./components/FaIcon.vue";
 import HudGauge from "./components/HudGauge.vue";
 import HudEvent from "./components/HudEvent.vue";
+import HudGuide from "./components/HudGuide.vue";
 import HudSquad from "./components/HudSquad.vue";
 import { level, shieldLevel, shipLabel } from "./lib/ship";
 import { elapsed as since, remaining, type Place, type SquadStatus } from "./lib/squad";
@@ -246,6 +247,7 @@ onUnmounted(() => {
     <div class="plate" :class="trouble && `plate--${trouble}`">
       <HudEvent v-if="squad" :squad="squad" :now="now" />
       <HudSquad v-if="squad" :squad="squad" :now="now" />
+      <HudGuide v-if="!waiting" :now="now" />
 
       <p v-if="waiting" class="own own--idle">{{ waiting }}</p>
       <div v-else-if="v" class="own">

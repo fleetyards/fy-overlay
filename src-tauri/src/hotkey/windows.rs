@@ -51,7 +51,7 @@ fn exe_name(pid: u32) -> Option<String> {
     (ok != 0).then(|| path.rsplit('\\').next().unwrap_or_default().to_string())
 }
 
-fn game_in_front() -> bool {
+pub fn game_in_front() -> bool {
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
     exe_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("StarCitizen.exe"))

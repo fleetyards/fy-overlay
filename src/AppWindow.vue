@@ -4,13 +4,14 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { faArrowsRotate, faCircleDown, faCrosshairs, faGamepad, faGear, faHeartPulse, faMagnifyingGlass, faUserGroup } from "@fortawesome/free-solid-svg-icons";
+import { faArrowsRotate, faCircleDown, faCrosshairs, faGamepad, faGear, faHeartPulse, faLocationDot, faMagnifyingGlass, faUserGroup } from "@fortawesome/free-solid-svg-icons";
 import logo from "./assets/logo.png";
 import EnemiesPanel from "./components/EnemiesPanel.vue";
 import FaIcon from "./components/FaIcon.vue";
 import GamePanel from "./components/GamePanel.vue";
 import HotkeyRow from "./components/HotkeyRow.vue";
 import HudPanel from "./components/HudPanel.vue";
+import MarkersPanel from "./components/MarkersPanel.vue";
 import SettingRow from "./components/SettingRow.vue";
 import SquadPanel from "./components/SquadPanel.vue";
 import SyncPanel from "./components/SyncPanel.vue";
@@ -23,6 +24,7 @@ import { useUpdate } from "./lib/update";
 const PAGES = [
   { id: "sync", title: "Fleetyards sync", icon: faArrowsRotate },
   { id: "squad", title: "Squad", icon: faUserGroup },
+  { id: "markers", title: "Markers", icon: faLocationDot },
   { id: "enemies", title: "Kill on sight", icon: faCrosshairs },
   { id: "hud", title: "Vitals HUD", icon: faHeartPulse },
   { id: "game", title: "Game connection", icon: faGamepad },
@@ -85,6 +87,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
       <h1>{{ PAGES.find((p) => p.id === page)?.title }}</h1>
       <SyncPanel v-if="page === 'sync'" @open-game="page = 'game'" />
       <SquadPanel v-else-if="page === 'squad'" @open-sync="page = 'sync'" />
+      <MarkersPanel v-else-if="page === 'markers'" />
       <EnemiesPanel v-else-if="page === 'enemies'" @open-sync="page = 'sync'" />
       <GamePanel v-else-if="page === 'game'" />
       <template v-else-if="settings">

@@ -195,7 +195,7 @@ struct State {
 /// How far the arrival has to move before the HUD hears of it.
 const ARRIVAL_STEP: chrono::Duration = chrono::Duration::seconds(1);
 
-fn place_label(hierarchy: &[pb::LocationName]) -> Option<String> {
+pub(crate) fn place_label(hierarchy: &[pb::LocationName]) -> Option<String> {
     let mut names: Vec<&str> = hierarchy.iter().map(|n| n.display_name.trim()).filter(|n| !n.is_empty()).collect();
     names.dedup();
     let label: Vec<&str> = names.into_iter().rev().take(2).collect();
