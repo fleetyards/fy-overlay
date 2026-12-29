@@ -39,6 +39,8 @@ const GAP: f64 = 12.0;
 /// The squad list's frame until the player sizes it; its height is a share of the screen's.
 const SQUAD_WIDTH: f64 = 340.0;
 const SQUAD_HEIGHT: f64 = 0.75;
+/// ... but no more than a squad of 40 needs.
+const SQUAD_ENOUGH: f64 = 1200.0;
 /// How far that frame can be sized, in CSS pixels before the scale.
 const SQUAD_WIDTHS: (f64, f64) = (180.0, 900.0);
 const SQUAD_HEIGHTS: (f64, f64) = (120.0, 2400.0);
@@ -495,7 +497,7 @@ fn size(app: &AppHandle, part: Part) -> Size {
     let height = anchor(app, part).and_then(|a| {
         let m = monitor(app, a)?;
         let px = m.scale_factor() * scale;
-        let height = within(chosen.unwrap_or(m.size().height as f64 * SQUAD_HEIGHT / px), SQUAD_HEIGHTS);
+        let height = within(chosen.unwrap_or((m.size().height as f64 * SQUAD_HEIGHT / px).min(SQUAD_ENOUGH)), SQUAD_HEIGHTS);
         Some(height.min((a.room(span(&m)) as f64 / px).floor()))
     });
     Size { scale, width: width(part), height: height.or(chosen).unwrap_or(HEIGHT) }

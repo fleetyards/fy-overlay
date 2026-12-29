@@ -3,7 +3,7 @@
 // or moved and sized from the keyboard, as there is no cursor in game.
 import { onMounted, onUnmounted, ref, type Ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 // Mirrors vitals::Size; width and height in CSS pixels before the scale.
@@ -94,15 +94,17 @@ export function useHudWindow(root: Readonly<Ref<HTMLElement | null | undefined>>
 
   onMounted(async () => {
     document.documentElement.classList.add("hud");
+    // Only what is meant for this window: a plain listen() also hears the other one's.
+    const own = getCurrentWindow();
     unlisten.push(
-      await listen<boolean>("vitals-locked", async (e) => {
+      await own.listen<boolean>("vitals-locked", async (e) => {
         locked.value = e.payload;
         // It may have been moved to where there is more or less room.
         size.value = await invoke<HudSize>("vitals_size");
       }),
     );
-    unlisten.push(await listen<boolean>("vitals-from-top", (e) => (fromTop.value = e.payload)));
-    unlisten.push(await listen<HudSize>("vitals-size", (e) => (size.value = e.payload)));
+    unlisten.push(await own.listen<boolean>("vitals-from-top", (e) => (fromTop.value = e.payload)));
+    unlisten.push(await own.listen<HudSize>("vitals-size", (e) => (size.value = e.payload)));
     window.addEventListener("keydown", onKey);
     window.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("focus", onFocus);
