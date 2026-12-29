@@ -500,7 +500,7 @@ onUnmounted(() => {
           </template>
         </template>
         <template #body>
-          <div v-if="actor" class="stage stage--body"><BodyHolo :spin="spins('body')" :health="level(share(actor.vitals?.health))" :dead="dead" :injuries="snap?.injuries ?? []" /></div>
+          <div v-if="actor" class="stage stage--body"><BodyHolo :spin="spins('body')" :health="level(share(actor.vitals?.health))" :dead="dead" :injuries="snap?.injuries ?? []" :outfit="snap?.outfit ?? []" /></div>
         </template>
         <template v-for="v in VIEWS" :key="v.id" #[v.id]>
           <img class="picture" :src="views[v.view]" :alt="`${ship?.name}, ${v.title.toLowerCase()}`" draggable="false" />
