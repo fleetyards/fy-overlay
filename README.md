@@ -111,7 +111,7 @@ The status only says which type of ship a member is in: two ships of the same ty
 
 A window for your second screen: a hologram and pictures of the ship you're in, speed, altitude and heading, hull, shields and warning lights, fuel, quantum travel,
 weapons, your vitals, location and contract, and how the game runs. Open it from the tray or under **Game connection**;
-the pin keeps it on top. It reads the same telemetry as the HUD, needs no Fleetyards account except for the fleet contracts, and nothing on it is uploaded. Move, size and hide its
+the pin keeps it on top. It reads the same telemetry as the HUD, needs no Fleetyards account except for the fleet contracts, and nothing on it is uploaded; for a contract you accept, it looks up on Fleetyards what it can bring, without your account. Move, size and hide its
 panels, and choose what each one shows, with the sliders button.
 
 Out of a ship, the top row shows your pulse, body and outside temperature, gravity, radiation
@@ -121,8 +121,15 @@ the armour you wear, with the parts the game reports as injured in orange or red
 the You panel lists those injuries with their treatment tier. The game notes injuries in its
 `Game.log` but not their treatment, so they stay until you die or start the game again. What you
 wear comes from the same log; a piece Fleetyards has no 3D model of is left out. The
-location shows its path and whether it is an armistice zone, and a contract its objectives and
-the time left.
+location shows its path and whether it is an armistice zone.
+
+**Contracts** lists all contracts you have accepted in the game: the tracked one with its progress and the time left,
+then the others, each with its steps ticked off as you do them, and the last ones you finished since the game started. On the right stand the reputation a contract
+gives and the blueprints it can give (point at them for the details), from the mission catalogue on Fleetyards; a click opens its page there. What a contract pays isn't shown:
+the game works that out itself and tells neither its log nor its telemetry. How much of a delivery is done is only known for the
+tracked contract. For a shorter list, switch **Objectives** off in the panel's options.
+
+![The dashboard with the contracts accepted in the game](docs/images/dashboard-missions.png)
 
 **Fleet contracts** lists the contracts of your fleets on Fleetyards: the ones you work on with what is delivered, then the open ones
 with their reward and deadline. A click opens one on the website, where you take it. It needs a connected account and shows up when there
@@ -356,6 +363,8 @@ The overlay has no analytics and no ads. This is all it sends over the internet:
   For a fleet event you're confirmed for, the overlay joins the squad by itself unless you switch that off,
   so the event's other confirmed members see the same.
 
+- While the dashboard is open, the name of each contract you accept in the game is looked up in the
+  mission catalogue on Fleetyards, without your account.
 - **When you send a beacon:** what you entered, the server you're on and, unless you switch it off, the place you are at, to the squad, friends and fleets you
   picked. Your exact position is only added if you tick it, and only those on their way get it. When you answer one, the caller and everybody else who sees the beacon
   see your name on it. Fleetyards deletes a beacon a day after it ran out.

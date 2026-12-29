@@ -8,6 +8,7 @@ mod enemies;
 mod holo;
 mod hotkey;
 mod injuries;
+mod missions;
 mod outfit;
 mod inspector;
 #[cfg(target_os = "linux")]
@@ -252,6 +253,7 @@ pub fn run() {
             dashboard::start(app.handle());
             starmap::start(app.handle());
             injuries::start();
+            missions::start();
             sync::start(app.handle());
             squad::start(app.handle());
             enemies::start(app.handle());

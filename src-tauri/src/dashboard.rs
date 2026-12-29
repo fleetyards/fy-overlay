@@ -35,6 +35,8 @@ pub struct Snapshot {
     sections: Map<String, Value>,
     /// From the game's log, see [`crate::injuries`].
     injuries: Vec<crate::injuries::Injury>,
+    /// The accepted contracts, see [`crate::missions`].
+    missions: Vec<crate::missions::Mission>,
     /// What the player wears, from the log too.
     outfit: Vec<crate::outfit::Piece>,
 }
@@ -44,14 +46,20 @@ struct State {
     open: bool,
     dirty: bool,
     snap: Snapshot,
-    /// Of the injuries in `snap`.
+    /// Of the injuries and contracts in `snap`.
     injuries: u64,
+    missions: u64,
     /// Of the outfit in `snap`.
     outfit: u64,
 }
 
 impl State {
     fn log(&mut self) {
+        if let Some((version, list)) = crate::missions::current(self.missions) {
+            self.missions = version;
+            self.snap.missions = list;
+            self.dirty = true;
+        }
         let (version, list) = crate::injuries::current();
         if version != self.injuries {
             self.injuries = version;

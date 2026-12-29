@@ -41,7 +41,7 @@ export const PANELS = [
   { id: "pulse", title: "Heartbeat", x: 4, items: [], empty: GAME },
   { id: "location", title: "Location", x: 4, items: ["Path", "Jurisdiction", "Armistice zone"], empty: GAME },
   { id: "you", title: "You", x: 8, items: ["Health", "Oxygen", "Food", "Water", "Injuries", "Outside", "Intoxication", "Crime stat"], empty: GAME },
-  { id: "contract", title: "Contract", x: 8, items: ["Current objective", "Objectives", "Time left"], empty: "Shows up while you track a contract." },
+  { id: "contract", title: "Contracts", x: 8, items: ["Current objective", "Objectives", "Time left", "Rewards", "Other contracts", "Finished"], empty: "Shows up once you accept a contract in the game." },
   { id: "fleet-contracts", title: "Fleet contracts", x: 8, items: ["Yours", "Open"], empty: "Shows up while your fleets on Fleetyards have contracts. Needs a connected account with up-to-date permissions." },
   { id: "performance", title: "Performance", x: 4, items: ["FPS", "Frame time", "Server FPS", "Ping", "Packet loss", "Video memory"], empty: GAME },
   ...VIEWS.map((v) => ({ ...v, items: [], empty: SHIP })),

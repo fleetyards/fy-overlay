@@ -115,6 +115,7 @@ pub fn game(exe: Option<&Path>) {
         Some(path) => Some(PathBuf::from(path)),
         None => exe.and_then(|e| e.parent()?.parent().map(|channel| crate::telemetry::resolve(channel, "Game.log"))),
     };
+    crate::missions::game(log.as_deref());
     with(|s| {
         if s.log != log {
             s.log = log;
