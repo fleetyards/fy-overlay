@@ -10,6 +10,7 @@ import { faCircleUser, faExpand, faLocationCrosshairs, faLocationDot, faThumbtac
 import FaIcon from "./components/FaIcon.vue";
 import StarmapView, { type Line, type Pin } from "./components/StarmapView.vue";
 import logo from "./assets/logo.png";
+import { kindOf as beaconKind, useBeacons, type Beacon } from "./lib/beacons";
 import { distance, kindOf, useMarkers, type Marker } from "./lib/markers";
 import { memberView, type SquadStatus } from "./lib/squad";
 import { along, buildStarmap, findPlace, gap, kindTitle, locate, SYSTEMS, systemOf, type ApiPlace, type Here, type Item, type Starmap, type Vec3 } from "./lib/starmap";
@@ -17,6 +18,7 @@ import { along, buildStarmap, findPlace, gap, kindTitle, locate, SYSTEMS, system
 const GREEN = "#5cb85c";
 const BLUE = "#92bce0";
 const GOLD = "#d4af37";
+const ORANGE = "#fa6800";
 
 const system = ref(localStorage.getItem("map-system") ?? "stanton");
 if (!SYSTEMS.some((s) => s.id === system.value)) system.value = "stanton";
@@ -25,6 +27,7 @@ const problem = ref<string | null>(null);
 const here = shallowRef<Here>({ connected: false, path: [], jump: null });
 const squad = shallowRef<SquadStatus | null>(null);
 const { status: marks, markers, error, guide } = useMarkers();
+const { status: beaconStatus, error: beaconError, busy, respond } = useBeacons();
 const follow = ref(localStorage.getItem("map-follow") !== "0");
 const onTop = ref(false);
 const selected = shallowRef<Item | null>(null);
@@ -129,6 +132,17 @@ const mates = computed(() => {
     });
 });
 
+/** Open beacons with their system, and where they are on this map. */
+const beacons = computed(() =>
+  (beaconStatus.value?.beacons ?? [])
+    .filter((b) => new Date(b.expiresAt).getTime() > now.value)
+    .map((b) => {
+      const path = b.place?.hierarchy?.length ? b.place.hierarchy : b.place ? [b.place] : null;
+      return { ...b, system: systemOf(path), item: map.value && systemOf(path) === system.value ? locate(map.value, path) : null };
+    }),
+);
+const open = (b: Beacon) => !b.helping && !b.declined && b.helpers.length < b.helpersWanted;
+
 const pins = computed<Pin[]>(() => {
   const list: Pin[] = [];
   if (me.value) list.push({ id: "me", pos: me.value.pos, label: "You", icon: faCircleUser, color: GREEN, faint: me.value.about });
@@ -140,6 +154,7 @@ const pins = computed<Pin[]>(() => {
     const at = markerAt(m);
     if (at) list.push({ id: `marker:${m.id}`, pos: at.pos, label: m.name, icon: kindOf(m.kind).icon, color: GOLD, faint: !at.exact });
   }
+  for (const b of beacons.value) if (b.item) list.push({ id: `beacon:${b.item.id}:${b.id}`, pos: b.item.pos, label: `${b.user.username} ${beaconKind(b.kind).needs}`, icon: beaconKind(b.kind).icon, color: ORANGE });
   return list;
 });
 
@@ -159,7 +174,7 @@ function goToPin(id: string) {
     const m = markers.value.find((x) => x.id === key);
     if (m) goToMarker(m);
   } else {
-    const item = kind === "me" ? myItem.value : map.value?.byId.get(key);
+    const item = kind === "me" ? myItem.value : kind === "beacon" ? beacons.value.find((b) => key.endsWith(b.id))?.item : map.value?.byId.get(key);
     if (item) go(item);
   }
 }
@@ -255,6 +270,18 @@ onUnmounted(() => {
           <button class="btn btn--xs" @click="go(selected)">Zoom in</button>
         </section>
 
+        <section v-if="beacons.length" class="card">
+          <h2>Beacons</h2>
+          <div v-for="b in beacons" :key="b.id" class="line line--marker">
+            <button class="line" :disabled="!b.item && (!b.system || b.system === system)" @click="b.item ? go(b.item) : b.system && show(b.system)">
+              <span><FaIcon :icon="beaconKind(b.kind).icon" class="orange" /> {{ b.user.username }} {{ beaconKind(b.kind).needs }}</span><small>{{ b.place?.displayName ?? "Place not shared" }}</small>
+            </button>
+            <small v-if="b.helping">Going</small>
+            <button v-else-if="open(b)" class="btn btn--xs" :disabled="busy" title="I'm on my way" :aria-label="`On my way to ${b.user.username}`" @click="respond(b.id)">Go</button>
+          </div>
+          <p v-if="beaconError" class="warn" role="alert">{{ beaconError }}</p>
+        </section>
+
         <section v-if="mates.length" class="card">
           <h2>Squad</h2>
           <button v-for="m in mates" :key="m.id" class="line" :disabled="!m.item && (!m.system || m.system === system)" @click="m.item ? go(m.item) : m.system && show(m.system)">
@@ -311,4 +338,5 @@ small { font-size: 0.75rem; color: var(--color-text-dim); }
 .card .line--marker { display: flex; align-items: center; gap: 4px; padding: 0 7px 0 0; cursor: default; }
 .card .line--marker > .line { flex: 1; min-width: 0; margin: 0; }
 .gold { color: var(--color-gold); }
+.orange { color: var(--color-warning); }
 </style>

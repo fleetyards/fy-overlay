@@ -30,7 +30,8 @@ mod chat;
 mod geo;
 
 use book::Book;
-use geo::{Spot, Way};
+pub use geo::Spot;
+use geo::Way;
 
 /// A planet or moon.
 pub struct Body {
@@ -143,6 +144,34 @@ fn change(app: &AppHandle, f: impl FnOnce(&mut Book) -> Result<(), String>) -> R
     let status = Status::new(book);
     let _ = app.emit("markers", &status);
     Ok(status)
+}
+
+// ---- For the beacons ---------------------------------------------------------
+
+/// Where the player was last located.
+pub fn last_fix() -> Option<Spot> {
+    with(|l| l.fix.as_ref().map(|f| f.spot.clone())).flatten()
+}
+
+/// Saves somebody else's position as a marker and guides to it. Returns its id.
+pub fn guide_to(app: &AppHandle, name: &str, note: &str, near: Option<String>, spot: Spot) -> Result<String, String> {
+    let mut id = String::new();
+    change(app, |book| {
+        id = book.receive(name, note, near, spot, Utc::now())?;
+        book.guide(Some(id.clone()))
+    })?;
+    Ok(id)
+}
+
+/// Removes a marker made by [`guide_to`], once nobody waits there any more.
+pub fn finish_guide(app: &AppHandle, id: &str) {
+    let removed = change(app, |book| {
+        book.remove(id);
+        Ok(())
+    });
+    if let Err(e) = removed {
+        eprintln!("[markers] {e}");
+    }
 }
 
 // ---- What the windows get ---------------------------------------------------

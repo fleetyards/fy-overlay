@@ -25,6 +25,7 @@ This file is the exact contract the overlay implements.
 | `src-tauri/src/blueprints.rs` | Reads received blueprints from `Game.log` and `logbackups/`, with a translation's `global.ini` if there is one. Follows fleetyards/fleetyards `blueprintLog.ts` and `blueprintTranslation.ts`. |
 | `src-tauri/src/enemies.rs`, `src/components/EnemiesPanel.vue` | The kill-on-sight list: a local file, kept in step with Fleetyards. |
 | `src-tauri/src/markers.rs`, `src-tauri/src/markers/`, `src/components/MarkersPanel.vue`, `src/components/HudGuide.vue` | Markers: asking the game for the position (`chat.rs`), the way to one (`geo.rs`), the planets' positions and day lengths (`bodies.rs`), the file and the share codes (`book.rs`). Nothing from it is uploaded. |
+| `src-tauri/src/beacons.rs`, `src/components/BeaconsPanel.vue`, `src/components/HudBeacon.vue` | Beacons: the API, the live channel, telling the player, and the marker that leads a helper there. |
 | `src-tauri/src/starmap.rs`, `src/MapWindow.vue`, `src/components/StarmapView.vue`, `src/lib/starmap.ts` | The map: `GET /v1/locations/{system}/starmap`, cached for 12 hours, and where the player is. The telemetry's places are found on it by name (`findPlace`). Nothing from it is uploaded. |
 | `src/components/SyncPanel.vue` | Connect/disconnect, the toggles, status, "which ship" choices, add-to-hangar suggestions, the telemetry passphrase. |
 
@@ -75,10 +76,10 @@ The overlay is a first-party OAuth application on Fleetyards, defined in
 - **Redirect URI:** registered as `http://127.0.0.1/callback`. The overlay listens
   on a free port and sends `http://127.0.0.1:<port>/callback`; Fleetyards ignores
   the port of a loopback IP redirect (RFC 8252, 7.3).
-- **Scopes:** `public profile:read hangar:read hangar:write game:write game:wallet game:contract game:live game:enemies`.
+- **Scopes:** `public profile:read hangar:read hangar:write game:write game:wallet game:contract game:live game:enemies game:beacons`.
   Asking for a scope the application doesn't have is refused, so Fleetyards has to
   know a new scope before an overlay that asks for it is released. `hangar:write` is
-  for "Add as in-game ship", `game:live` for squads, `game:enemies` for the kill-on-sight list. Older logins lack some of them;
+  for "Add as in-game ship", `game:live` for squads, `game:enemies` for the kill-on-sight list, `game:beacons` for beacons. Older logins lack some of them;
   the sync page offers to update them, which is a second login without a
   disconnect, so the queue is kept.
 - **Endpoints used:** `GET /oauth/authorize`, `POST /oauth/token` (authorization_code, refresh_token), `POST /oauth/revoke`.
@@ -209,3 +210,24 @@ RSI handle and is compared ignoring case.
 The overlay revokes the refresh token (`POST /oauth/revoke`) and deletes it,
 together with the queue. Deleting the data already synced needs a Fleetyards
 endpoint; that's open question 5 in the issue.
+
+## Beacons: `/v1/beacons`
+
+Scope `game:beacons`.
+
+| Request | What it does |
+|---|---|
+| `GET /v1/beacons` | `own`, the player's open beacon or null; `beacons`, the open ones of their squad and fleets; `fleets`, the ones to choose from. |
+| `POST /v1/beacons` | Sends one. Body: `kind`, `note`, `reward`, `helpersWanted`, `squad`, `fleetIds`, `place`, `position`, `shard`. 400: not taken, e.g. there is an open one. |
+| `PUT /v1/beacons/{id}/close` | Ends the own one. Body: `outcome` (`done` or `cancelled`). |
+| `POST /v1/beacons/{id}/response` | On the way. Answers with the beacon, now with `position`. 409: enough helpers, or the caller sent the player away. |
+| `DELETE /v1/beacons/{id}/response` | Not coming after all. |
+| `DELETE /v1/beacons/{id}/helpers/{userId}` | Sends a helper away from the own one. |
+
+- `place` has the shape of a squad member's `location`. `position` is `{ system, body, pos, at, gameTime }`, as a marker keeps it:
+  metres from the system's centre, and the time it was true for, because planets turn. The overlay checks it like a share code.
+- **Live:** `BeaconsChannel` on the same `/cable` as squads, with no parameters. It only says `{ "type": "changed", "id": "…" }`; the overlay
+  then gets the list again. It is connected while the game runs. The connection carries `X-Fleetyards-Presence: off`, so
+  hearing of beacons doesn't show the player as online.
+- Without the game, the open page asks every 20 seconds.
+- `beacons.json` keeps the muted kinds and which marker belongs to the answered beacon, so that it goes with the beacon even after a restart.

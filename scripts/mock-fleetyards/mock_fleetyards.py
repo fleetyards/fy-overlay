@@ -1,4 +1,4 @@
-"""Stands in for Fleetyards' login, squad API and live squad channel.
+"""Stands in for Fleetyards' login, squad API, beacons and live channels.
 
 Follows fleetyards/fleetyards#6816 and #6819: /oauth, /v1/users/me, /v1/squads
 and SquadStatusChannel on /cable, so squads can be tested without a local
@@ -8,7 +8,7 @@ Fleetyards. See README.md.
 
 Any refresh token "user:<name>" logs in as that player. --bots adds players who
 join every squad and send a status once a second. --event-in adds a fleet event the
-player is confirmed for. POST /test/<action> (join, leave, revoke, drop, down, up) plays what happens outside the overlay.
+player is confirmed for. POST /test/<action> (join, leave, revoke, drop, down, up, beacon, help) plays what happens outside the overlay.
 """
 
 import argparse
@@ -34,6 +34,8 @@ codes = {}  # authorization code -> scopes
 squads = {}  # code -> {created_by, created_at, members: [id], statuses: {id: (status, at, monotonic)}}
 sockets = []
 enemies = {}  # user id -> {name in lower case: {name, note, addedAt}}
+beacons = []  # as the API lists them, plus "closed" and "declined": [id]
+fleet = {"id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "mock-fleet")), "name": "Mock Fleet", "slug": "mock"}
 event = None  # {id, title, fleet, opensAt, startsAt, endsAt}
 event_left = set()  # user ids
 
@@ -245,6 +247,117 @@ async def delete_enemy(req):
     return web.json_response({"success": True})
 
 
+# --- Beacons ---------------------------------------------------------------
+# Everybody is in the mock fleet.
+
+BEACON_KINDS = ("medical", "combat", "refuel", "transport", "cargo", "mining", "other")
+BEACON_FIELDS = {"kind", "note", "reward", "helpersWanted", "squad", "fleetIds", "place", "position", "shard"}
+
+
+def beacon_json(b, uid):
+    mine, helping = b["user"]["id"] == uid, any(h["id"] == uid for h in b["helpers"])
+    return {**{k: v for k, v in b.items() if k not in ("closed", "declined")}, "helping": helping, "declined": uid in b["declined"],
+            "position": b["position"] if mine or helping else None}
+
+
+def open_beacons(uid, own):
+    squad = squads.get(current(uid), {"members": []})
+    return [b for b in reversed(beacons) if not b["closed"] and b["expiresAt"] > now() and (b["user"]["id"] == uid) == own
+            and (own or b["fleets"] or b["squad"] and b["user"]["id"] in squad["members"])]
+
+
+def the_beacon(req, uid, own):
+    b = next((b for b in open_beacons(uid, own) if b["id"] == req.match_info["id"]), None)
+    if not b:
+        raise web.HTTPNotFound(text=json.dumps({"code": "not_found", "message": "mock: no such beacon"}), content_type="application/json")
+    return b
+
+
+async def beacons_changed(beacon_id):
+    for s in list(sockets):
+        if s["beacons"]:
+            await s["ws"].send_json({"identifier": s["beacons"], "message": {"type": "changed", "id": beacon_id}})
+
+
+async def call_for_help(user, body):
+    at = datetime.now(timezone.utc)
+    b = {
+        "id": str(uuid.uuid4()), "kind": body["kind"], "note": (body.get("note") or "").strip(), "reward": body.get("reward"), "user": user,
+        "squad": bool(body.get("squad")), "fleets": [fleet] if fleet["id"] in (body.get("fleetIds") or []) else [],
+        "place": body.get("place"), "position": body.get("position"), "shard": body.get("shard"),
+        "helpersWanted": body.get("helpersWanted", 1), "helpers": [], "declined": [], "closed": False,
+        "createdAt": iso(at), "expiresAt": iso(at + timedelta(hours=1)),
+    }
+    beacons.append(b)
+    await beacons_changed(b["id"])
+    return b
+
+
+async def list_beacons(req):
+    uid = auth(req, "game:beacons")["id"]
+    own = open_beacons(uid, True)
+    return web.json_response({
+        "own": beacon_json(own[0], uid) if own else None, "beacons": [beacon_json(b, uid) for b in open_beacons(uid, False)], "fleets": [fleet],
+    })
+
+
+async def send_beacon(req):
+    u, body = auth(req, "game:beacons"), await req.json()
+    reward = body.get("reward")
+    problem = (f"unknown fields {sorted(set(body) - BEACON_FIELDS)}" if set(body) - BEACON_FIELDS
+               else "unknown kind" if body.get("kind") not in BEACON_KINDS
+               else "reward" if reward is not None and not 1 <= reward <= 1_000_000_000
+               else "nobody to ask" if not (body.get("squad") and current(u["id"])) and fleet["id"] not in (body.get("fleetIds") or [])
+               else "you already have an open beacon" if open_beacons(u["id"], True) else None)
+    if problem:
+        log("REFUSED beacon from", u["username"], "·", problem)
+        error = {"attribute": "base", "messages": [{"code": "invalid", "message": f"mock: {problem}"}]}
+        return web.json_response({"code": "validation_error.beacons.create", "message": "Could not send the beacon", "errors": [error]}, status=400)
+    b = await call_for_help(u, body)
+    log(u["username"], "sent a beacon:", {k: v for k, v in body.items() if v})
+    return web.json_response(beacon_json(b, u["id"]), status=201)
+
+
+async def close_beacon(req):
+    b = the_beacon(req, auth(req, "game:beacons")["id"], True)
+    b["closed"] = True
+    await beacons_changed(b["id"])
+    log("beacon closed:", (await req.json())["outcome"])
+    return web.json_response({"success": True})
+
+
+async def respond_to_beacon(req):
+    u = auth(req, "game:beacons")
+    b = the_beacon(req, u["id"], False)
+    if u not in b["helpers"]:
+        code = "declined" if u["id"] in b["declined"] else "full" if len(b["helpers"]) >= b["helpersWanted"] else None
+        if code:
+            return web.json_response({"code": f"beacon_{code}", "message": f"mock: {code}"}, status=409)
+        b["helpers"].append(u)
+        await beacons_changed(b["id"])
+        log(u["username"], "is on the way to", b["user"]["username"])
+    return web.json_response(beacon_json(b, u["id"]))
+
+
+async def withdraw_from_beacon(req):
+    u = auth(req, "game:beacons")
+    for b in beacons:
+        if b["id"] == req.match_info["id"] and u in b["helpers"]:
+            b["helpers"].remove(u)
+            await beacons_changed(b["id"])
+    return web.json_response({"success": True})
+
+
+async def decline_helper(req):
+    b = the_beacon(req, auth(req, "game:beacons")["id"], True)
+    helper = next((h for h in b["helpers"] if h["id"] == req.match_info["user"]), None)
+    if helper:
+        b["helpers"].remove(helper)
+        b["declined"].append(helper["id"])
+        await beacons_changed(b["id"])
+    return web.json_response({"success": True})
+
+
 sent = {}  # (user id, second) -> messages
 
 
@@ -298,7 +411,7 @@ async def cable(req):
         await ws.send_json({"type": "disconnect", "reason": "unauthorized", "reconnect": False})
         await ws.close()
         return ws
-    s = {"ws": ws, "token": t, "code": None, "identifier": None}
+    s = {"ws": ws, "token": t, "code": None, "identifier": None, "beacons": None}
     sockets.append(s)
     await ws.send_json({"type": "welcome"})
     log("cable open for", t["user"]["username"])
@@ -309,7 +422,13 @@ async def cable(req):
             cmd = json.loads(msg.data)
             params = json.loads(cmd["identifier"])
             uid = t["user"]["id"]
-            if cmd["command"] == "subscribe":
+            if cmd["command"] == "subscribe" and params["channel"] == "BeaconsChannel":
+                ok = "game:beacons" in t["scopes"]
+                if ok:
+                    s["beacons"] = cmd["identifier"]
+                await ws.send_json({"identifier": cmd["identifier"], "type": "confirm_subscription" if ok else "reject_subscription"})
+                log(t["user"]["username"], "hears of beacons" if ok else "may not hear of beacons", "· presence", req.headers.get("X-Fleetyards-Presence", "on"))
+            elif cmd["command"] == "subscribe":
                 code = params.get("code")
                 ok = (params["channel"] == "SquadStatusChannel" and "game:live" in t["scopes"]
                       and code in squads and uid in squads[code]["members"])
@@ -383,7 +502,8 @@ async def play_bots(_app):
 
 async def test(req):
     """join: the player starts a squad on the website; leave: they leave there; revoke: every token ends;
-    drop: connections break; down/up: the first bot goes down or recovers."""
+    drop: connections break; down/up: the first bot goes down or recovers;
+    beacon: the first bot calls the fleet; help: the last bot answers the player's beacon."""
     global down_since
     action = req.match_info["action"]
     if action == "join":
@@ -406,6 +526,19 @@ async def test(req):
     elif action in ("down", "up"):
         down_since = now()
         bots[next(iter(bots))] = "downed" if action == "down" else None
+    elif action == "beacon":
+        for b in beacons:
+            b["closed"] = b["closed"] or b["user"]["id"] in bots
+        await call_for_help(users[next(iter(bots))], {
+            "kind": "medical", "note": "Downed outside the bunker, bring a medgun", "reward": 25000, "fleetIds": [fleet["id"]],
+            "place": {"id": "Nyx1", "displayName": "Nyx I", "hierarchy": [{"id": "NyxSolarSystem", "displayName": "Nyx System"}, {"id": "Nyx1", "displayName": "Nyx I"}]},
+            # In open space, which needs no planet to match.
+            "position": {"system": "nyx", "body": None, "pos": [1.2e10, -3.4e10, 5e8], "at": now(), "gameTime": None},
+        })
+    elif action == "help":
+        for b in open_beacons(user_for(args.player)["id"], True):
+            b["helpers"].append(users[list(bots)[-1]])
+            await beacons_changed(b["id"])
     else:
         raise web.HTTPNotFound()
     log("test:", action)
@@ -423,7 +556,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8270)
     ap.add_argument("--player", default="MockPilot", help="who a browser login logs in as")
-    ap.add_argument("--scopes", default="public profile:read hangar:read game:write game:live game:enemies", help="scopes of a bare refresh token")
+    ap.add_argument("--scopes", default="public profile:read hangar:read game:write game:live game:enemies game:beacons", help="scopes of a bare refresh token")
     ap.add_argument("--bots", type=int, default=3)
     ap.add_argument("--token-ttl", type=int, default=7200, help="seconds an access token lasts")
     ap.add_argument("--event-in", type=float, metavar="MINUTES", help="a fleet event that starts then; negative for one already running")
@@ -445,6 +578,9 @@ if __name__ == "__main__":
         web.get("/v1/squads/{code}", show), web.post("/v1/squads/{code}/members", join),
         web.delete("/v1/squads/{code}/members/me", leave), web.get("/cable", cable),
         web.get("/v1/enemies", list_enemies), web.put("/v1/enemies/{name}", put_enemy), web.delete("/v1/enemies/{name}", delete_enemy), web.post("/test/{action}", test),
+        web.get("/v1/beacons", list_beacons), web.post("/v1/beacons", send_beacon), web.put("/v1/beacons/{id}/close", close_beacon),
+        web.post("/v1/beacons/{id}/response", respond_to_beacon), web.delete("/v1/beacons/{id}/response", withdraw_from_beacon),
+        web.delete("/v1/beacons/{id}/helpers/{user}", decline_helper),
     ])
     app.cleanup_ctx.append(background)
     log(f"mock Fleetyards on http://localhost:{args.port}")

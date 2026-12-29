@@ -33,9 +33,9 @@ use events::{EventRef, SquadEvent};
 pub const SCOPE: &str = "game:live";
 const CODE_ALPHABET: &str = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 /// The server pings every 3 s; this long without a word and the connection is dead.
-const SILENCE: Duration = Duration::from_secs(15);
+pub const SILENCE: Duration = Duration::from_secs(15);
 /// Waits between reconnects, in seconds; the last one repeats.
-const BACKOFF: [u64; 6] = [1, 2, 5, 10, 30, 60];
+pub const BACKOFF: [u64; 6] = [1, 2, 5, 10, 30, 60];
 /// While the game runs without a squad, how often to look for one, in seconds.
 const LOOK_EVERY: u64 = 30;
 /// At most this often the panel is told about new statuses, and the player's
@@ -86,7 +86,7 @@ const MAX_PATH: usize = 8;
 
 impl Place {
     /// The place with the path to it, its deepest steps if it is long.
-    fn with_path(place: LocName, path: Vec<LocName>) -> Self {
+    pub fn with_path(place: LocName, path: Vec<LocName>) -> Self {
         let skip = path.len().saturating_sub(MAX_PATH);
         Place { hierarchy: path.into_iter().skip(skip).map(Place::from).collect(), ..Place::from(place) }
     }
@@ -557,11 +557,17 @@ async fn call<T: serde::de::DeserializeOwned>(app: &AppHandle, method: reqwest::
 
 /// Takes over the squad from a REST answer.
 fn store(rest: Option<RestSquad>) {
-    with(|s| {
+    let changed = with(|s| {
         s.access = "ready";
         let squad = rest.map(|r| Squad::merge(r, s.squad.as_ref(), Utc::now()));
+        let code = |s: &Status| s.squad.as_ref().map(|q| q.code.clone());
+        let before = code(s);
         s.set_squad(squad);
+        code(s) != before
     });
+    if changed == Some(true) {
+        crate::beacons::wake();
+    }
     emit();
 }
 
@@ -598,15 +604,15 @@ enum End {
 }
 
 #[derive(Deserialize)]
-struct Frame {
+pub struct Frame {
     #[serde(rename = "type")]
-    kind: Option<String>,
-    reason: Option<String>,
-    message: Option<serde_json::Value>,
+    pub kind: Option<String>,
+    pub reason: Option<String>,
+    pub message: Option<serde_json::Value>,
 }
 
 /// The WebSocket request. The token goes in a header: a URL would end up in logs.
-fn handshake(token: &str) -> Result<tokio_tungstenite::tungstenite::handshake::client::Request, String> {
+pub fn handshake(token: &str) -> Result<tokio_tungstenite::tungstenite::handshake::client::Request, String> {
     let mut req = auth::cable_url().into_client_request().map_err(|e| e.to_string())?;
     for (name, value) in [
         ("authorization", format!("Bearer {token}")),
