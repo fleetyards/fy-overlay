@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // The way to a marker in the vitals HUD: the next step, and in a ship which way
 // to turn. The game doesn't tell where the player is all the time, so it also
-// says how old the position is and how to get a new one.
+// says how old the position is and how to get a new one. And what there is to
+// know about the ship's marker when the player leaves the pilot seat.
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { faArrowUp, faLocationDot } from "@fortawesome/free-solid-svg-icons";
+import { faArrowUp, faLocationDot, faShuttleSpace } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
 import { ago, climb, degrees, kindOf, step, turn, useMarkers } from "../lib/markers";
 import type { Hotkey, HotkeyChange } from "../lib/settings";
@@ -24,12 +25,19 @@ const ground = computed(() => (guide.value?.way?.step === "ground" ? guide.value
 const bearing = computed(() => ground.value?.bearing ?? null);
 const turning = computed(() => (bearing.value !== null && heading.value !== null ? turn(heading.value, bearing.value) : null));
 
+const NOTICE_MS = 12_000;
+const notice = computed(() => {
+  const n = status.value?.notice;
+  return n && props.now - new Date(n.at).getTime() < NOTICE_MS ? n : null;
+});
+
 const line = computed(() => {
   const s = status.value;
   if (!s) return null;
   if (s.state === "typing") return { text: "Asking the game where you are…" };
   if (s.state === "waiting") return { text: "Type /showlocation into the chat" };
-  if (s.problem && s.problemAt && props.now - new Date(s.problemAt).getTime() < PROBLEM_MS) return { text: s.problem, warn: true };
+  // The notice may say it already.
+  if (s.problem && !notice.value?.text.startsWith(s.problem) && s.problemAt && props.now - new Date(s.problemAt).getTime() < PROBLEM_MS) return { text: s.problem, warn: true };
   if (!guide.value) return null;
   const again = key.value ? `${key.value} to update` : "";
   return { text: [s.fix && ago(s.fix.at, props.now), again].filter(Boolean).join(" · ") || "Set the marker key to find the way" };
@@ -39,7 +47,7 @@ const line = computed(() => {
 const saved = computed(() => {
   const s = status.value;
   const m = s?.markers[0];
-  if (!s?.fix || guide.value || !m || m.spot.at !== s.fix.at) return null;
+  if (!s?.fix || guide.value || m?.ship || !m || m.spot.at !== s.fix.at) return null;
   return props.now - new Date(s.fix.at).getTime() < 8000 ? m.name : null;
 });
 
@@ -51,7 +59,7 @@ onUnmounted(() => unlisten?.());
 </script>
 
 <template>
-  <div v-if="guide || saved || line" class="guide" role="status">
+  <div v-if="guide || saved || line || notice" class="guide" role="status">
     <template v-if="guide">
       <FaIcon :icon="kindOf(guide.kind).icon" class="guide__icon" />
       <span class="guide__name">{{ guide.name }}</span>
@@ -69,6 +77,11 @@ onUnmounted(() => unlisten?.());
       <span class="guide__name">Marked: {{ saved }}</span>
     </template>
     <span v-if="line" class="guide__note" :class="{ 'is-warn': line.warn }">{{ line.text }}</span>
+    <template v-if="notice">
+      <FaIcon :icon="faShuttleSpace" class="guide__icon" />
+      <span class="guide__name">{{ notice.title }}</span>
+      <span v-if="notice.text" class="guide__note">{{ notice.text }}</span>
+    </template>
   </div>
 </template>
 

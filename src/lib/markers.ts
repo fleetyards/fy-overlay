@@ -33,6 +33,8 @@ export interface Marker {
   kind: string;
   near: string | null;
   shared: boolean;
+  /** The class of the player's ship this marker moves with. */
+  ship: string | null;
   spot: { system: string; body: string | null; at: string; pos: [number, number, number] };
 }
 
@@ -62,6 +64,8 @@ export interface MarkerStatus {
   problem: string | null;
   problemAt: string | null;
   heading: number | null;
+  notice: { title: string; text: string; at: string } | null;
+  autoShip: boolean;
   types: boolean;
 }
 
@@ -155,5 +159,6 @@ export function useMarkers() {
     guide: (id: string | null) => call("markers_guide", { id }),
     code: (id: string) => run<string>("markers_code", { id }),
     add: (code: string) => call("markers_import", { code }),
+    autoShip: (on: boolean) => call("markers_auto_ship", { on }),
   };
 }

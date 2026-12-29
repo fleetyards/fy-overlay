@@ -106,8 +106,8 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
                         | (pressed(VK_SHIFT) as u32) * SHIFT
                         | (pressed(VK_MENU) as u32) * ALT;
                     let was_held = slot.held.load(Ordering::Relaxed);
-                    // The marker key does nothing elsewhere, so other programs keep it.
-                    let ours = action != Action::Mark || game_in_front();
+                    // The marker keys do nothing elsewhere, so other programs keep them.
+                    let ours = !matches!(action, Action::Mark | Action::Ship) || game_in_front();
                     if was_held || ours && matches(mods, slot.mods.load(Ordering::Relaxed), game_in_front) {
                         slot.held.store(true, Ordering::Relaxed);
                         if is_new_press(was_held, slot.last_down.swap(info.time, Ordering::Relaxed), info.time) {

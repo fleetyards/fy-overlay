@@ -875,6 +875,11 @@ pub fn shown() -> bool {
     with(|s| s.settings.shown).unwrap_or(false)
 }
 
+/// The HUD says what's new over the game; without it, a notification has to.
+pub fn says() -> bool {
+    shown() && current().is_some()
+}
+
 pub fn locked() -> bool {
     with(|s| s.locked).unwrap_or(true)
 }

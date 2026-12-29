@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // A hotkey, handled in Rust (src-tauri/src/hotkey.rs): the quick search's,
-// the HUD's, the markers' or the beacons'. Click, press the new key; Esc cancels. On Wayland the desktop has
+// the HUD's, the markers', the ship marker's or the beacons'. Click, press the new key; Esc cancels. On Wayland the desktop has
 // a shortcut of its own for each.
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
@@ -100,7 +100,7 @@ onUnmounted(() => {
   <p v-if="error" class="warn" role="alert">{{ error }}</p>
   <p v-else-if="hasModifier" class="warn">Star Citizen uses Ctrl, Shift and Alt itself: holding one triggers its game action first.</p>
   <p v-if="!search && desktop?.state === 'on'" class="sub">
-    Your desktop's shortcut for this: {{ desktop[`${action as "hud" | "mark" | "beacon"}Trigger`] || "none yet, choose one in its settings" }}.
+    Your desktop's shortcut for this: {{ desktop[`${action as "hud" | "mark" | "beacon" | "ship"}Trigger`] || "none yet, choose one in its settings" }}.
   </p>
   <SettingRow v-if="search && desktop" title="Desktop shortcut (Wayland)" :hint="desktopHint">
     <button v-if="desktop.state === 'off'" class="btn btn--xs" @click="invoke('hotkey_desktop_setup')">Set up</button>

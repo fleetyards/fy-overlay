@@ -576,11 +576,6 @@ fn details(b: &Beacon) -> String {
     parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
-/// The HUD says it over the game; without it, a notification does.
-fn hud() -> bool {
-    vitals::shown() && vitals::current().is_some()
-}
-
 fn notification(app: &AppHandle, title: String, text: String, answer: Option<String>) {
     let app = app.clone();
     // Waits for the desktop, on Linux for up to ten seconds.
@@ -596,7 +591,7 @@ fn notification(app: &AppHandle, title: String, text: String, answer: Option<Str
 }
 
 fn tell(app: &AppHandle, news: Vec<News>) {
-    if hud() {
+    if vitals::says() {
         return;
     }
     for n in news {
@@ -623,7 +618,7 @@ fn answer(app: &AppHandle, id: String) {
         if let Err(problem) = respond(&app, &id).await {
             with(|s| s.notice = Some(Notice { text: problem.clone(), at: Utc::now() }));
             emit();
-            if !hud() {
+            if !vitals::says() {
                 notification(&app, "Beacon".into(), problem, None);
             }
         }
@@ -635,9 +630,9 @@ pub fn hotkey(app: &AppHandle) {
     let now = Utc::now();
     let (asking, ready) = with(|s| (s.asking(now), s.answerable(now))).unwrap_or_default();
     match ready {
-        Some(id) if hud() => answer(app, id),
+        Some(id) if vitals::says() => answer(app, id),
         // Not read yet.
-        None if asking.is_some() && hud() => {}
+        None if asking.is_some() && vitals::says() => {}
         _ => window::open(app, Some("beacons")),
     }
 }

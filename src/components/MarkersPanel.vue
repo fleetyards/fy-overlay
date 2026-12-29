@@ -7,7 +7,7 @@ import HotkeyRow from "./HotkeyRow.vue";
 import SettingRow from "./SettingRow.vue";
 import { ago, climb, degrees, KINDS, kindOf, step, systemName, useMarkers, type Marker } from "../lib/markers";
 
-const { status, markers, error, wait, stopWaiting, edit, remove, guide, code, add } = useMarkers();
+const { status, markers, error, wait, stopWaiting, edit, remove, guide, code, add, autoShip } = useMarkers();
 const filter = ref("");
 const theirs = ref("");
 const removing = ref<string | null>(null);
@@ -23,7 +23,7 @@ const shown = computed(() => {
 const way = computed(() => status.value?.guide?.way ?? null);
 
 const where = (m: Marker) =>
-  [m.near !== m.name && m.near, systemName(m.spot.system), new Date(m.spot.at).toLocaleDateString(), m.shared && "from a code"].filter(Boolean).join(" · ");
+  [m.near !== m.name && m.near, systemName(m.spot.system), new Date(m.spot.at).toLocaleDateString(), m.shared && "from a code", m.ship && "moves with your ship"].filter(Boolean).join(" · ");
 
 // What is being typed: the page is drawn again now and then, which would put the
 // saved text back.
@@ -75,6 +75,22 @@ async function addTheirs() {
           ? 'In game: opens the chat, sends /showlocation for you and saves a marker. While the HUD guides you to one, it updates the way instead.'
           : 'In game: then type /showlocation into the chat to save a marker, or to update the way while the HUD guides you to one.'
       "
+    />
+    <HotkeyRow
+      action="ship"
+      title="Ship marker key"
+      :hint="
+        status?.types
+          ? 'In game: marks where your ship is, the same way. Each ship you fly has one marker, and the key moves it. You get a reminder when you leave the pilot seat.'
+          : 'In game: then type /showlocation into the chat to mark where your ship is. Each ship you fly has one marker, and the key moves it. You get a reminder when you leave the pilot seat.'
+      "
+    />
+    <SettingRow
+      v-if="status?.types"
+      title="Update the ship marker by itself"
+      hint="When you leave the pilot seat of a ship that has a marker, the overlay sends /showlocation without a key press and moves the marker there. Don't write in the chat at that moment: the message would be sent."
+      :on="status.autoShip"
+      @change="autoShip"
     />
     <SettingRow title="Without the key" hint="Choose Save a marker, then type /showlocation into the game's chat within 2 minutes">
       <button v-if="status?.state === 'waiting'" class="btn btn--xs active" @click="stopWaiting">Waiting for the game… Cancel</button>

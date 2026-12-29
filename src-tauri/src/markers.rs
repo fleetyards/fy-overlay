@@ -2,9 +2,12 @@
 //!
 //! The telemetry says what a place is called but not where the player is. Only
 //! the chat command `/showlocation` does: the game answers by putting the
-//! coordinates on the clipboard. On Windows the marker key types it
-//! (markers/chat.rs); on Linux, or without the key, the player does, while the
+//! coordinates on the clipboard. On Windows the marker keys type it
+//! (markers/chat.rs); on Linux, or without a key, the player does, while the
 //! overlay watches the clipboard for the answer.
+//!
+//! Each of the player's ships has one marker, which moves. Getting up from the
+//! pilot seat (markers/chair.rs) is a reminder to move it, or does so by itself.
 //!
 //! The clipboard is only read in the moments after either, and only for that
 //! answer. Markers stay in `<config>/markers.json`; they leave this computer in
@@ -20,16 +23,19 @@ use chrono::Utc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::sync;
+use crate::hotkey::{self, Action};
 use crate::telemetry::{pb, TelemetryStatus};
+use crate::{notify, sync, vitals, window};
 
 mod bodies;
 mod book;
+mod chair;
 #[cfg(windows)]
 mod chat;
 mod geo;
 
 use book::Book;
+use chair::{Chair, Ship};
 pub use geo::Spot;
 use geo::Way;
 
@@ -50,6 +56,10 @@ const WAIT: Duration = Duration::from_secs(120);
 /// How long the game may take to answer a typed command.
 #[cfg(windows)]
 const ANSWER: Duration = Duration::from_secs(4);
+/// How long to try to move the ship's marker while something is in the way. The
+/// player walks off meanwhile.
+#[cfg(windows)]
+const PATIENCE: Duration = Duration::from_secs(6);
 #[cfg(windows)]
 const CLIPBOARD_BUSY: Duration = Duration::from_millis(500);
 /// The ground turns under the player: a late look is a wrong place.
@@ -81,9 +91,19 @@ struct Problem {
     at: chrono::DateTime<Utc>,
 }
 
+/// What the player is told about their ship's marker.
+#[derive(Serialize, Clone)]
+struct Notice {
+    title: String,
+    text: String,
+    at: chrono::DateTime<Utc>,
+}
+
 #[derive(Default)]
 struct Live {
     here: Here,
+    chair: Chair,
+    notice: Option<Notice>,
     fix: Option<Fix>,
     /// "idle", "typing" (the overlay asks the game) or "waiting" (for the player to).
     state: &'static str,
@@ -219,7 +239,8 @@ pub struct Status {
     /// Old news isn't worth a warning on the HUD.
     problem_at: Option<chrono::DateTime<Utc>>,
     heading: Option<f32>,
-    /// The marker key types the command by itself.
+    notice: Option<Notice>,
+    /// The marker keys type the command by themselves.
     types: bool,
 }
 
@@ -231,8 +252,8 @@ struct FixLabel {
 
 impl Status {
     fn new(book: Book) -> Self {
-        let (fix, state, problem, heading) =
-            with(|l| (l.fix.clone(), l.state, l.problem.clone(), l.here.heading)).unwrap_or((None, "idle", None, None));
+        let (fix, state, problem, heading, notice) = with(|l| (l.fix.clone(), l.state, l.problem.clone(), l.here.heading, l.notice.clone()))
+            .unwrap_or((None, "idle", None, None, None));
         let guide = book.target().map(|m| Guide {
             id: m.id.clone(),
             name: m.name.clone(),
@@ -242,7 +263,7 @@ impl Status {
         });
         let fix = fix.map(|f| FixLabel { at: f.spot.at, near: f.near });
         let (problem, problem_at) = problem.map(|p| (p.text, p.at)).unzip();
-        Status { book, guide, fix, state, problem, problem_at, heading, types: cfg!(windows) }
+        Status { book, guide, fix, state, problem, problem_at, heading, notice, types: cfg!(windows) }
     }
 }
 
@@ -273,11 +294,20 @@ fn system(hierarchy: &[pb::LocationName]) -> Option<&'static str> {
 
 pub fn telemetry(status: &TelemetryStatus) {
     if status.state != "connected" {
-        with(|l| l.here = Here::default());
+        with(|l| {
+            l.here = Here::default();
+            l.chair.lost();
+        });
     }
 }
 
 pub fn frame(frame: &pb::TelemetryStreamResponse) {
+    if with(|l| l.chair.frame(frame, Instant::now())) == Some(true) {
+        if let Some(s) = SHARED.get() {
+            let app = s.app.clone();
+            std::thread::spawn(move || got_up(&app));
+        }
+    }
     let heading = with(|l| {
         if let Some(place) = frame.actor.as_ref().and_then(|a| a.state.as_ref()).and_then(|s| s.location.as_ref()) {
             l.here.system = system(&place.hierarchy);
@@ -305,6 +335,81 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
     .flatten();
     if let (Some(heading), Some(s)) = (heading, SHARED.get()) {
         let _ = s.app.emit("markers-heading", heading);
+    }
+}
+
+// ---- The player's ship --------------------------------------------------------
+
+const NO_SHIP: &str = "Sit in the pilot seat of your ship once, so the overlay knows which one to mark.";
+
+fn ship() -> Option<Ship> {
+    with(|l| l.chair.ship().cloned()).flatten()
+}
+
+/// On the HUD, or in a notification without it. Can wait for the desktop.
+fn tell(app: &AppHandle, title: String, text: String) {
+    with(|l| l.notice = Some(Notice { title: title.clone(), text: text.clone(), at: Utc::now() }));
+    emit(app);
+    if vitals::says() {
+        return;
+    }
+    if let Err(e) = notify::show(app, &title, &text, &[("open", "Open")], |app, _| window::open(app, Some("markers"))) {
+        eprintln!("[markers] notification: {e}");
+    }
+}
+
+/// How to mark the ship by hand.
+fn reminder(key: &str, marked: bool) -> String {
+    let does = if marked { "moves its marker here" } else { "marks where you left it" };
+    match key {
+        "" => "Set a ship marker key on the Markers page, and one press marks where you left it.".into(),
+        _ if cfg!(windows) => format!("{key} {does}."),
+        _ => format!("{key}, then /showlocation in the chat, {does}."),
+    }
+}
+
+/// The player has just left the pilot seat; not on the telemetry's thread.
+fn got_up(app: &AppHandle) {
+    let Some(ship) = ship() else { return };
+    let book = {
+        let _lock = FILE.lock().unwrap_or_else(|e| e.into_inner());
+        file(app).and_then(|f| read(&f)).unwrap_or_default()
+    };
+    let marked = book.ship(&ship.class_name).is_some();
+    let how = reminder(&hotkey::label_of(Action::Ship), marked);
+    #[cfg(windows)]
+    if marked && book.auto_ship {
+        // Moved, it is told as after the key.
+        if let Err(why) = follow(app) {
+            tell(app, format!("{}: marker not updated", ship.name), format!("{why} {how}"));
+        }
+        return;
+    }
+    tell(app, format!("You left your {}", ship.name), how);
+}
+
+/// Moves the ship's marker without a key press, unless the player sits down again
+/// or dies before it can.
+#[cfg(windows)]
+fn follow(app: &AppHandle) -> Result<(), String> {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let (up, idle) = with(|l| (l.chair.up(), l.state == "idle")).unwrap_or_default();
+        if !up {
+            return Ok(());
+        }
+        let busy = || "The overlay was busy with another position.".to_string();
+        let why = match TYPING.try_lock() {
+            Ok(_typing) if idle => match ready() {
+                Ok(ready) => return ask(app, ready, Then::Ship),
+                Err(why) => why,
+            },
+            _ => busy(),
+        };
+        if Instant::now() >= end {
+            return Err(why);
+        }
+        std::thread::sleep(Duration::from_millis(500));
     }
 }
 
@@ -352,6 +457,8 @@ enum Then {
     Decide,
     Save,
     Guide,
+    /// Move the marker of the player's ship there.
+    Ship,
 }
 
 fn located(app: &AppHandle, (pos, seen): (geo::Vec3, Instant), then: Then) -> Result<(), String> {
@@ -367,6 +474,17 @@ fn located(app: &AppHandle, (pos, seen): (geo::Vec3, Instant), then: Then) -> Re
         game_time: here.clock.map(|(ms, at)| ms + seen.saturating_duration_since(at).as_millis() as i64 * 6),
     };
     let fix = Fix { spot, near: here.place };
+    if then == Then::Ship {
+        let ship = ship().ok_or(NO_SHIP)?;
+        with(|l| (l.fix, l.state, l.problem) = (Some(fix.clone()), "idle", None));
+        let mut moved = false;
+        change(app, |book| {
+            moved = book.mark_ship(&ship, fix.spot, fix.near.clone())?;
+            Ok(())
+        })?;
+        tell(app, format!("{}: marker {}", ship.name, if moved { "updated" } else { "saved" }), fix.near.unwrap_or_default());
+        return Ok(());
+    }
     with(|l| (l.fix, l.state, l.problem) = (Some(fix.clone()), "idle", None));
     if then == Then::Save || (then == Then::Decide && !GUIDING.load(Ordering::Relaxed)) {
         change(app, |book| book.add(fix.spot, fix.near))?;
@@ -431,40 +549,54 @@ fn answer(watch: u64, old: bool, wait: Duration) -> Option<Result<(geo::Vec3, In
     Some(Err(()))
 }
 
-fn finish(app: &AppHandle, answer: Option<Result<(geo::Vec3, Instant), ()>>, then: Then, nothing: &str) {
+/// Returns the problem too, once the windows have it.
+fn finish(app: &AppHandle, answer: Option<Result<(geo::Vec3, Instant), ()>>, then: Then, nothing: &str) -> Result<(), String> {
     let result = match answer {
-        None => return,
+        None => return Ok(()),
         Some(Ok(pos)) => located(app, pos, then),
         Some(Err(())) => Err(nothing.to_string()),
     };
-    if let Err(problem) = result {
-        set_state(app, "idle", Some(problem));
-    }
+    result.inspect_err(|problem| set_state(app, "idle", Some(problem.clone())))
 }
 
 /// The player types the command; blocks until they did.
 fn wait_for_player(app: &AppHandle, then: Then) {
     let watch = WATCH.fetch_add(1, Ordering::Relaxed) + 1;
     set_state(app, "waiting", None);
-    finish(app, answer(watch, true, WAIT), then, "No position came. Type /showlocation into the game's chat and try again.");
+    let _ = finish(app, answer(watch, true, WAIT), then, "No position came. Type /showlocation into the game's chat and try again.");
 }
 
-/// The marker key; not on the main thread, it takes a second.
+/// Held while the overlay asks the game: meanwhile, the clipboard holds the command.
 #[cfg(windows)]
-pub fn hotkey(app: &AppHandle) {
-    // Pressed again while the first is at it, the clipboard holds the command.
-    static TYPING: Mutex<()> = Mutex::new(());
+static TYPING: Mutex<()> = Mutex::new(());
+
+/// The marker key, or the ship marker's; not on the main thread, it takes a second.
+#[cfg(windows)]
+pub fn hotkey(app: &AppHandle, for_ship: bool) {
     let Ok(_typing) = TYPING.try_lock() else { return };
     // First, so that a press for nothing leaves the clipboard alone, and a watch
     // for the player's own command goes on.
-    let ready = copied().and_then(|before| Ok((chat::ready()?, before)));
-    let (typing, before) = match ready {
-        Ok(ready) => ready,
+    let ready = if for_ship && ship().is_none() { Err(NO_SHIP.into()) } else { ready() };
+    match ready {
+        Ok(ready) => {
+            let _ = ask(app, ready, if for_ship { Then::Ship } else { Then::Decide });
+        }
         Err(text) => {
             with(|l| l.problem = Some(Problem { text, at: Utc::now() }));
-            return emit(app);
+            emit(app);
         }
-    };
+    }
+}
+
+/// Whether the game can be asked now, and what the player had copied.
+#[cfg(windows)]
+fn ready() -> Result<(hotkey::Typing, Option<String>), String> {
+    copied().and_then(|before| Ok((chat::ready()?, before)))
+}
+
+/// Types the command and takes the answer. Only with [`TYPING`] held.
+#[cfg(windows)]
+fn ask(app: &AppHandle, (typing, before): (hotkey::Typing, Option<String>), then: Then) -> Result<(), String> {
     let watch = WATCH.fetch_add(1, Ordering::Relaxed) + 1;
     set_state(app, "typing", None);
     let asked = put(chat::COMMAND).map_err(|_| "The clipboard is in use. Try again.".to_string()).and_then(|()| chat::paste(typing));
@@ -482,15 +614,21 @@ pub fn hotkey(app: &AppHandle) {
         _ => {}
     }
     match answer {
-        Ok(answer) => finish(app, answer, Then::Decide, "The game didn't answer. Check that its chat opens with Enter."),
-        Err(problem) => set_state(app, "idle", Some(problem)),
+        Ok(answer) => finish(app, answer, then, "The game didn't answer. Check that its chat opens with Enter."),
+        Err(problem) => {
+            set_state(app, "idle", Some(problem.clone()));
+            Err(problem)
+        }
     }
 }
 
 #[cfg(not(windows))]
-pub fn hotkey(app: &AppHandle) {
+pub fn hotkey(app: &AppHandle, for_ship: bool) {
+    if for_ship && ship().is_none() {
+        return set_state(app, "idle", Some(NO_SHIP.into()));
+    }
     let app = app.clone();
-    std::thread::spawn(move || wait_for_player(&app, Then::Decide));
+    std::thread::spawn(move || wait_for_player(&app, if for_ship { Then::Ship } else { Then::Decide }));
 }
 
 // ---- Commands ---------------------------------------------------------------
@@ -542,6 +680,15 @@ pub fn markers_import(app: AppHandle, code: String) -> Result<Status, String> {
     change(&app, |book| book.import(&code, Utc::now()))
 }
 
+/// Whether a ship's marker moves by itself when the player leaves the pilot seat.
+#[tauri::command(async)]
+pub fn markers_auto_ship(app: AppHandle, on: bool) -> Result<Status, String> {
+    change(&app, |book| {
+        book.auto_ship = on;
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -553,6 +700,13 @@ mod tests {
         assert_eq!(system(&path("Stanton2b")), Some("stanton"));
         assert_eq!(system(&path("Terra")), None);
         assert_eq!(system(&[]), None);
+    }
+
+    #[test]
+    fn the_reminder_names_the_key() {
+        assert!(reminder("", false).contains("Set a ship marker key"));
+        assert!(reminder("F7", false).starts_with("F7") && reminder("F7", false).ends_with("marks where you left it."));
+        assert!(reminder("F7", true).ends_with("moves its marker here."));
     }
 
     #[test]
