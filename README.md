@@ -90,13 +90,13 @@ members as for forty. **Move** unlocks it together with the vitals, and you plac
 Pull a corner, or press Ctrl and an arrow key, to make room for more tiles beside and below each other; **+** and **−** size the text.
 When not all members fit, those who are down or dead come first, and the list says how many are left out.
 
-Members are grouped by the ship they're in or were in last:
+Each ship has a box with its crew, those who are in it or were in it last:
 
-- **The ship** is above its crew, with its hull and shields as those aboard report them, in orange or red when they're low, and a red frame while it is under fire.
+- **The ship** is at the top of the box, with its hull and shields as those aboard report them, in orange or red when they're low, and a red frame while it is under fire.
 - **Health** fills a member's tile, blue at first, then orange and red, with the number beside the name.
 - **The place** they're in, or are jumping to with the time left, is below the name. It only shows for members who share it.
 - **Oxygen and pulse** are the small numbers at the bottom, orange or red when something is wrong.
-- **A frame** marks who is downed (orange) or dead (red), with the time since.
+- **A frame** marks who is downed (orange) or dead (red), with the time since in place of the pulse.
 - A small server sign marks members on another server than yours.
 
 <img src="docs/images/hud-squad.png" alt="The squad list with 4 members, one of them downed" width="340"> <img src="docs/images/hud-squad-wide.png" alt="A bigger squad list with 39 members in four columns" width="640">
