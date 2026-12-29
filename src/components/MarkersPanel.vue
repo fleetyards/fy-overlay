@@ -25,6 +25,12 @@ const way = computed(() => status.value?.guide?.way ?? null);
 const where = (m: Marker) =>
   [m.near !== m.name && m.near, systemName(m.spot.system), new Date(m.spot.at).toLocaleDateString(), m.shared && "from a code"].filter(Boolean).join(" · ");
 
+// What is being typed: the page is drawn again now and then, which would put the
+// saved text back.
+const draft = ref<{ key: string; text: string } | null>(null);
+const typed = (m: Marker, field: "name" | "note") => (draft.value?.key === `${m.id}:${field}` ? draft.value.text : m[field]);
+const type = (m: Marker, field: "name" | "note", e: Event) => (draft.value = { key: `${m.id}:${field}`, text: (e.target as HTMLInputElement).value });
+
 async function change(m: Marker, field: "name" | "note" | "kind", e: Event) {
   const input = e.target as HTMLInputElement | HTMLSelectElement;
   const value = input.value.trim();
@@ -113,8 +119,8 @@ async function addTheirs() {
           </label>
           <div class="what">
             <div class="what__edit">
-              <input class="text quiet name" :value="m.name" aria-label="Name" maxlength="60" autocomplete="off" @change="change(m, 'name', $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
-              <input class="text quiet note" :value="m.note" :aria-label="`Note on ${m.name}`" placeholder="Add a note" maxlength="200" autocomplete="off" @change="change(m, 'note', $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+              <input class="text quiet name" :value="typed(m, 'name')" aria-label="Name" maxlength="60" autocomplete="off" @input="type(m, 'name', $event)" @blur="draft = null" @change="change(m, 'name', $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+              <input class="text quiet note" :value="typed(m, 'note')" :aria-label="`Note on ${m.name}`" placeholder="Add a note" maxlength="200" autocomplete="off" @input="type(m, 'note', $event)" @blur="draft = null" @change="change(m, 'note', $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
             </div>
             <span class="sub where">{{ where(m) }}</span>
           </div>

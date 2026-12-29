@@ -302,11 +302,34 @@ fn located(app: &AppHandle, (pos, seen): (geo::Vec3, Instant), then: Then) -> Re
     Ok(())
 }
 
+/// Takes an earlier answer off the clipboard; returns what is there afterwards.
+#[cfg(not(windows))]
+fn forget_answer() -> Option<String> {
+    if clipboard().is_some_and(|t| geo::parse(&t).is_some()) {
+        let _ = arboard::Clipboard::new().and_then(|mut c| c.clear());
+    }
+    clipboard()
+}
+
+/// Puts a text on the clipboard without a trace in the clipboard history or on
+/// other devices: it may be a password, and the player's own copy is there already
+/// if they want it to be.
+#[cfg(windows)]
+fn put(text: &str) -> Result<(), arboard::Error> {
+    use arboard::SetExtWindows;
+    arboard::Clipboard::new()?.set().exclude_from_history().exclude_from_cloud().exclude_from_monitoring().text(text)
+}
+
 /// Waits for the game's answer on the clipboard; `None` once another watch took over.
-fn answer(watch: u64, before: Option<&str>, wait: Duration) -> Option<Result<(geo::Vec3, Instant), ()>> {
+/// What is there already doesn't count if it is `old`.
+fn answer(watch: u64, old: bool, wait: Duration) -> Option<Result<(geo::Vec3, Instant), ()>> {
     let end = Instant::now() + wait;
+    // Standing still, the game gives the same answer twice: only the count tells.
     #[cfg(windows)]
-    let mut last = None;
+    let (mut last, before) = (old.then(copies), None::<String>);
+    // Without a count, the old answer goes, so that the same one is new.
+    #[cfg(not(windows))]
+    let before = old.then(forget_answer).flatten();
     while Instant::now() < end {
         if WATCH.load(Ordering::Relaxed) != watch {
             return None;
@@ -325,8 +348,7 @@ fn answer(watch: u64, before: Option<&str>, wait: Duration) -> Option<Result<(ge
             if text.is_some() {
                 last = Some(copy);
             }
-            // An answer from earlier may still be there.
-            if let Some(pos) = text.filter(|t| Some(t.as_str()) != before).and_then(|t| geo::parse(&t)) {
+            if let Some(pos) = text.filter(|t| before.as_ref() != Some(t)).and_then(|t| geo::parse(&t)) {
                 return Some(Ok((pos, seen)));
             }
         }
@@ -349,9 +371,8 @@ fn finish(app: &AppHandle, answer: Option<Result<(geo::Vec3, Instant), ()>>, the
 /// The player types the command; blocks until they did.
 fn wait_for_player(app: &AppHandle, then: Then) {
     let watch = WATCH.fetch_add(1, Ordering::Relaxed) + 1;
-    let before = clipboard();
     set_state(app, "waiting", None);
-    finish(app, answer(watch, before.as_deref(), WAIT), then, "No position came. Type /showlocation into the game's chat and try again.");
+    finish(app, answer(watch, true, WAIT), then, "No position came. Type /showlocation into the game's chat and try again.");
 }
 
 /// The marker key; not on the main thread, it takes a second.
@@ -362,15 +383,23 @@ pub fn hotkey(app: &AppHandle) {
     let Ok(_typing) = TYPING.try_lock() else { return };
     let watch = WATCH.fetch_add(1, Ordering::Relaxed) + 1;
     set_state(app, "typing", None);
+    // First, so that a press for nothing leaves the clipboard alone.
+    let typing = match chat::ready() {
+        Ok(typing) => typing,
+        Err(problem) => return set_state(app, "idle", Some(problem)),
+    };
     let before = clipboard();
-    let asked = arboard::Clipboard::new()
-        .and_then(|mut c| c.set_text(chat::COMMAND))
-        .map_err(|_| "The clipboard is in use. Try again.".to_string())
-        .and_then(|()| chat::paste());
-    let answer = asked.map(|()| answer(watch, None, ANSWER));
+    let asked = put(chat::COMMAND).map_err(|_| "The clipboard is in use. Try again.".to_string()).and_then(|()| chat::paste(typing));
+    let answer = asked.map(|()| answer(watch, false, ANSWER));
     // The player's own text comes back, unless something else was copied meanwhile.
-    if let Some(text) = before.filter(|_| clipboard().is_some_and(|now| now == chat::COMMAND || geo::parse(&now).is_some())) {
-        let _ = arboard::Clipboard::new().and_then(|mut c| c.set_text(text));
+    match (before, clipboard()) {
+        (Some(text), Some(now)) if now == chat::COMMAND || geo::parse(&now).is_some() => {
+            let _ = put(&text);
+        }
+        (None, Some(now)) if now == chat::COMMAND => {
+            let _ = arboard::Clipboard::new().and_then(|mut c| c.clear());
+        }
+        _ => {}
     }
     match answer {
         Ok(answer) => finish(app, answer, Then::Decide, "The game didn't answer. Check that its chat opens with Enter."),

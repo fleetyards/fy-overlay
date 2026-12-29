@@ -135,7 +135,7 @@ distance, the course and how much higher or lower the place is. In a ship, an ar
 
 Set a **marker key** on the **Markers** page. The game only tells your exact position when asked with its chat command
 `/showlocation`, so on Windows the key does that for you: it opens the chat with Enter, pastes the command, sends it, and reads the
-coordinates the game puts on the clipboard. Text you had copied is put back afterwards; anything else, like a picture, is not.
+coordinates the game puts on the clipboard. Text you had copied is put back afterwards; anything else, like a picture, is not. Your own keys don't reach the game for that second, so they can't end up in the message.
 Don't press it while you are writing in the chat: that message would be sent. On Linux, or without the key, type
 the command yourself after choosing **Save a marker**.
 
