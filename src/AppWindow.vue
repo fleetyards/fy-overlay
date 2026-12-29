@@ -53,7 +53,7 @@ const waiting = computed<Partial<Record<Page, string>>>(() => {
   const s = sync.value;
   return {
     sync: s && (s.outdatedLogin || s.blocked || s.choices.length || s.suggestions.length) ? "needs a look" : undefined,
-    beacons: beacons.value?.beacons.some((b) => !b.helping && !b.declined && b.helpers.length < b.helpersWanted) ? "somebody needs help" : undefined,
+    beacons: beacons.value?.beacons.some((b) => !b.helping && !b.declined && b.helperCount < b.helpersWanted) ? "somebody needs help" : undefined,
     game: game.value.problem ? "not connected" : undefined,
     updates: update.value?.state === "ready" ? "update ready" : undefined,
   };
