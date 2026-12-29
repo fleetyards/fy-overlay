@@ -1,4 +1,5 @@
 mod auth;
+mod beacons;
 mod blueprints;
 mod dashboard;
 mod data;
@@ -165,6 +166,15 @@ pub fn run() {
             squad::squad_set_location,
             squad::events::squad_join_event,
             squad::events::squad_set_join_events,
+            beacons::beacons_status,
+            beacons::beacons_refresh,
+            beacons::beacons_here,
+            beacons::beacons_send,
+            beacons::beacons_close,
+            beacons::beacons_respond,
+            beacons::beacons_withdraw,
+            beacons::beacons_decline,
+            beacons::beacons_mute,
             enemies::enemies_list,
             enemies::enemies_add,
             enemies::enemies_set_note,
@@ -237,6 +247,7 @@ pub fn run() {
             sync::start(app.handle());
             squad::start(app.handle());
             enemies::start(app.handle());
+            beacons::start(app.handle());
             vitals::start(app.handle());
             // FY_OVERLAY_DASHBOARD=1 opens the telemetry inspector at start.
             if std::env::var("FY_OVERLAY_DASHBOARD").is_ok_and(|v| v == "1") {

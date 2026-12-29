@@ -73,6 +73,18 @@ impl Book {
         self.insert(Marker { id: uuid::Uuid::new_v4().to_string(), name, note: String::new(), kind: kind(""), near, shared: false, spot })
     }
 
+    /// A position somebody sent; returns the new marker's id.
+    pub fn receive(&mut self, name: &str, note: &str, near: Option<String>, spot: Spot, now: DateTime<Utc>) -> Result<String, String> {
+        if !exists(&spot, now) {
+            return Err("This position doesn't exist.".into());
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        let name = Some(clean(name, MAX_NAME)).filter(|n| !n.is_empty()).unwrap_or_else(|| "Beacon".into());
+        let near = near.map(|n| clean(&n, MAX_NAME)).filter(|n| !n.is_empty());
+        self.insert(Marker { id: id.clone(), name, note: clean(note, MAX_NOTE), kind: "meeting".into(), near, shared: true, spot })?;
+        Ok(id)
+    }
+
     pub fn edit(&mut self, id: &str, name: &str, note: &str, new_kind: &str) -> Result<(), String> {
         let name = clean(name, MAX_NAME);
         if name.is_empty() {
@@ -133,6 +145,16 @@ fn encode(m: &Marker) -> String {
     format!("{PREFIX}{}", URL_SAFE_NO_PAD.encode(data))
 }
 
+/// Whether somebody else's position can be one: in a system there is, and over the body it names.
+fn exists(spot: &Spot, now: DateTime<Utc>) -> bool {
+    let on_body = geo::body_at(Some(&spot.system), spot.pos).map(|b| b.id);
+    SYSTEMS.contains(&spot.system.as_str())
+        && on_body == spot.body.as_deref()
+        && spot.pos.iter().all(|v| v.is_finite() && v.abs() < 1e12)
+        && spot.at <= now + chrono::Duration::days(1)
+        && spot.at.timestamp() > 1_577_836_800
+}
+
 /// Codes come from chats: whatever surrounds one is ignored, and nothing in it is trusted.
 fn decode(text: &str, now: DateTime<Utc>) -> Result<Marker, String> {
     let bad = || "This is not a marker code, or part of it is missing.".to_string();
@@ -144,10 +166,7 @@ fn decode(text: &str, now: DateTime<Utc>) -> Result<Marker, String> {
         return Err(bad());
     }
     let Shared(name, note, k, near, spot) = serde_json::from_slice(json).map_err(|_| bad())?;
-    let on_body = geo::body_at(Some(&spot.system), spot.pos).map(|b| b.id);
-    let known = SYSTEMS.contains(&spot.system.as_str()) && on_body == spot.body.as_deref();
-    let possible = spot.pos.iter().all(|v| v.is_finite() && v.abs() < 1e12) && spot.at <= now + chrono::Duration::days(1) && spot.at.timestamp() > 1_577_836_800;
-    if !known || !possible {
+    if !exists(&spot, now) {
         return Err("This marker is somewhere that doesn't exist.".into());
     }
     let name = Some(clean(&name, MAX_NAME)).filter(|n| !n.is_empty()).unwrap_or_else(|| "Marker".into());
@@ -198,6 +217,17 @@ mod tests {
         assert_eq!(book.target().unwrap().id, id);
         book.remove(&id);
         assert_eq!(book, Book::default());
+    }
+
+    #[test]
+    fn takes_a_position_somebody_sent() {
+        let (mut book, _) = book();
+        let id = book.receive("Al's beacon", "hurry", Some("Daymar".into()), spot(), now()).unwrap();
+        book.guide(Some(id.clone())).unwrap();
+        assert_eq!(book.target().unwrap().name, "Al's beacon");
+        book.remove(&id);
+        assert!(book.guiding.is_none() && book.markers.len() == 1);
+        assert!(book.receive("x", "", None, Spot { system: "sol".into(), ..spot() }, now()).is_err());
     }
 
     #[test]

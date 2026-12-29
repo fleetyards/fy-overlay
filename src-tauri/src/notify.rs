@@ -40,21 +40,43 @@ pub fn show(
     for (id, label) in buttons {
         note.action(id, label);
     }
-    let app = app.clone();
-    // Both calls wait, and not for the async runtime's threads.
+    let (app, text) = (app.clone(), text.to_string());
+    // The calls wait, and not for the async runtime's threads.
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || match note.show() {
-        Ok(shown) => {
-            let _ = tx.send(Ok(()));
-            shown.wait_for_action(|action| {
-                if action != "__closed" {
-                    chosen(&app, Some(action));
-                }
-            });
+    std::thread::spawn(move || {
+        // Other players write some of these texts. A desktop that knows no
+        // markup would show the escapes instead.
+        let plain = notify_rust::get_capabilities().is_ok_and(|c| !c.iter().any(|c| c == "body-markup"));
+        if !plain {
+            note.body(&escape(&text));
         }
-        Err(e) => {
-            let _ = tx.send(Err(e.to_string()));
+        match note.show() {
+            Ok(shown) => {
+                let _ = tx.send(Ok(()));
+                shown.wait_for_action(|action| {
+                    if action != "__closed" {
+                        chosen(&app, Some(action));
+                    }
+                });
+            }
+            Err(e) => {
+                let _ = tx.send(Err(e.to_string()));
+            }
         }
     });
     rx.recv_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?
+}
+
+/// A notification's text may be read as markup, with links.
+#[cfg(any(target_os = "linux", test))]
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_text_stays_a_text() {
+        assert_eq!(super::escape("<a href=\"x\">2 & 3</a>"), "&lt;a href=\"x\"&gt;2 &amp; 3&lt;/a&gt;");
+    }
 }

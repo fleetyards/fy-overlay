@@ -481,6 +481,7 @@ pub fn status(status: &TelemetryStatus) {
             sync_window(&h.app);
         }
         crate::squad::game_changed(game);
+        crate::beacons::wake();
     }
     with(|s| {
         let live = status.state == "connected";

@@ -10,6 +10,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { faBurst, faDroplet, faHeartPulse, faMinus, faPlus, faTemperatureHalf, faTowerBroadcast, faUtensils } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./components/FaIcon.vue";
+import HudBeacon from "./components/HudBeacon.vue";
 import HudGauge from "./components/HudGauge.vue";
 import HudEvent from "./components/HudEvent.vue";
 import HudGuide from "./components/HudGuide.vue";
@@ -247,6 +248,7 @@ onUnmounted(() => {
     <div class="plate" :class="trouble && `plate--${trouble}`">
       <HudEvent v-if="squad" :squad="squad" :now="now" />
       <HudSquad v-if="squad" :squad="squad" :now="now" />
+      <HudBeacon v-if="!waiting" :now="now" />
       <HudGuide v-if="!waiting" :now="now" />
 
       <p v-if="waiting" class="own own--idle">{{ waiting }}</p>
