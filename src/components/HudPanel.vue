@@ -4,14 +4,15 @@ import { faMinus, faPlus } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
 import HotkeyRow from "./HotkeyRow.vue";
 import SettingRow from "./SettingRow.vue";
+import type { HudSize } from "../lib/hudWindow";
 import type { AppSettings } from "../lib/settings";
 
 const props = defineProps<{ settings: AppSettings }>();
 const emit = defineEmits<{ saved: [settings: AppSettings] }>();
 const set = async (cmd: string, on: boolean) => emit("saved", await invoke<AppSettings>(cmd, { on }));
-const resize = async (scale: number) => {
-  const hudScale = await invoke<number>("vitals_set_scale", { scale });
-  emit("saved", { ...props.settings, hudScale });
+const resize = async (squad: boolean, wanted: number) => {
+  const { scale } = await invoke<HudSize>("vitals_set_scale", { squad, scale: wanted });
+  emit("saved", { ...props.settings, [squad ? "hudSquadScale" : "hudScale"]: scale });
 };
 </script>
 
@@ -24,7 +25,7 @@ const resize = async (scale: number) => {
     <SettingRow title="Show the HUD" hint="While Star Citizen is running" :on="settings.hud" @change="set('app_set_hud', $event)" />
     <SettingRow
       title="Position"
-      :hint="settings.hudLocked ? 'Opens the HUD so you can drag and size it, also without the game' : 'Drag the HUD to its place and pull a corner to size it, then choose Done'"
+      :hint="settings.hudLocked ? 'Opens the vitals and the squad list so you can drag and size each, also without the game' : 'Drag each to its place and pull a corner to size it, then choose Done'"
       :disabled="!settings.hud"
     >
       <button class="btn btn--xs" :class="{ active: !settings.hudLocked }" :disabled="!settings.hud" @click="set('app_move_hud', settings.hudLocked)">
@@ -33,17 +34,25 @@ const resize = async (scale: number) => {
     </SettingRow>
     <SettingRow title="Quantum travel" hint="Destination and time left, only during a jump" :on="settings.hudQuantum" :disabled="!settings.hud" @change="set('app_set_hud_quantum', $event)" />
     <SettingRow title="Where I am" hint="The place's name. Anyone who sees your screen can read it, for example on a stream." :on="settings.hudPlace" :disabled="!settings.hud" @change="set('app_set_hud_place', $event)" />
-    <SettingRow title="Size" hint="Also by pulling a corner, or with + and −, while you move it">
+    <SettingRow title="Vitals size" hint="Also by pulling a corner, or with + and −, while you move it">
       <span class="size">
-        <button class="btn btn--xs" title="Smaller" :disabled="settings.hudScale <= 0.6" @click="resize(settings.hudScale - 0.05)"><FaIcon :icon="faMinus" /></button>
-        <button class="btn btn--xs size__pct" title="Own size" @click="resize(1)">{{ Math.round(settings.hudScale * 100) }} %</button>
-        <button class="btn btn--xs" title="Bigger" :disabled="settings.hudScale >= 2" @click="resize(settings.hudScale + 0.05)"><FaIcon :icon="faPlus" /></button>
+        <button class="btn btn--xs" title="Smaller" :disabled="settings.hudScale <= 0.6" @click="resize(false, settings.hudScale - 0.05)"><FaIcon :icon="faMinus" /></button>
+        <button class="btn btn--xs size__pct" title="Own size" @click="resize(false, 1)">{{ Math.round(settings.hudScale * 100) }} %</button>
+        <button class="btn btn--xs" title="Bigger" :disabled="settings.hudScale >= 2" @click="resize(false, settings.hudScale + 0.05)"><FaIcon :icon="faPlus" /></button>
+      </span>
+    </SettingRow>
+    <SettingRow title="Squad list" hint="In a window of its own, once someone else in your squad shares their status" :on="settings.hudSquad" :disabled="!settings.hud" @change="set('app_set_hud_squad', $event)" />
+    <SettingRow title="Squad text size" hint="Pull a corner of the list while you move it to show more: wider for each member, taller for more members" :disabled="!settings.hudSquad">
+      <span class="size">
+        <button class="btn btn--xs" title="Smaller" :disabled="!settings.hudSquad || settings.hudSquadScale <= 0.6" @click="resize(true, settings.hudSquadScale - 0.05)"><FaIcon :icon="faMinus" /></button>
+        <button class="btn btn--xs size__pct" title="Own size" :disabled="!settings.hudSquad" @click="resize(true, 1)">{{ Math.round(settings.hudSquadScale * 100) }} %</button>
+        <button class="btn btn--xs" title="Bigger" :disabled="!settings.hudSquad || settings.hudSquadScale >= 2" @click="resize(true, settings.hudSquadScale + 0.05)"><FaIcon :icon="faPlus" /></button>
       </span>
     </SettingRow>
     <HotkeyRow
       action="hud"
       title="Move key"
-      hint="In game: unlocks the HUD to move it with the arrow keys and size it with + and −. Press it again, or Enter, when done."
+      hint="In game: unlocks the HUD to move it with the arrow keys and size it with + and −; Tab switches to the squad list. Press it again, or Enter, when done."
     />
   </section>
 </template>

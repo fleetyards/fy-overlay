@@ -189,6 +189,7 @@ pub fn run() {
             window::app_set_hud,
             window::app_set_hud_quantum,
             window::app_set_hud_place,
+            window::app_set_hud_squad,
             window::app_quit,
             window::app_transparent,
             window::app_move_hud,
@@ -197,11 +198,13 @@ pub fn run() {
             vitals::vitals_lock,
             vitals::vitals_fit,
             vitals::vitals_from_top,
-            vitals::vitals_scale,
+            vitals::vitals_size,
             vitals::vitals_set_scale,
             vitals::vitals_pull_start,
             vitals::vitals_pull,
             vitals::vitals_pull_end,
+            vitals::vitals_widen,
+            vitals::vitals_other,
             vitals::vitals_nudge
         ])
         .setup(move |app| {
@@ -314,7 +317,11 @@ pub fn run() {
             WindowEvent::Destroyed if window.label() == dashboard::WINDOW => dashboard::window_closed(),
             // So does the main window; a hotkey being recorded there would stay paused.
             WindowEvent::Destroyed if window.label() == window::WINDOW => hotkey::capture_hotkey(false),
-            WindowEvent::Moved(_) if window.label() == vitals::WINDOW => vitals::moved(window.app_handle()),
+            WindowEvent::Moved(_) if vitals::Part::of(window.label()).is_some() => {
+                if let Some(part) = vitals::Part::of(window.label()) {
+                    vitals::moved(window.app_handle(), part);
+                }
+            }
             // Only the quick search hides by itself.
             _ if window.label() != "main" => {}
             WindowEvent::Focused(false) if !PINNED.load(Ordering::Relaxed) => hide_if_left(window.app_handle()),

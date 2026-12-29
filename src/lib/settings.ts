@@ -9,6 +9,8 @@ export interface AppSettings {
   hudQuantum: boolean;
   hudPlace: boolean;
   hudScale: number;
+  hudSquad: boolean;
+  hudSquadScale: number;
 }
 
 // Mirrors hotkey::Hotkey.

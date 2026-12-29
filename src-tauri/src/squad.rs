@@ -423,6 +423,8 @@ fn with<R>(f: impl FnOnce(&mut Status) -> R) -> Option<R> {
 
 fn emit() {
     if let (Some(s), Some(st)) = (STATE.get(), with(|s| s.clone())) {
+        let mates = st.squad.iter().flat_map(|q| &q.members).any(|m| m.status.is_some() && Some(&m.id) != st.me.as_ref());
+        vitals::squad_mates(&s.app, mates);
         let _ = s.app.emit("squad-status", st);
     }
 }
