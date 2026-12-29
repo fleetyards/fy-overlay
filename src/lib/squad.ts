@@ -152,13 +152,6 @@ export function byShip<T extends { lastShip: string | null; onFoot: boolean; qui
     .sort((a, b) => Number(!a.key) - Number(!b.key) || a.label.localeCompare(b.label));
 }
 
-/** For the HUD: crews of two or more next to each other, ship by ship, and everybody else after them. */
-export function crews<T extends { lastShip: string | null; onFoot: boolean; quiet: boolean }>(members: T[]): T[] {
-  const together = byShip(members).filter((g) => g.key && g.members.length > 1).flatMap((g) => g.members);
-  const inCrew = new Set(together);
-  return [...together, ...members.filter((m) => !inCrew.has(m))];
-}
-
 /** The events that aren't over, ready to show. */
 export function eventViews(s: SquadStatus, now: number) {
   return s.events

@@ -1,148 +1,231 @@
-<script lang="ts">
-import { crews, memberView } from "../lib/squad";
+<script setup lang="ts">
+// The squad list of the HUD, as raid frames: a tile for each member who shares
+// a status, under the ship they are in or were in last. The tile fills with
+// their health; the ship has its own above its crew. It is the same for two
+// members as for forty: the size of the list only says how many tiles fit.
+import { computed } from "vue";
+import { faBurst, faHeartPulse, faLungs, faServer, faShieldHalved, faShuttleSpace } from "@fortawesome/free-solid-svg-icons";
+import FaIcon from "./FaIcon.vue";
+import { level, pulseLevel, shieldLevel } from "../lib/ship";
+import { byShip, type memberView } from "../lib/squad";
 
-export type HudMember = ReturnType<typeof memberView>;
+type Member = ReturnType<typeof memberView>;
+type Group = ReturnType<typeof byShip<Member>>[number];
+
+const props = defineProps<{ members: Member[]; width: number; height: number }>();
 
 // In CSS pixels; the styles take them from here, so what fits is known up front.
 const HEAD = 17;
 const MORE = 18;
 const GAP = 4;
+const BETWEEN = 9;
 const NARROWEST = 138;
-const TILE = 50;
+const SHIP = 36;
+const NO_SHIP = 16;
+const TILE = 37;
 const PLACE = 13;
 
 /** Whether anybody shares where they are. Without that, no tile keeps a line for it. */
-const placed = (members: HudMember[]) => members.some((m) => m.place || m.jump?.to);
-const columnsIn = (width: number) => Math.max(1, Math.floor((width + GAP) / (NARROWEST + GAP)));
+const withPlace = computed(() => props.members.some((m) => m.place || m.jump?.to));
+const tile = computed(() => TILE + (withPlace.value ? PLACE : 0));
+const count = computed(() => Math.max(1, Math.floor((props.width + GAP) / (NARROWEST + GAP))));
 
-/** The members there is room for, crews together. Who needs help always comes before the others. */
-export function fitting(members: HudMember[], width: number, height: number): HudMember[] {
-  const tile = TILE + (placed(members) ? PLACE : 0) + GAP;
-  const room = (space: number) => Math.max(1, Math.floor((space - HEAD + GAP) / tile)) * columnsIn(width);
-  // In the usual order: a member only moves when someone comes, goes or changes ships.
-  const all = crews(members);
-  if (all.length <= room(height)) return all;
-  const rank = (m: HudMember) => (m.needsHelp ? 0 : m.quiet ? 2 : 1);
-  const chosen = new Set([...all].sort((a, b) => rank(a) - rank(b)).slice(0, room(height - MORE)));
-  return all.filter((m) => chosen.has(m));
+/**
+ * The groups in columns of at most this height, or null when they need more. A
+ * crew only goes on in the next column, under its ship again, when it is too
+ * long for one.
+ */
+function columns(groups: Group[], height: number): Group[][] | null {
+  const result: Group[][] = [[]];
+  let used = 0;
+  for (const g of groups) {
+    const head = g.key ? SHIP : NO_SHIP;
+    const fits = (space: number) => Math.floor((space - head) / (tile.value + GAP));
+    let rest = g.members;
+    while (rest.length) {
+      const start = used ? used + BETWEEN : 0;
+      const room = fits(height - start);
+      if (used && (room < 1 || (room < rest.length && fits(height) >= rest.length))) {
+        if (result.length === count.value) return null;
+        result.push([]);
+        used = 0;
+        continue;
+      }
+      if (room < 1) return null;
+      const part = rest.slice(0, room);
+      result[result.length - 1].push({ ...g, members: part });
+      used = start + head + part.length * (tile.value + GAP);
+      rest = rest.slice(part.length);
+    }
+  }
+  return result;
 }
-</script>
 
-<script setup lang="ts">
-// The squad list of the HUD, as raid frames: a tile for each member who shares
-// a status, the same for two of them as for forty. The tile fills with their
-// health, so that is what is seen first; the rest is written on and below it.
-// The size of the list only says how many tiles there are beside and below
-// each other.
-import { computed } from "vue";
-import { faBurst, faHeartPulse, faLungs, faServer, faShieldHalved, faShuttleSpace } from "@fortawesome/free-solid-svg-icons";
-import FaIcon from "./FaIcon.vue";
-import { level, pulseLevel, shieldLevel, shipLabel, type Level } from "../lib/ship";
-
-const props = defineProps<{ members: HudMember[]; total: number; width: number }>();
+/** Who there is room for. Who needs help always comes before the others. */
+const shown = computed(() => {
+  const all = byShip(props.members);
+  const space = props.height - HEAD;
+  const rank = (m: Member) => (m.needsHelp ? 0 : m.quiet ? 2 : 1);
+  const order = all.flatMap((g) => g.members).sort((a, b) => rank(a) - rank(b));
+  for (let n = order.length; n > 0; n--) {
+    const chosen = new Set(order.slice(0, n));
+    // In the usual order: a member only moves when someone comes, goes or changes ships.
+    const groups = all.map((g) => ({ ...g, members: g.members.filter((m) => chosen.has(m)) })).filter((g) => g.members.length);
+    const most = n < order.length ? space - MORE : space;
+    if (!columns(groups, most) && n > 1) continue;
+    // Columns of about the same length rather than a full one beside an empty one.
+    for (let height = SHIP + tile.value + GAP; height < most; height += GAP) {
+      const even = columns(groups, height);
+      if (even) return { columns: even, left: order.length - n };
+    }
+    return { columns: columns(groups, most) ?? [groups], left: order.length - n };
+  }
+  return { columns: [], left: 0 };
+});
 
 const percent = (share: number | null) => (share === null ? "–" : String(Math.round(share * 100)));
-const withPlace = computed(() => placed(props.members));
 
-const tiles = computed(() =>
-  props.members.map((m) => {
-    const share = (key: string, icon: typeof faLungs, value: number | null, level: Level) => ({ key, icon, level, text: percent(value), share: value });
-    const going = m.jump ? { name: m.jump.to ?? "Quantum travel", left: m.jump.left } : { name: m.place ?? "", left: "" };
-    const ship = { name: m.lastShip ? shipLabel(m.lastShip) : "No ship yet", left: "" };
-    const down = m.state.tone === "danger" ? "bad" : "warn";
-    return {
-      ...m,
-      percent: percent(m.health),
-      tone: m.needsHelp ? down : m.quiet ? "" : level(m.health),
-      state: m.needsHelp || m.quiet ? { name: m.state.text, left: m.downFor } : null,
-      // Without a line for places, a jump is still worth more than the ship's name.
-      ship: !withPlace.value && m.jump ? going : ship,
-      going,
-      readings: [
-        ...(m.onFoot ? [] : [share("hull", faShuttleSpace, m.hull, level(m.hull)), share("shields", faShieldHalved, m.shields, shieldLevel(m.shields))]),
-        share("oxygen", faLungs, m.oxygen, level(m.oxygen)),
-        { key: "pulse", icon: faHeartPulse, level: pulseLevel(m.pulse), text: m.pulse ? String(Math.round(m.pulse)) : "–", share: null },
-      ],
-    };
-  }),
+/** Each ship by its type, as those aboard report it. Of two of a type, the worse values count. */
+const ships = computed(() => {
+  const lowest = (values: (number | null)[]) => values.reduce((a, b) => (a === null ? b : b === null ? a : Math.min(a, b)), null);
+  return new Map(
+    byShip(props.members).map((g) => {
+      const aboard = g.members.filter((m) => !m.onFoot && !m.quiet);
+      const hull = lowest(aboard.map((m) => m.hull));
+      const shields = lowest(aboard.map((m) => m.shields));
+      return [
+        g.key,
+        {
+          empty: !aboard.length,
+          underFire: aboard.some((m) => m.underFire),
+          gauges: [
+            { key: "hull", icon: faShuttleSpace, share: hull, level: level(hull) },
+            { key: "shields", icon: faShieldHalved, share: shields, level: shieldLevel(shields) },
+          ],
+        },
+      ];
+    }),
+  );
+});
+
+function view(m: Member) {
+  const down = m.state.tone === "danger" ? "bad" : "warn";
+  return {
+    tone: m.needsHelp ? down : m.quiet ? "" : level(m.health),
+    // Without a line for places, a jump goes where the state would be.
+    state: m.needsHelp ? `${down === "bad" ? "Dead" : "Down"} ${m.downFor}` : m.quiet ? m.state.text : m.onFoot ? "On foot" : m.jump && !withPlace.value ? `Jump ${m.jump.left}` : "",
+    going: m.jump ? { name: m.jump.to ?? "Quantum travel", left: m.jump.left } : { name: m.place ?? "", left: "" },
+  };
+}
+const shownColumns = computed(() =>
+  shown.value.columns.map((c) => c.map((g) => ({ ...g, ship: g.key ? ships.value.get(g.key) : null, members: g.members.map((m) => ({ ...m, ...view(m) })) }))),
 );
 
 const sizes = computed(() => ({
-  "--columns": columnsIn(props.width),
+  "--columns": count.value,
   "--gap": `${GAP}px`,
+  "--between": `${BETWEEN}px`,
   "--head": `${HEAD}px`,
   "--more": `${MORE}px`,
-  "--tile": `${TILE + (withPlace.value ? PLACE : 0)}px`,
+  "--ship": `${SHIP}px`,
+  "--no-ship": `${NO_SHIP}px`,
+  "--tile": `${tile.value}px`,
 }));
 </script>
 
 <template>
   <div :style="sizes">
-    <p class="head caps">Squad {{ total }}</p>
-    <div class="tiles">
-      <div v-for="m in tiles" :key="m.id" class="mate" :class="[m.tone && `mate--${m.tone}`, { 'mate--quiet': m.quiet, 'mate--help': m.needsHelp, 'mate--fire': m.underFire }]">
-        <div class="mate__health">
-          <span class="mate__fill" :style="{ width: `${(m.quiet ? 0 : (m.health ?? 0)) * 100}%` }" />
-          <div class="mate__line mate__line--name">
-            <FaIcon v-if="m.underFire" :icon="faBurst" class="mate__fire" title="Under fire" />
-            <span class="mate__text">{{ m.name }}</span>
-            <FaIcon v-if="m.sameServer === false" :icon="faServer" class="mate__away" title="On another server" />
-            <span class="mate__percent">{{ m.quiet ? "–" : m.percent }}</span>
+    <p class="head caps">Squad {{ members.length }}</p>
+    <div class="columns">
+      <div v-for="(column, i) in shownColumns" :key="i" class="column">
+        <section v-for="g in column" :key="g.key" class="crew">
+          <div v-if="g.ship" class="ship" :class="{ 'ship--fire': g.ship.underFire, 'ship--empty': g.ship.empty }">
+            <div class="ship__name">
+              <span class="cut">{{ g.label }}</span>
+              <FaIcon v-if="g.ship.underFire" :icon="faBurst" class="ship__burst is-bad" title="Under fire" />
+            </div>
+            <div v-if="g.ship.empty" class="ship__nobody">Nobody aboard</div>
+            <div v-else class="ship__gauges">
+              <span v-for="v in g.ship.gauges" :key="v.key" class="gauge" :class="v.level && `is-${v.level}`">
+                <FaIcon :icon="v.icon" /><span class="gauge__value">{{ percent(v.share) }}</span>
+                <span class="gauge__bar"><span :style="{ width: `${(v.share ?? 0) * 100}%` }" /></span>
+              </span>
+            </div>
           </div>
-          <div class="mate__line" :class="{ 'mate__line--state': m.state }">
-            <span class="mate__text">{{ (m.state ?? m.ship).name }}</span><span>{{ (m.state ?? m.ship).left }}</span>
+          <div v-else class="no-ship">{{ g.label }}</div>
+
+          <div v-for="m in g.members" :key="m.id" class="mate" :class="[m.tone && `mate--${m.tone}`, { 'mate--quiet': m.quiet, 'mate--help': m.needsHelp }]">
+            <div class="mate__health">
+              <span class="mate__fill" :style="{ width: `${(m.quiet ? 0 : (m.health ?? 0)) * 100}%` }" />
+              <div class="mate__name">
+                <span class="cut">{{ m.name }}</span>
+                <FaIcon v-if="m.sameServer === false" :icon="faServer" class="mate__away" title="On another server" />
+                <span class="mate__percent">{{ m.quiet ? "–" : percent(m.health) }}</span>
+              </div>
+              <div v-if="withPlace" class="mate__place"><span class="cut">{{ m.going.name }}</span><span>{{ m.going.left }}</span></div>
+            </div>
+            <div class="mate__readings">
+              <span class="mate__state cut" :class="m.needsHelp && `is-${m.tone}`">{{ m.state }}</span>
+              <template v-if="!m.quiet">
+                <span :class="level(m.oxygen) && `is-${level(m.oxygen)}`"><FaIcon :icon="faLungs" /> {{ percent(m.oxygen) }}</span>
+                <span class="mate__pulse" :class="pulseLevel(m.pulse) && `is-${pulseLevel(m.pulse)}`"><FaIcon :icon="faHeartPulse" /> {{ m.pulse ? Math.round(m.pulse) : "–" }}</span>
+              </template>
+            </div>
           </div>
-          <div v-if="withPlace" class="mate__line"><span class="mate__text">{{ m.going.name }}</span><span>{{ m.going.left }}</span></div>
-        </div>
-        <div class="mate__readings">
-          <template v-if="!m.quiet">
-            <span v-if="m.onFoot" class="mate__foot">On foot</span>
-            <span v-for="r in m.readings" :key="r.key" class="reading" :class="r.level && `is-${r.level}`">
-              <span><FaIcon :icon="r.icon" /> {{ r.text }}</span>
-              <span v-if="r.share !== null" class="reading__bar" :style="{ width: `${r.share * 100}%` }" />
-            </span>
-          </template>
-        </div>
+        </section>
       </div>
     </div>
-    <p v-if="total > members.length" class="more">+{{ total - members.length }} more</p>
+    <p v-if="shown.left" class="more">+{{ shown.left }} more</p>
   </div>
 </template>
 
 <style scoped>
 .head { height: var(--head); margin: 0; color: var(--hud-dim); }
 .more { box-sizing: border-box; height: var(--more); margin: 0; padding-top: 6px; font-size: 12px; font-weight: 400; color: var(--hud-dim); }
-.tiles { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: var(--gap); }
+.columns { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: var(--gap); align-items: start; }
+.column { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--between); }
+.crew { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+.cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fa-icon { flex: none; font-size: 9px; color: var(--hud-dim); }
+.is-warn .fa-icon,
+.is-bad .fa-icon,
+.fa-icon.is-bad { color: inherit; }
+
+.ship { box-sizing: border-box; height: var(--ship); padding: 3px 6px 0; background: rgb(122 130 136 / 0.3); border-radius: 4px; }
+.ship--fire { box-shadow: inset 0 0 0 2px var(--hud-bad); }
+.ship--empty { opacity: 0.7; }
+.ship__name { display: flex; gap: 6px; align-items: center; justify-content: space-between; height: 15px; font-size: 12px; line-height: 15px; }
+.ship .ship__burst { font-size: 11px; color: var(--hud-bad); animation: hud-blink 0.8s ease-in-out infinite; }
+.ship__nobody { font-size: 11px; font-weight: 400; line-height: 14px; color: var(--hud-dim); }
+.ship__gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.gauge { display: flex; gap: 3px; align-items: center; min-width: 0; height: 14px; font-size: 11px; }
+.gauge__value { flex: none; width: 21px; }
+.gauge__bar { flex: 1; height: 5px; background: var(--hud-off); }
+.gauge__bar span { display: block; height: 100%; background: var(--hud-bar); transition: width 0.25s linear; }
+.is-warn .gauge__bar span,
+.is-bad .gauge__bar span { background: currentColor; }
+.no-ship { height: var(--no-ship); font-size: 12px; line-height: 16px; color: var(--hud-dim); }
 
 /* The fills are dark enough for white text on them. */
 .mate { --fill: #2d6a9f; position: relative; display: flex; flex-direction: column; box-sizing: border-box; height: var(--tile); overflow: hidden; background: rgb(8 10 12 / 0.75); border-radius: 4px; }
 .mate--warn { --fill: #a3541a; }
 .mate--bad { --fill: #a8323f; }
-.mate--quiet { --fill: #4a5157; opacity: 0.6; }
-/* A frame around whoever needs something, over the fill. */
-.mate--help::after,
-.mate--fire::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--hud-bad); border-radius: 4px; }
+.mate--quiet { opacity: 0.6; }
+/* A frame around whoever needs help, over the fill. */
+.mate--help::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--hud-bad); border-radius: 4px; }
 .mate--help.mate--warn::after { border-color: var(--hud-warn); }
 .mate--help.mate--warn .mate__health { background: rgb(255 154 74 / 0.22); }
 .mate--help.mate--bad .mate__health { background: rgb(240 131 142 / 0.28); }
 
 .mate__health { position: relative; flex: 1; min-height: 0; padding: 2px 6px 0; background: rgb(122 130 136 / 0.24); }
 .mate__fill { position: absolute; inset: 0 auto 0 0; background: var(--fill); transition: width 0.25s linear; }
-.mate__line { position: relative; display: flex; gap: 5px; align-items: center; justify-content: space-between; height: 13px; font-size: 11px; font-weight: 400; line-height: 13px; white-space: nowrap; }
-.mate__line--name { justify-content: flex-start; height: 18px; font-size: 13.5px; font-weight: 700; line-height: 18px; color: #fff; }
-.mate__line--state { font-weight: 700; color: #fff; }
-.mate__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mate__name { position: relative; display: flex; gap: 5px; align-items: center; height: 18px; font-size: 13.5px; font-weight: 700; line-height: 18px; color: #fff; }
 .mate__percent { margin-left: auto; font-family: var(--hud-display); font-size: 13px; font-weight: 600; }
-.mate__fire { flex: none; font-size: 11px; animation: hud-blink 0.8s ease-in-out infinite; }
-.mate__away { flex: none; font-size: 10px; }
+.mate__name .mate__away { font-size: 10px; color: inherit; }
+.mate__place { position: relative; display: flex; gap: 5px; justify-content: space-between; height: 13px; font-size: 11px; font-weight: 400; line-height: 13px; }
 
-.mate__readings { display: flex; flex: none; justify-content: space-between; height: 16px; padding: 0 5px; font-size: 10.5px; line-height: 14px; white-space: nowrap; }
-.mate__foot { font-weight: 400; color: var(--hud-dim); }
-.reading { position: relative; }
-.reading .fa-icon { font-size: 9px; color: var(--hud-dim); }
-.reading.is-warn .fa-icon,
-.reading.is-bad .fa-icon { color: inherit; }
-.reading__bar { position: absolute; bottom: 0; left: 0; height: 2px; background: var(--hud-bar); }
-.is-warn .reading__bar,
-.is-bad .reading__bar { background: currentColor; }
+.mate__readings { display: flex; flex: none; gap: 6px; height: 16px; padding: 0 6px; font-size: 10.5px; line-height: 15px; white-space: nowrap; }
+.mate__state { flex: 1; font-weight: 400; color: var(--hud-dim); }
+.mate--help .mate__state { font-weight: 700; }
+.mate__pulse { min-width: 30px; text-align: right; }
 </style>

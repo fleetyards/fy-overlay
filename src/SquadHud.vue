@@ -6,7 +6,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watc
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import HudFrame from "./components/HudFrame.vue";
-import HudSquad, { fitting } from "./components/HudSquad.vue";
+import HudSquad from "./components/HudSquad.vue";
 import { useHudWindow } from "./lib/hudWindow";
 import { memberView, type SquadMember, type SquadStatus } from "./lib/squad";
 import "./hud.css";
@@ -59,8 +59,7 @@ watchPostEffect(() => {
   void [locked.value, size.value];
   bar.value = frame.value?.bar?.offsetHeight ?? 0;
 });
-const width = computed(() => size.value.width - AROUND.width);
-const members = computed(() => fitting(others.value, width.value, size.value.height - AROUND.height - bar.value));
+const room = computed(() => ({ width: size.value.width - AROUND.width, height: size.value.height - AROUND.height - bar.value }));
 
 const trouble = computed(() => {
   const down = others.value.filter((m) => m.needsHelp);
@@ -84,6 +83,6 @@ onUnmounted(() => unlisten?.());
     :empty="!others.length"
     roomy
   >
-    <HudSquad :members="members" :total="others.length" :width="width" />
+    <HudSquad :members="others" :width="room.width" :height="room.height" />
   </HudFrame>
 </template>

@@ -90,17 +90,18 @@ members as for forty. **Move** unlocks it together with the vitals, and you plac
 Pull a corner, or press Ctrl and an arrow key, to make room for more tiles beside and below each other; **+** and **−** size the text.
 When not all members fit, those who are down or dead come first, and the list says how many are left out.
 
-Every tile shows the same:
+Members are grouped by the ship they're in or were in last:
 
-- **Health** fills the tile, blue at first, then orange and red, with the number beside the name.
-- **Ship and place** are below the name: the ship they're in or were in last, and where they are or are jumping to, with the time left. The place only shows for members who share it.
-- **Hull, shields, oxygen and pulse** are the small numbers at the bottom, orange or red when something is wrong.
-- **A frame** marks who needs help: orange when downed, red when dead or under fire. How long they have been down replaces the ship.
+- **The ship** is above its crew, with its hull and shields as those aboard report them, in orange or red when they're low, and a red frame while it is under fire.
+- **Health** fills a member's tile, blue at first, then orange and red, with the number beside the name.
+- **The place** they're in, or are jumping to with the time left, is below the name. It only shows for members who share it.
+- **Oxygen and pulse** are the small numbers at the bottom, orange or red when something is wrong.
+- **A frame** marks who is downed (orange) or dead (red), with the time since.
 - A small server sign marks members on another server than yours.
 
 <img src="docs/images/hud-squad.png" alt="The squad list with 4 members, one of them downed" width="340"> <img src="docs/images/hud-squad-wide.png" alt="A bigger squad list with 39 members in four columns" width="640">
 
-Members in the same type of ship are next to each other.
+The status only says which type of ship a member is in: two ships of the same type are one group, with the lower hull and shields of the two.
 
 ## Dashboard (preview)
 
