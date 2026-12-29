@@ -23,6 +23,8 @@ use tauri::{AppHandle, Emitter};
 #[cfg_attr(not(windows), path = "hotkey/linux.rs")]
 mod sys;
 #[cfg(windows)]
+pub use sys::{Typing, OWN_KEYS};
+#[cfg(windows)]
 pub use sys::{game_in_front, is_foreground, take_focus};
 #[cfg(target_os = "linux")]
 pub use sys::*;

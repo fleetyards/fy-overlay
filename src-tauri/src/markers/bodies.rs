@@ -1,6 +1,9 @@
 //! Where the planets and moons are, and how long a day on them takes. From the
 //! game files (5.0.205): positions and radii in metres in the system's frame, as
 //! `/showlocation` gives them, and `planetRotationSpeed` of each planet's container.
+//!
+//! Nyx II and Nyx III are only on the map: the game has no container for them, so
+//! no ground to stand on.
 
 use super::Body;
 

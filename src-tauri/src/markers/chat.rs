@@ -11,7 +11,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_RWIN, VK_SHIFT,
 };
 
-use crate::hotkey::game_in_front;
+use crate::hotkey::{game_in_front, Typing, OWN_KEYS};
 
 pub const COMMAND: &str = "/showlocation";
 
@@ -30,17 +30,19 @@ const LET_GO: Duration = Duration::from_millis(1500);
 
 fn send(scan: u16, up: bool) -> Result<(), String> {
     let flags = KEYEVENTF_SCANCODE | if up { KEYEVENTF_KEYUP } else { 0 };
-    let key = KEYBDINPUT { wVk: 0, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 };
+    let key = KEYBDINPUT { wVk: 0, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: OWN_KEYS };
     let input = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: key } };
     let sent = unsafe { SendInput(1, &input, std::mem::size_of::<INPUT>() as i32) };
     if sent == 1 { Ok(()) } else { Err("Windows blocked the keys. Does Star Citizen run as administrator?".into()) }
 }
 
+fn in_front() -> Result<(), String> {
+    if game_in_front() { Ok(()) } else { Err("Star Citizen has to be in front.".into()) }
+}
+
 /// Presses the keys in order and lets go of them again, whatever happens.
 fn press(keys: &[u16]) -> Result<(), String> {
-    if !game_in_front() {
-        return Err("Star Citizen has to be in front.".into());
-    }
+    in_front()?;
     let mut down = Vec::new();
     let mut result = Ok(());
     for &key in keys {
@@ -61,9 +63,11 @@ fn modifier_held() -> bool {
     [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(|k| unsafe { GetAsyncKeyState(k as i32) as u16 & 0x8000 != 0 })
 }
 
-/// Sends the command, which is on the clipboard already.
-pub fn paste() -> Result<(), String> {
+/// Whether the command can be sent now, before anything is touched for it.
+/// Keeps the player's keys from the game until the result is dropped.
+pub fn ready() -> Result<Typing, String> {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    in_front()?;
     {
         let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
         if last.is_some_and(|at| at.elapsed() < AGAIN) {
@@ -73,12 +77,23 @@ pub fn paste() -> Result<(), String> {
     }
     // Sprinting with Shift or crouching with Ctrl would change what the keys mean.
     let start = Instant::now();
-    while modifier_held() {
-        if start.elapsed() > LET_GO {
-            return Err("Let go of Shift, Ctrl and Alt, then press the key again.".into());
+    loop {
+        while modifier_held() {
+            if start.elapsed() > LET_GO {
+                return Err("Let go of Shift, Ctrl and Alt, then press the key again.".into());
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
-        std::thread::sleep(Duration::from_millis(20));
+        let typing = Typing::start();
+        // One may have gone down just before that.
+        if !modifier_held() {
+            return Ok(typing);
+        }
     }
+}
+
+/// Sends the command, which is on the clipboard already.
+pub fn paste(_typing: Typing) -> Result<(), String> {
     press(&[ENTER])?;
     std::thread::sleep(OPENS);
     press(&[CTRL, V])?;

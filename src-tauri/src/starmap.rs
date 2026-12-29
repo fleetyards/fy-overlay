@@ -6,7 +6,7 @@
 
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -18,6 +18,11 @@ pub const WINDOW: &str = "map";
 const SYSTEMS: [&str; 3] = ["stanton", "pyro", "nyx"];
 /// The places only change with a game patch.
 const FRESH: Duration = Duration::from_secs(12 * 3600);
+/// Then an old map has to do.
+const PATIENCE: Duration = Duration::from_secs(20);
+/// A jump nothing was heard of for so long is over: the player left the seat, or
+/// the ship is gone.
+const JUMP_SILENCE: Duration = Duration::from_secs(5);
 /// Nyx, the largest, is about half a megabyte.
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 
@@ -57,6 +62,8 @@ struct State {
     open: bool,
     dirty: bool,
     here: Here,
+    /// When the ship last said that it is travelling.
+    jumped: Option<Instant>,
 }
 
 impl State {
@@ -65,7 +72,12 @@ impl State {
         self.here = here;
     }
 
-    fn frame(&mut self, frame: &pb::TelemetryStreamResponse) {
+    fn frame(&mut self, frame: &pb::TelemetryStreamResponse, now: Instant) {
+        // In the menu the player is nowhere.
+        let playing = [pb::GameState::InGame, pb::GameState::Unspecified].map(|s| s as i32);
+        if frame.game.as_ref().is_some_and(|g| !playing.contains(&g.state)) {
+            return self.set(Here { connected: true, ..Default::default() });
+        }
         let mut here = Here { connected: true, ..self.here.clone() };
         if let Some(actor) = frame.actor.as_ref().and_then(|a| a.state.as_ref()) {
             if let Some(location) = &actor.location {
@@ -75,6 +87,9 @@ impl State {
         if let Some(vehicle) = frame.vehicle.as_ref().and_then(|v| v.state.as_ref()) {
             let travelling = vehicle.quantum_travel.as_ref().filter(|q| q.state == pb::QuantumTravelState::Traveling as i32);
             here.jump = travelling.map(|q| Jump { destination: q.destination.as_ref().map(Place::from), remaining_m: q.remaining_distance_m });
+            self.jumped = here.jump.as_ref().map(|_| now);
+        } else if self.jumped.is_some_and(|at| now.duration_since(at) > JUMP_SILENCE) {
+            here.jump = None;
         }
         self.set(here);
     }
@@ -113,7 +128,7 @@ pub fn status(status: &TelemetryStatus) {
 }
 
 pub fn frame(frame: &pb::TelemetryStreamResponse) {
-    with(|s| s.frame(frame));
+    with(|s| s.frame(frame, Instant::now()));
 }
 
 pub fn busy() -> bool {
@@ -165,7 +180,8 @@ fn valid(bytes: &[u8]) -> Option<String> {
 
 async fn download(system: &str) -> Result<String, String> {
     let url = format!("{}/locations/{system}/starmap", auth::api_base());
-    let res = reqwest::get(&url).await.and_then(|r| r.error_for_status());
+    let client = reqwest::Client::builder().timeout(PATIENCE).build().map_err(|e| e.to_string())?;
+    let res = client.get(&url).send().await.and_then(|r| r.error_for_status());
     let mut res = res.map_err(|e| format!("The map could not be loaded: {}", e.without_url()))?;
     let mut bytes = Vec::new();
     while let Some(chunk) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
@@ -215,6 +231,12 @@ pub async fn map_places(app: AppHandle, system: String) -> Result<String, String
 mod tests {
     use super::*;
 
+    impl State {
+        fn frame_now(&mut self, frame: &pb::TelemetryStreamResponse) {
+            self.frame(frame, Instant::now());
+        }
+    }
+
     fn name(id: &str) -> pb::LocationName {
         pb::LocationName { id: id.into(), display_name: id.to_uppercase() }
     }
@@ -233,12 +255,12 @@ mod tests {
     #[test]
     fn follows_the_player() {
         let mut s = State::default();
-        s.frame(&actor(&["nyx", "nyx1"]));
+        s.frame_now(&actor(&["nyx", "nyx1"]));
         assert_eq!(s.here.path.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["nyx", "nyx1"]);
         assert!(std::mem::take(&mut s.dirty));
         // Nothing new, nothing to tell; a frame about something else keeps the place.
-        s.frame(&actor(&["nyx", "nyx1"]));
-        s.frame(&pb::TelemetryStreamResponse::default());
+        s.frame_now(&actor(&["nyx", "nyx1"]));
+        s.frame_now(&pb::TelemetryStreamResponse::default());
         assert!(!s.dirty);
         assert_eq!(s.here.path.len(), 2);
     }
@@ -249,12 +271,29 @@ mod tests {
             Some(pb::VehicleQuantumTravel { state: state as i32, destination: Some(name("nyx1")), remaining_distance_m: Some(5.0), ..Default::default() })
         };
         let mut s = State::default();
-        s.frame(&vehicle(quantum(pb::QuantumTravelState::Aligning)));
+        s.frame_now(&vehicle(quantum(pb::QuantumTravelState::Aligning)));
         assert_eq!(s.here.jump, None);
-        s.frame(&vehicle(quantum(pb::QuantumTravelState::Traveling)));
+        s.frame_now(&vehicle(quantum(pb::QuantumTravelState::Traveling)));
         assert_eq!(s.here.jump.as_ref().unwrap().remaining_m, Some(5.0));
-        s.frame(&vehicle(None));
+        s.frame_now(&vehicle(None));
         assert_eq!(s.here.jump, None);
+
+        // Out of the seat, no frame has a ship any more.
+        let start = Instant::now();
+        s.frame(&vehicle(quantum(pb::QuantumTravelState::Traveling)), start);
+        s.frame(&actor(&["nyx"]), start + JUMP_SILENCE);
+        assert!(s.here.jump.is_some());
+        s.frame(&actor(&["nyx"]), start + JUMP_SILENCE * 2);
+        assert_eq!(s.here.jump, None);
+    }
+
+    #[test]
+    fn nobody_is_anywhere_in_the_menu() {
+        let mut s = State::default();
+        s.frame_now(&actor(&["stanton", "area18"]));
+        let game = pb::GameFrame { state: pb::GameState::FrontEnd as i32, ..Default::default() };
+        s.frame_now(&pb::TelemetryStreamResponse { game: Some(game), ..Default::default() });
+        assert_eq!(s.here, Here { connected: true, ..Default::default() });
     }
 
     #[test]

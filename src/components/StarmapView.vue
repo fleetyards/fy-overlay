@@ -45,6 +45,8 @@ let hits: { x: number; y: number; r: number; item?: Item; pin?: string }[] = [];
 let raf = 0;
 let middle = 0;
 let width = 0;
+// Canvas pixels per CSS pixel, as the canvas was last sized.
+let dpr = 1;
 let height = 0;
 
 const redraw = () => (raf ||= requestAnimationFrame(draw));
@@ -110,7 +112,6 @@ function draw(now: number) {
     else redraw();
   }
 
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
   const { right, up, into } = axes();
@@ -393,13 +394,24 @@ function key(e: KeyboardEvent) {
   KEYS[e.key]();
 }
 
-const resize = new ResizeObserver(() => {
-  const el = canvas.value!;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+function fit() {
+  const el = canvas.value;
+  if (!el) return;
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
   [width, height] = [el.clientWidth, el.clientHeight];
   [el.width, el.height] = [Math.round(width * dpr), Math.round(height * dpr)];
   redraw();
-});
+}
+const resize = new ResizeObserver(fit);
+
+// On another screen the size in CSS pixels can stay the same.
+let screen: MediaQueryList | null = null;
+function watchScreen() {
+  screen?.removeEventListener("change", watchScreen);
+  screen = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+  screen.addEventListener("change", watchScreen);
+  fit();
+}
 
 watch(() => props.map, () => {
   flight = null;
@@ -409,10 +421,12 @@ watch(() => props.map, () => {
 watch(() => [props.pins, props.lines, props.selected], redraw);
 onMounted(() => {
   resize.observe(canvas.value!);
+  watchScreen();
   document.fonts.ready.then(redraw);
 });
 onUnmounted(() => {
   resize.disconnect();
+  screen?.removeEventListener("change", watchScreen);
   cancelAnimationFrame(raf);
 });
 </script>
