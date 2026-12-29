@@ -85,18 +85,22 @@ ship's hit light was last on.
 
 ### Squad list
 
-Your squad has a window of its own, with a line for each member who shares their status. It looks the same for two
+Your squad has a window of its own, with a tile for each member who shares their status, like raid frames. It looks the same for two
 members as for forty. **Move** unlocks it together with the vitals, and you place and size each by itself; until then it is beside the vitals.
-Pull a corner, or press Ctrl and an arrow key, to give it more room:
+Pull a corner, or press Ctrl and an arrow key, to make room for more tiles beside and below each other; **+** and **−** size the text.
+When not all members fit, those who are down or dead come first, and the list says how many are left out.
 
-- **Wider** shows more about each member: health at first, then hull, shields and their ship, oxygen, pulse, and the place they're in or jumping to.
-- **Taller** shows more members. When not all of them fit, those who are down or dead always do, and the list says how many are left out.
-- **+** and **−** size the text.
+Every tile shows the same:
 
-<img src="docs/images/hud-squad.png" alt="The squad list with 4 members, one of them downed" width="340"> <img src="docs/images/hud-squad-wide.png" alt="A wider squad list with 24 members, with oxygen, pulse and place" width="560">
+- **Health** fills the tile, blue at first, then orange and red, with the number beside the name.
+- **Ship and place** are below the name: the ship they're in or were in last, and where they are or are jumping to, with the time left. The place only shows for members who share it.
+- **Hull, shields, oxygen and pulse** are the small numbers at the bottom, orange or red when something is wrong.
+- **A frame** marks who needs help: orange when downed, red when dead or under fire. How long they have been down replaces the ship.
+- A small server sign marks members on another server than yours.
 
-Members in the same ship are listed under it. The ship is followed by the time left in its quantum jump, or by the place it's in, once everybody on it
-shares the same one. The names only come from members who share where they are.
+<img src="docs/images/hud-squad.png" alt="The squad list with 4 members, one of them downed" width="340"> <img src="docs/images/hud-squad-wide.png" alt="A bigger squad list with 39 members in four columns" width="640">
+
+Members in the same type of ship are next to each other.
 
 ## Dashboard (preview)
 

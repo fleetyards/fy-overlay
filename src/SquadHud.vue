@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The squad list's window (src-tauri/src/vitals.rs), beside the vitals HUD but
-// with a place and size of its own. A wider one tells more about each member, a
-// taller one has room for more of them.
+// with a place and size of its own. The size says how many of
+// the members' tiles fit beside and below each other.
 import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watchPostEffect } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -12,7 +12,7 @@ import { memberView, type SquadMember, type SquadStatus } from "./lib/squad";
 import "./hud.css";
 
 /** The frame's and the plate's own borders and padding. */
-const AROUND = 37;
+const AROUND = { width: 34, height: 37 };
 
 const frame = useTemplateRef<{ root: HTMLElement | null; bar: HTMLElement | null }>("frame");
 const hud = useHudWindow(computed(() => frame.value?.root), true);
@@ -59,7 +59,8 @@ watchPostEffect(() => {
   void [locked.value, size.value];
   bar.value = frame.value?.bar?.offsetHeight ?? 0;
 });
-const members = computed(() => fitting(others.value, size.value.height - AROUND - bar.value));
+const width = computed(() => size.value.width - AROUND.width);
+const members = computed(() => fitting(others.value, width.value, size.value.height - AROUND.height - bar.value));
 
 const trouble = computed(() => {
   const down = others.value.filter((m) => m.needsHelp);
@@ -78,11 +79,11 @@ onUnmounted(() => unlisten?.());
     ref="frame"
     :hud="hud"
     title="Squad"
-    hint="Drag it, or pull a corner: wider shows more about each member, taller more members. Keys: arrows, Ctrl and arrows to size, + and − for the text, Tab for the vitals, Enter when done"
+    hint="Drag it, or pull a corner: a bigger list has room for more members. Keys: arrows, Ctrl and arrows to size, + and − for the text, Tab for the vitals, Enter when done"
     :level="trouble"
     :empty="!others.length"
     roomy
   >
-    <HudSquad :members="members" :total="others.length" :width="size.width" />
+    <HudSquad :members="members" :total="others.length" :width="width" />
   </HudFrame>
 </template>

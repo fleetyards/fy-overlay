@@ -134,28 +134,6 @@ export function memberView(m: SquadMember, now: number, shard?: string | null) {
   };
 }
 
-// The same jump arrives at the same time for everybody, but for the way the news takes.
-const SAME_JUMP_MS = 5000;
-
-/**
- * Where a ship is or is going, if that is the same for everybody on it. Two
- * ships of a type are one group, so with any doubt there is no answer.
- */
-export function whereabouts(members: ReturnType<typeof memberView>[]): { name: string; left: string } | null {
-  const aboard = members.filter((m) => !m.quiet && (!m.onFoot || m.jump));
-  if (!aboard.length) return null;
-  const jumps = aboard.flatMap((m) => m.jump ?? []);
-  if (jumps.length) {
-    const arrivals = jumps.flatMap((j) => j.arrives ?? []);
-    const names = new Set(jumps.flatMap((j) => j.to ?? []));
-    const together = Math.max(...arrivals) - Math.min(...arrivals) <= SAME_JUMP_MS;
-    if (jumps.length < aboard.length || names.size > 1 || (jumps.length > 1 && (arrivals.length < jumps.length || !together))) return null;
-    return { name: [...names][0] ?? "Quantum travel", left: jumps[0].left };
-  }
-  const place = aboard[0].place;
-  return place && aboard.every((m) => m.place === place) ? { name: place, left: "" } : null;
-}
-
 /**
  * Members by the ship they are in or were in last, those without one at the
  * end. The status only carries the type of ship, so two crews in the same type
@@ -174,15 +152,11 @@ export function byShip<T extends { lastShip: string | null; onFoot: boolean; qui
     .sort((a, b) => Number(!a.key) - Number(!b.key) || a.label.localeCompare(b.label));
 }
 
-/**
- * For the HUD: only ships with two or more members by themselves and everybody
- * else together, or the groups would take more room than the members.
- */
-export function crews<T extends { lastShip: string | null; onFoot: boolean; quiet: boolean }>(members: T[]) {
-  const groups = byShip(members).filter((g) => g.key && g.members.length > 1);
-  const inCrew = new Set(groups.flatMap((g) => g.members));
-  const others = members.filter((m) => !inCrew.has(m));
-  return [...groups, ...(others.length ? [{ key: "", label: "Others", members: others }] : [])].map(({ key, label, members }) => ({ key, label, members }));
+/** For the HUD: crews of two or more next to each other, ship by ship, and everybody else after them. */
+export function crews<T extends { lastShip: string | null; onFoot: boolean; quiet: boolean }>(members: T[]): T[] {
+  const together = byShip(members).filter((g) => g.key && g.members.length > 1).flatMap((g) => g.members);
+  const inCrew = new Set(together);
+  return [...together, ...members.filter((m) => !inCrew.has(m))];
 }
 
 /** The events that aren't over, ready to show. */

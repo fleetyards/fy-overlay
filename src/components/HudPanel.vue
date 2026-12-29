@@ -42,7 +42,7 @@ const resize = async (squad: boolean, wanted: number) => {
       </span>
     </SettingRow>
     <SettingRow title="Squad list" hint="In a window of its own, once someone else in your squad shares their status" :on="settings.hudSquad" :disabled="!settings.hud" @change="set('app_set_hud_squad', $event)" />
-    <SettingRow title="Squad text size" hint="Pull a corner of the list while you move it to show more: wider for each member, taller for more members" :disabled="!settings.hudSquad">
+    <SettingRow title="Squad text size" hint="Pull a corner of the list while you move it to make room for more members" :disabled="!settings.hudSquad">
       <span class="size">
         <button class="btn btn--xs" title="Smaller" :disabled="!settings.hudSquad || settings.hudSquadScale <= 0.6" @click="resize(true, settings.hudSquadScale - 0.05)"><FaIcon :icon="faMinus" /></button>
         <button class="btn btn--xs size__pct" title="Own size" :disabled="!settings.hudSquad" @click="resize(true, 1)">{{ Math.round(settings.hudSquadScale * 100) }} %</button>
