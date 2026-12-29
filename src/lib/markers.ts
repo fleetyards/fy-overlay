@@ -60,6 +60,7 @@ export interface MarkerStatus {
   fix: { at: string; near: string | null } | null;
   state: "idle" | "typing" | "waiting";
   problem: string | null;
+  problemAt: string | null;
   heading: number | null;
   types: boolean;
 }

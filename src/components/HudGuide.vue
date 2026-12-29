@@ -2,7 +2,7 @@
 // The way to a marker in the vitals HUD: the next step, and in a ship which way
 // to turn. The game doesn't tell where the player is all the time, so it also
 // says how old the position is and how to get a new one.
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { faArrowUp, faLocationDot } from "@fortawesome/free-solid-svg-icons";
@@ -18,8 +18,6 @@ let unlisten: UnlistenFn | null = null;
 
 // A problem is only news for a moment.
 const PROBLEM_MS = 10_000;
-const problemAt = ref(0);
-watch(status, (s) => s?.problem && (problemAt.value = Date.now()));
 
 const guide = computed(() => status.value?.guide ?? null);
 const ground = computed(() => (guide.value?.way?.step === "ground" ? guide.value.way : null));
@@ -31,7 +29,7 @@ const line = computed(() => {
   if (!s) return null;
   if (s.state === "typing") return { text: "Asking the game where you are…" };
   if (s.state === "waiting") return { text: "Type /showlocation into the chat" };
-  if (s.problem && props.now - problemAt.value < PROBLEM_MS) return { text: s.problem, warn: true };
+  if (s.problem && s.problemAt && props.now - new Date(s.problemAt).getTime() < PROBLEM_MS) return { text: s.problem, warn: true };
   if (!guide.value) return null;
   const again = key.value ? `${key.value} to update` : "";
   return { text: [s.fix && ago(s.fix.at, props.now), again].filter(Boolean).join(" · ") || "Set the marker key to find the way" };

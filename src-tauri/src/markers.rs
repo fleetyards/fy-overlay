@@ -49,6 +49,8 @@ const WAIT: Duration = Duration::from_secs(120);
 /// How long the game may take to answer a typed command.
 #[cfg(windows)]
 const ANSWER: Duration = Duration::from_secs(4);
+#[cfg(windows)]
+const CLIPBOARD_BUSY: Duration = Duration::from_millis(500);
 /// The ground turns under the player: a late look is a wrong place.
 const LOOK_EVERY: Duration = Duration::from_millis(if cfg!(windows) { 10 } else { 50 });
 /// How often the HUD hears of a new heading.
@@ -71,13 +73,20 @@ struct Fix {
     near: Option<String>,
 }
 
+/// Why the last try to locate the player failed, and when.
+#[derive(Clone)]
+struct Problem {
+    text: String,
+    at: chrono::DateTime<Utc>,
+}
+
 #[derive(Default)]
 struct Live {
     here: Here,
     fix: Option<Fix>,
     /// "idle", "typing" (the overlay asks the game) or "waiting" (for the player to).
     state: &'static str,
-    problem: Option<String>,
+    problem: Option<Problem>,
     told: Option<(i32, Instant)>,
 }
 
@@ -169,6 +178,8 @@ pub struct Status {
     fix: Option<FixLabel>,
     state: &'static str,
     problem: Option<String>,
+    /// Old news isn't worth a warning on the HUD.
+    problem_at: Option<chrono::DateTime<Utc>>,
     heading: Option<f32>,
     /// The marker key types the command by itself.
     types: bool,
@@ -192,7 +203,8 @@ impl Status {
             way: fix.as_ref().map(|f| geo::way(&f.spot, &m.spot)),
         });
         let fix = fix.map(|f| FixLabel { at: f.spot.at, near: f.near });
-        Status { book, guide, fix, state, problem, heading, types: cfg!(windows) }
+        let (problem, problem_at) = problem.map(|p| (p.text, p.at)).unzip();
+        Status { book, guide, fix, state, problem, problem_at, heading, types: cfg!(windows) }
     }
 }
 
@@ -208,6 +220,7 @@ fn emit(app: &AppHandle) {
 }
 
 fn set_state(app: &AppHandle, state: &'static str, problem: Option<String>) {
+    let problem = problem.map(|text| Problem { text, at: Utc::now() });
     with(|l| (l.state, l.problem) = (state, problem));
     emit(app);
 }
@@ -261,6 +274,29 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
 
 fn clipboard() -> Option<String> {
     arboard::Clipboard::new().ok()?.get_text().ok()
+}
+
+/// Tries again while another program, such as a clipboard manager, has the
+/// clipboard open.
+#[cfg(windows)]
+fn patiently<T>(mut f: impl FnMut() -> Result<T, arboard::Error>) -> Result<T, arboard::Error> {
+    let end = Instant::now() + CLIPBOARD_BUSY;
+    loop {
+        match f() {
+            Err(arboard::Error::ClipboardOccupied) if Instant::now() < end => std::thread::sleep(Duration::from_millis(20)),
+            result => return result,
+        }
+    }
+}
+
+/// The text on the clipboard; `None` for anything else. An error if it can't be told.
+#[cfg(windows)]
+fn copied() -> Result<Option<String>, String> {
+    match patiently(|| arboard::Clipboard::new()?.get_text()) {
+        Ok(text) => Ok(Some(text)),
+        Err(arboard::Error::ClipboardOccupied) => Err("The clipboard is in use. Try again.".into()),
+        Err(_) => Ok(None),
+    }
 }
 
 /// Changes with every copy; cheaper than reading the text, and it doesn't get in
@@ -317,7 +353,7 @@ fn forget_answer() -> Option<String> {
 #[cfg(windows)]
 fn put(text: &str) -> Result<(), arboard::Error> {
     use arboard::SetExtWindows;
-    arboard::Clipboard::new()?.set().exclude_from_history().exclude_from_cloud().exclude_from_monitoring().text(text)
+    patiently(|| arboard::Clipboard::new()?.set().exclude_from_history().exclude_from_cloud().exclude_from_monitoring().text(text))
 }
 
 /// Waits for the game's answer on the clipboard; `None` once another watch took over.
@@ -381,20 +417,26 @@ pub fn hotkey(app: &AppHandle) {
     // Pressed again while the first is at it, the clipboard holds the command.
     static TYPING: Mutex<()> = Mutex::new(());
     let Ok(_typing) = TYPING.try_lock() else { return };
+    // First, so that a press for nothing leaves the clipboard alone, and a watch
+    // for the player's own command goes on.
+    let ready = copied().and_then(|before| Ok((chat::ready()?, before)));
+    let (typing, before) = match ready {
+        Ok(ready) => ready,
+        Err(text) => {
+            with(|l| l.problem = Some(Problem { text, at: Utc::now() }));
+            return emit(app);
+        }
+    };
     let watch = WATCH.fetch_add(1, Ordering::Relaxed) + 1;
     set_state(app, "typing", None);
-    // First, so that a press for nothing leaves the clipboard alone.
-    let typing = match chat::ready() {
-        Ok(typing) => typing,
-        Err(problem) => return set_state(app, "idle", Some(problem)),
-    };
-    let before = clipboard();
     let asked = put(chat::COMMAND).map_err(|_| "The clipboard is in use. Try again.".to_string()).and_then(|()| chat::paste(typing));
     let answer = asked.map(|()| answer(watch, false, ANSWER));
     // The player's own text comes back, unless something else was copied meanwhile.
-    match (before, clipboard()) {
+    match (before, copied().unwrap_or_default()) {
         (Some(text), Some(now)) if now == chat::COMMAND || geo::parse(&now).is_some() => {
-            let _ = put(&text);
+            if let Err(e) = put(&text) {
+                eprintln!("[markers] the copied text could not be put back: {e}");
+            }
         }
         (None, Some(now)) if now == chat::COMMAND => {
             let _ = arboard::Clipboard::new().and_then(|mut c| c.clear());
