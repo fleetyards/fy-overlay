@@ -6,8 +6,7 @@
 //! in as well: there all of this works, above native Wayland windows too.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use gtk::prelude::*;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -172,8 +171,8 @@ pub fn prepare_search(window: &WebviewWindow) {
     });
 }
 
-/// The HUD's window while the desktop leaves it alone, else 0.
-static FLOATING: AtomicU32 = AtomicU32::new(0);
+/// The HUD's windows while the desktop leaves them alone.
+static FLOATING: Mutex<Vec<Window>> = Mutex::new(Vec::new());
 
 /// Takes the HUD out of the desktop's hands, or gives it back to be dragged.
 /// Desktops put a fullscreen window above all others, "always on top" or not;
@@ -188,7 +187,12 @@ pub fn float(window: &WebviewWindow, on: bool) {
             gdk.hide();
         }
         gdk.set_override_redirect(on);
-        FLOATING.store(if on { id } else { 0 }, Ordering::Relaxed);
+        if let Ok(mut floating) = FLOATING.lock() {
+            floating.retain(|f| *f != id);
+            if on {
+                floating.push(id);
+            }
+        }
         if shown {
             gdk.show();
         }
@@ -210,8 +214,10 @@ pub fn place(window: &WebviewWindow, x: i32, y: i32, width: i32, height: i32) {
 /// raised above the ones the desktop doesn't manage. Only above the game, so
 /// the HUD never covers a lock screen.
 pub fn raise_hud() {
-    let id = FLOATING.load(Ordering::Relaxed);
-    let Some(x) = x().filter(|x| id != 0 && x.game_in_front()) else { return };
-    let _ = x.conn.configure_window(id, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE));
+    let ids = FLOATING.lock().map(|f| f.clone()).unwrap_or_default();
+    let Some(x) = x().filter(|x| !ids.is_empty() && x.game_in_front()) else { return };
+    for id in ids {
+        let _ = x.conn.configure_window(id, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE));
+    }
     let _ = x.conn.flush();
 }
