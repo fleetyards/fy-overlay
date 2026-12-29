@@ -276,6 +276,16 @@ async def fleet_contracts(req):
     return web.json_response({"items": mine if req.query.get("mine") == "true" else open_, "meta": {}})
 
 
+async def game_mission(req):
+    if req.match_info["slug"] != "mock-board-break-supply-chain":
+        raise web.HTTPNotFound()
+    return web.json_response({
+        "scRef": "4048a43b-0c2a-48eb-8210-1994ac4e98c8", "slug": req.match_info["slug"], "name": "Break Supply Chain", "org": {"name": "Northrock Service Group"},
+        "rewards": [{"kind": "reputation", "amount": 175, "orgName": "Northrock Service Group", "outcome": "completed"}, {"kind": "currency", "calculated": True}],
+        "blueprints": [{"name": "Badami Helmet"}, {"name": "Deadrig Shotgun"}, {"name": "Killshot Rifle"}],
+    })
+
+
 BEACON_KINDS = ("medical", "combat", "refuel", "transport", "cargo", "mining", "other")
 BEACON_FIELDS = {"kind", "note", "reward", "helpersWanted", "squad", "friends", "fleetIds", "place", "position", "shard"}
 
@@ -605,7 +615,7 @@ if __name__ == "__main__":
         web.get("/v1/squads/{code}", show), web.post("/v1/squads/{code}/members", join),
         web.delete("/v1/squads/{code}/members/me", leave), web.get("/cable", cable),
         web.get("/v1/enemies", list_enemies), web.put("/v1/enemies/{name}", put_enemy), web.delete("/v1/enemies/{name}", delete_enemy), web.post("/test/{action}", test),
-        web.get("/v1/fleets/my", my_fleets), web.get("/v1/fleets/{slug}/contracts", fleet_contracts), web.get("/v1/beacons", list_beacons), web.post("/v1/beacons", send_beacon), web.put("/v1/beacons/{id}/close", close_beacon),
+        web.get("/v1/missions/{slug}", game_mission), web.get("/v1/fleets/my", my_fleets), web.get("/v1/fleets/{slug}/contracts", fleet_contracts), web.get("/v1/beacons", list_beacons), web.post("/v1/beacons", send_beacon), web.put("/v1/beacons/{id}/close", close_beacon),
         web.post("/v1/beacons/{id}/response", respond_to_beacon), web.delete("/v1/beacons/{id}/response", withdraw_from_beacon),
         web.delete("/v1/beacons/{id}/helpers/{user}", decline_helper),
     ])

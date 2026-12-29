@@ -88,16 +88,7 @@ export interface Actor {
     locomotion?: string;
     crew_role: string;
     location?: { hierarchy: Place[]; jurisdiction?: Place; armistice_zone: boolean };
-    tracked_contract?: {
-      details?: {
-        title: string;
-        giver_name: string;
-        current_objective?: { text: string };
-        objectives_completed: number;
-        objectives_total: number;
-        ends_at_unix_ms?: number;
-      };
-    };
+    tracked_contract?: { details?: TrackedContract };
     crime_stat: number;
   };
   environment?: { external_temperature: number; ambient_radiation_rate: number; breathable_atmosphere: boolean };
@@ -116,6 +107,26 @@ export interface Game {
 
 export type BodyPart = "head" | "torso" | "left_arm" | "right_arm" | "left_leg" | "right_leg";
 
+export interface TrackedContract {
+  contract_id?: string;
+  title: string;
+  giver_name: string;
+  current_objective?: { text: string };
+  objectives_completed: number;
+  objectives_total: number;
+  ends_at_unix_ms?: number;
+}
+
+/** A contract accepted in the game, from its log: src-tauri/src/missions.rs. */
+export interface Mission {
+  id: string;
+  title: string;
+  state: "active" | "completed" | "failed" | "withdrawn";
+  objectives: { text: string; state: "active" | "completed" | "failed" | "withdrawn" }[];
+  /** What Fleetyards knows about it. */
+  details: { name: string | null; giver: string | null; reputation: { amount: number; with: string | null }[]; blueprints: string[]; url: string } | null;
+}
+
 /** From the game's log: src-tauri/src/injuries.rs. */
 export interface Injury {
   part: BodyPart;
@@ -131,6 +142,7 @@ export interface DashboardSnapshot {
   jump: { distanceM: number; etaSeconds: number } | null;
   sections: { vehicle?: { state?: Vehicle }; weapons?: Weapons; actor?: Actor; game?: Game };
   injuries: Injury[];
+  missions: Mission[];
 }
 
 /** "QUANTUM_TRAVEL_STATE_TRAVELING" without its enum's prefix → "Traveling"; null when unspecified. */

@@ -35,6 +35,8 @@ pub struct Snapshot {
     sections: Map<String, Value>,
     /// From the game's log, see [`crate::injuries`].
     injuries: Vec<crate::injuries::Injury>,
+    /// The accepted contracts, see [`crate::missions`].
+    missions: Vec<crate::missions::Mission>,
 }
 
 #[derive(Default)]
@@ -42,12 +44,18 @@ struct State {
     open: bool,
     dirty: bool,
     snap: Snapshot,
-    /// Of the injuries in `snap`.
+    /// Of the injuries and contracts in `snap`.
     injuries: u64,
+    missions: u64,
 }
 
 impl State {
-    fn injuries(&mut self) {
+    fn log(&mut self) {
+        if let Some((version, list)) = crate::missions::current(self.missions) {
+            self.missions = version;
+            self.snap.missions = list;
+            self.dirty = true;
+        }
         let (version, list) = crate::injuries::current();
         if version != self.injuries {
             self.injuries = version;
@@ -118,7 +126,7 @@ pub fn start(app: &AppHandle) {
             tick.tick().await;
             let Some(d) = DASHBOARD.get() else { continue };
             let snap = with(|s| {
-                s.injuries();
+                s.log();
                 (s.open && std::mem::take(&mut s.dirty)).then(|| s.snap.clone())
             })
             .flatten();
@@ -255,7 +263,7 @@ pub fn dashboard_full_screen(app: AppHandle, screen: Option<String>) -> Result<O
 pub fn dashboard_snapshot() -> Snapshot {
     with(|s| {
         s.open = true;
-        s.injuries();
+        s.log();
         s.snap.clone()
     })
     .unwrap_or_default()

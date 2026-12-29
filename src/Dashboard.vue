@@ -10,6 +10,7 @@ import DashBar from "./components/DashBar.vue";
 import HealthRing from "./components/HealthRing.vue";
 import FaIcon from "./components/FaIcon.vue";
 import FleetContracts from "./components/FleetContracts.vue";
+import GameContracts from "./components/GameContracts.vue";
 import HeartTrace from "./components/HeartTrace.vue";
 import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
 import WarpField from "./components/WarpField.vue";
@@ -289,10 +290,8 @@ const vitals = computed(() => {
 /** On foot, outside, in air that can't be breathed: the suit's oxygen is all there is. */
 const noAir = computed(() => onFoot.value && on("you", "Oxygen") && !!actor.value?.environment && !actor.value.environment.breathable_atmosphere);
 const contract = computed(() => actor.value?.state?.tracked_contract?.details);
-const objectives = computed(() => {
-  const c = contract.value;
-  return c?.objectives_total ? Math.min(1, c.objectives_completed / c.objectives_total) : null;
-});
+const accepted = computed(() => (snap.value?.missions ?? []).filter((m) => m.state === "active").length);
+const contractsShown = computed(() => !!contract.value || (on("contract", "Other contracts") && accepted.value > 0) || (on("contract", "Finished") && (snap.value?.missions ?? []).some((m) => m.state !== "active")));
 
 /** A clock for the contract's time left, only while there is one. */
 const now = ref(Date.now());
@@ -377,7 +376,7 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
     meta: onFoot.value ? stance.value : actor.value?.vitals ? `${Math.round(actor.value.vitals.heart_rate)} bpm` : null,
   },
   location: { shown: !!actor.value },
-  contract: { shown: !!contract.value, meta: contract.value?.giver_name },
+  contract: { shown: contractsShown.value, meta: accepted.value > 1 ? `${accepted.value} accepted` : contract.value?.giver_name },
   "fleet-contracts": { shown: jobs.value.length > 0 || !!contractsProblem.value, meta: jobs.value.length === 1 ? jobs.value[0].name : null },
   performance: { shown: performance.value.length > 0 },
 }));
@@ -609,21 +608,7 @@ onUnmounted(() => {
           </div>
         </template>
         <template #contract>
-          <template v-if="contract">
-            <div>
-              <p class="lead">{{ contract.title }}</p>
-              <p v-if="contract.current_objective && on('contract', 'Current objective')" class="sub">{{ contract.current_objective.text }}</p>
-            </div>
-            <DashBar
-              v-if="objectives !== null && on('contract', 'Objectives')"
-              label="Objectives"
-              :value="objectives"
-              :text="`${contract.objectives_completed} of ${contract.objectives_total}`"
-            />
-            <div v-if="timeLeft && on('contract', 'Time left')" class="list">
-              <div class="row"><span class="row__label">Time left</span><span class="row__value">{{ timeLeft }}</span></div>
-            </div>
-          </template>
+          <GameContracts :missions="snap?.missions ?? []" :tracked="contract" :time-left="timeLeft" :on="(item) => on('contract', item)" />
         </template>
         <template #fleet-contracts>
           <FleetContracts :fleets="jobs" :mine="on('fleet-contracts', 'Yours')" :open="on('fleet-contracts', 'Open')" :problem="contractsProblem" :now="contractsAt" />
