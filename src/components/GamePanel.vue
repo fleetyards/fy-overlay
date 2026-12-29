@@ -5,7 +5,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { faCircleCheck, faCircleExclamation } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
 import SettingRow from "./SettingRow.vue";
+import type { AppSettings } from "../lib/settings";
 import { useSync } from "../lib/sync";
+
+defineProps<{ settings: AppSettings | null }>();
+const emit = defineEmits<{ saved: [settings: AppSettings] }>();
 
 const { status, game } = useSync();
 
@@ -28,6 +32,15 @@ async function save(value: string | null) {
     passphrase.value = "";
   } catch (e) {
     error.value = String(e);
+  }
+}
+const settingError = ref<string | null>(null);
+async function openWithGame(on: boolean) {
+  settingError.value = null;
+  try {
+    emit("saved", await invoke<AppSettings>("app_set_dashboard_with_game", { on }));
+  } catch (e) {
+    settingError.value = String(e);
   }
 }
 </script>
@@ -60,6 +73,8 @@ async function save(value: string | null) {
     <SettingRow title="Dashboard" hint="Your flight, ship, location and vitals, live">
       <button class="btn btn--xs" @click="invoke('dashboard_open')">Open</button>
     </SettingRow>
+    <SettingRow v-if="settings" title="Open the dashboard with the game" hint="On the screen it filled last. The game keeps the focus." :on="settings.dashboardWithGame" @change="openWithGame" />
+    <p v-if="settingError" class="warn" role="alert">{{ settingError }}</p>
     <SettingRow title="Map" hint="Where you, your squad and your markers are">
       <button class="btn btn--xs" @click="invoke('map_open')">Open</button>
     </SettingRow>

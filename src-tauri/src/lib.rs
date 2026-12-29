@@ -223,6 +223,7 @@ pub fn run() {
             window::app_set_hud_quantum,
             window::app_set_hud_place,
             window::app_set_hud_squad,
+            window::app_set_dashboard_with_game,
             window::app_quit,
             window::app_transparent,
             window::app_move_hud,

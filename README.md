@@ -138,8 +138,11 @@ is something on a board. If you connected yours before it existed, update its pe
 ![The dashboard with fleet contracts](docs/images/dashboard-contracts.png)
 
 The expand button fills the screen the dashboard is on, and **Screen** in the customize bar
-picks another; it opens there again next time. **Presets** lay the panels out for a CORSAIR
-Xeneon Edge (2560×720), wide or tall, and fill it if it's connected. Wide, the hologram or the
+picks another; it opens there again next time. **Open the dashboard with the game**, under
+**Game connection**, opens it whenever Star Citizen starts, without taking the focus from the
+game; it is off by default. **Presets** lay the panels out for a CORSAIR
+Xeneon Edge (2560×720), wide or tall, and fill it if it's connected. With an Edge connected, the dashboard
+offers this by itself until you answer or arrange it yourself. Wide, the hologram or the
 body stands on the left at the screen's full height with the rest beside it; tall, it is on top
 with the rest in two columns under it. The holograms hold still until dragged; **Turn by
 itself** in their options makes them turn.

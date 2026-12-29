@@ -5,10 +5,11 @@
 //! Frames are only converted while the window is open; just the length of a
 //! quantum jump is always kept, for one the window opens in. Nothing here is uploaded.
 
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
@@ -41,8 +42,19 @@ pub struct Snapshot {
     outfit: Vec<crate::outfit::Piece>,
 }
 
+/// Kept in `dashboard.json`.
+#[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(default)]
+struct Settings {
+    /// Opens the dashboard when the game starts.
+    with_game: bool,
+}
+
 #[derive(Default)]
 struct State {
+    settings: Settings,
+    /// Whether the game ran at the last status.
+    game: bool,
     open: bool,
     dirty: bool,
     snap: Snapshot,
@@ -76,13 +88,17 @@ impl State {
 }
 
 impl State {
-    fn status(&mut self, status: &TelemetryStatus) {
+    /// Gives back whether the dashboard should open: once per start of the game,
+    /// so it stays closed when the player closes it.
+    fn status(&mut self, status: &TelemetryStatus) -> bool {
+        let before = std::mem::replace(&mut self.game, status.state != "no-game");
         if status.state != "connected" {
             self.snap.sections.clear();
             self.snap.jump = None;
         }
         self.snap.status = status.clone();
         self.dirty = true;
+        self.game && !before && self.settings.with_game
     }
 
     fn travel(&mut self, quantum: Option<&pb::VehicleQuantumTravel>) {
@@ -128,8 +144,25 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     Some(f(&mut s))
 }
 
+fn settings_file(app: &AppHandle) -> Option<PathBuf> {
+    crate::sync::file(app, true, "dashboard.json")
+}
+
+pub fn opens_with_game() -> bool {
+    with(|s| s.settings.with_game).unwrap_or(false)
+}
+
+pub fn set_opens_with_game(app: &AppHandle, on: bool) -> Result<(), String> {
+    let file = settings_file(app).ok_or("could not find the settings folder")?;
+    let json = serde_json::to_vec_pretty(&Settings { with_game: on }).map_err(|e| e.to_string())?;
+    std::fs::write(file, json).map_err(|e| format!("could not save the setting: {e}"))?;
+    with(|s| s.settings.with_game = on);
+    Ok(())
+}
+
 pub fn start(app: &AppHandle) {
-    let _ = DASHBOARD.set(Dashboard { app: app.clone(), state: Mutex::default() });
+    let settings = crate::sync::load(settings_file(app));
+    let _ = DASHBOARD.set(Dashboard { app: app.clone(), state: Mutex::new(State { settings, ..Default::default() }) });
     tauri::async_runtime::spawn(async {
         let mut tick = tokio::time::interval(Duration::from_millis(100));
         loop {
@@ -148,7 +181,19 @@ pub fn start(app: &AppHandle) {
 }
 
 pub fn status(status: &TelemetryStatus) {
-    with(|s| s.status(status));
+    if with(|s| s.status(status)) != Some(true) {
+        return;
+    }
+    let Some(app) = DASHBOARD.get().map(|d| d.app.clone()) else { return };
+    // A thread, as creating a window waits for the main one.
+    std::thread::spawn(move || {
+        if app.get_webview_window(WINDOW).is_none() {
+            // The game keeps the focus.
+            if let Err(e) = create(&app, false) {
+                eprintln!("[dashboard] {e}");
+            }
+        }
+    });
 }
 
 pub fn frame(frame: &pb::TelemetryStreamResponse) {
@@ -182,6 +227,17 @@ pub fn window_closed() {
     });
 }
 
+fn create(app: &AppHandle, focused: bool) -> Result<(), String> {
+    WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
+        .title("Fleetyards Overlay · Dashboard")
+        .inner_size(1100.0, 780.0)
+        .min_inner_size(520.0, 400.0)
+        .focused(focused)
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 /// Async on purpose: creating a window in a synchronous command freezes the app on Windows.
 #[tauri::command(async)]
 pub fn dashboard_open(app: AppHandle) -> Result<(), String> {
@@ -190,13 +246,7 @@ pub fn dashboard_open(app: AppHandle) -> Result<(), String> {
         let _ = w.show();
         return w.set_focus().map_err(|e| e.to_string());
     }
-    WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::App("index.html".into()))
-        .title("Fleetyards Overlay · Dashboard")
-        .inner_size(1100.0, 780.0)
-        .min_inner_size(520.0, 400.0)
-        .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    create(&app, true)
 }
 
 /// A screen the dashboard can fill.
@@ -297,6 +347,20 @@ mod tests {
         assert_eq!(edge(2560, 720), Some("wide"));
         assert_eq!(edge(720, 2560), Some("tall"));
         assert_eq!(edge(2560, 1440), None);
+    }
+
+    #[test]
+    fn opens_once_each_time_the_game_starts() {
+        let status = |state: &str| TelemetryStatus { state: state.into(), ..Default::default() };
+        let mut s = State::default();
+        assert!(!s.status(&status("connected")), "switched off");
+        s.status(&status("no-game"));
+        s.settings.with_game = true;
+        let opens: Vec<bool> = ["no-game", "not-enabled", "connected", "error", "connected", "no-game", "passphrase"]
+            .iter()
+            .map(|state| s.status(&status(state)))
+            .collect();
+        assert_eq!(opens, [false, true, false, false, false, false, true]);
     }
 
     #[test]

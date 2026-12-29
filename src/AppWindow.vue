@@ -98,7 +98,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
       <MarkersPanel v-else-if="page === 'markers'" />
       <EnemiesPanel v-else-if="page === 'enemies'" @open-sync="page = 'sync'" />
       <AppearancePanel v-else-if="page === 'appearance'" :account="sync?.account ?? null" @open-sync="page = 'sync'" />
-      <GamePanel v-else-if="page === 'game'" />
+      <GamePanel v-else-if="page === 'game'" :settings="settings" @saved="settings = $event" />
       <template v-else-if="settings">
         <HudPanel v-if="page === 'hud'" :settings="settings" @saved="settings = $event" />
         <UpdatePanel v-else-if="page === 'updates' && update" :settings="settings" :update="update" />

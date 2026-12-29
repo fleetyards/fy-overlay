@@ -11,6 +11,7 @@ export interface AppSettings {
   hudScale: number;
   hudSquad: boolean;
   hudSquadScale: number;
+  dashboardWithGame: boolean;
 }
 
 // Mirrors hotkey::Hotkey.
