@@ -17,11 +17,11 @@ defineProps<{ label: string; value: number | null; text?: string | null; level?:
 </template>
 
 <style scoped>
-.bar { --tone: var(--color-primary); display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.bar { --tone: var(--gauge); display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .bar--warn { --tone: var(--color-warning); }
 .bar--bad { --tone: var(--color-danger); }
 .bar__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.bar__track { height: 6px; overflow: hidden; background: var(--color-edge-faint); border-radius: 3px; }
+.bar__track { height: 6px; overflow: hidden; background: var(--color-edge-faint); border-radius: var(--bar-r); mask: var(--bar-mask); }
 .bar--small { gap: 4px; }
 .bar--small .row__label { font-size: 10px; }
 .bar--small .row__value { font-size: 12px; }
@@ -29,7 +29,8 @@ defineProps<{ label: string; value: number | null; text?: string | null; level?:
 .bar__fill {
   height: 100%;
   background: linear-gradient(90deg, color-mix(in srgb, var(--tone) 55%, transparent), var(--tone));
-  border-radius: 3px;
+  border-radius: var(--bar-r);
+  mask: var(--fill-mask);
   transition: width 0.15s linear;
 }
 </style>

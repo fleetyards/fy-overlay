@@ -1,0 +1,759 @@
+/* The looks (src/lib/theme.ts). data-colour and data-shape on <html> pick one of
+   each, and any colour goes with any shape. A colour only names colours and a
+   shape only uses those names.
+
+   For a new colour: orange and red are kept for what is wrong, so the gauges
+   (--gauge, --hud-bar) and the HUD's caps are never warm. Text needs a contrast of 4.5
+   on --color-surface, --color-page and --color-gray-black, and the HUD's
+   over a bright and a dark game. */
+
+/* Lettering of the shapes; Open Sans and Orbitron are in style.css. */
+@font-face { font-family: "Anton"; font-weight: 400; font-display: swap; src: url("../node_modules/@fontsource/anton/files/anton-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-display: swap; src: url("../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 600; font-display: swap; src: url("../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Jost"; font-weight: 400; font-display: swap; src: url("../node_modules/@fontsource/jost/files/jost-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Jost"; font-weight: 600; font-display: swap; src: url("../node_modules/@fontsource/jost/files/jost-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Saira Condensed"; font-weight: 400; font-display: swap; src: url("../node_modules/@fontsource/saira-condensed/files/saira-condensed-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Saira Condensed"; font-weight: 600; font-display: swap; src: url("../node_modules/@fontsource/saira-condensed/files/saira-condensed-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Saira Condensed"; font-weight: 700; font-display: swap; src: url("../node_modules/@fontsource/saira-condensed/files/saira-condensed-latin-700-normal.woff2") format("woff2"); }
+
+/* ---- Colours ------------------------------------------------------------- */
+:root,
+[data-colour="fleetyards"] {
+  color-scheme: dark;
+  --color-background: #000;
+  --color-page: #1a1d21;
+  --color-nav: #0d0f11;
+  --color-shell: rgb(0 0 0 / 0.88);
+  --color-surface: rgb(39 43 48 / 0.9);
+  /* The same without anything shining through, for what covers a line. */
+  --color-panel: #23272b;
+  --color-panel-head: #1a1d21;
+  --color-text: #c8c8c8;
+  --color-strong: #fff;
+  --color-lifted: #eee;
+  --color-text-dim: #959595;
+  --color-primary: #428bca;
+  --color-primary-tint: #92bce0;
+  --color-on-primary: #fff;
+  /* Under small letters in --color-on-primary. */
+  --color-tab: #3071a9;
+  --color-success: #5cb85c;
+  --color-success-text: #a3d7a3;
+  --color-danger: #dc3545;
+  --color-danger-text: #eb8c95;
+  --color-warning: #fa6800;
+  --color-warning-text: #ff862e;
+  --color-gold: #d4af37;
+  --color-gray-light: #7a8288;
+  --color-gray: #52575c;
+  --color-gray-dark: #3a3f44;
+  --color-gray-darker: #272b30;
+  --color-gray-black: #1a1d21;
+  --color-control: rgb(39 43 48 / 0.9);
+  --color-control-hover: rgb(52 58 64 / 0.95);
+  --color-control-press: rgb(26 29 33 / 0.95);
+  --color-field: rgb(18 20 23 / 0.96);
+  --color-well: rgb(0 0 0 / 0.25);
+  --color-edge-strong: rgb(122 130 136 / 0.7);
+  --color-edge: rgb(122 130 136 / 0.5);
+  --color-edge-soft: rgb(122 130 136 / 0.28);
+  --color-edge-faint: rgb(122 130 136 / 0.16);
+  --gauge: #428bca;
+  --dot: #d4af37;
+  --cap-c: #7a8288;
+  --hud-ink: #eee;
+  --hud-dim: #a9afb4;
+  --hud-off: rgb(122 130 136 / 0.35);
+  --hud-cap: #7a8288;
+  --hud-bar: #428bca;
+  --hud-warn: #ff9a4a;
+  --hud-bad: #f0838e;
+  --hud-plate: rgb(18 20 23 / 0.84);
+  --hud-edge: rgb(122 130 136 / 0.45);
+  /* The squad list: a ship's box, its bars, and the members' tiles under white text. */
+  --hud-ship: #4a535b;
+  --hud-ship-bar: #6cb2ec;
+  --hud-mate: #2d6a9f;
+}
+/* What the other colours work out from their own. */
+[data-colour]:not([data-colour="fleetyards"]) {
+  color-scheme: dark;
+  --color-shell: color-mix(in srgb, var(--color-page) 95%, transparent);
+  --color-panel: var(--color-surface);
+  --color-panel-head: var(--color-gray-black);
+  --color-strong: var(--color-lifted);
+  --color-primary-tint: color-mix(in srgb, var(--color-primary) 65%, var(--color-lifted));
+  --color-tab: var(--color-primary);
+  --color-success-text: var(--color-success);
+  --color-danger-text: var(--color-danger);
+  --color-warning-text: var(--color-warning);
+  --color-gold: #d4af37;
+  --color-gray-light: var(--color-text-dim);
+  --color-gray: var(--color-text-dim);
+  --color-gray-dark: var(--color-edge);
+  --color-gray-darker: var(--color-surface);
+  --color-control: var(--color-surface);
+  --color-control-hover: color-mix(in srgb, var(--color-surface) 88%, var(--color-lifted));
+  --color-control-press: var(--color-gray-black);
+  --color-field: var(--color-gray-black);
+  --color-well: var(--color-gray-black);
+  --color-edge-strong: var(--color-text-dim);
+  --hud-ship-bar: var(--hud-bar);
+}
+[data-colour="navy"][data-colour] {
+  --color-background: #05172e;
+  --color-page: #071f3d;
+  --color-nav: #04132a;
+  --color-surface: #0a2c54;
+  --color-gray-black: #07213f;
+  --color-text: #c6dbef;
+  --color-lifted: #f4f9ff;
+  --color-text-dim: #94b6d6;
+  --color-primary: #8fd0ff;
+  --color-on-primary: #05172e;
+  --color-success: #9fe3b4;
+  --color-danger: #ff9aa5;
+  --color-warning: #ffa45c;
+  --color-edge: rgb(190 222 250 / 0.6);
+  --color-edge-soft: rgb(190 222 250 / 0.3);
+  --color-edge-faint: rgb(190 222 250 / 0.17);
+  --gauge: #8fd0ff;
+  --dot: #f4f9ff;
+  --cap-c: #f4f9ff;
+  --hud-ink: #f4f9ff;
+  --hud-dim: #a9c8e4;
+  --hud-off: rgb(190 222 250 / 0.22);
+  --hud-cap: #f4f9ff;
+  --hud-bar: #8fd0ff;
+  --hud-warn: #ffa45c;
+  --hud-bad: #ff919d;
+  --hud-plate: rgb(6 28 56 / 0.88);
+  --hud-edge: rgb(190 222 250 / 0.6);
+  --hud-ship: #1d4a7a;
+  --hud-mate: #2a689f;
+}
+[data-colour="drake"][data-colour] {
+  --color-background: #0b0c0d;
+  --color-page: #191b1c;
+  --color-nav: #0f1011;
+  --color-surface: #222426;
+  --color-gray-black: #121314;
+  --color-text: #c9c7c1;
+  --color-lifted: #f4f2ec;
+  --color-text-dim: #a09e97;
+  --color-primary: #e0b21b;
+  --color-on-primary: #17140a;
+  --color-success: #a9d39b;
+  --color-danger: #f08a90;
+  --color-warning: #ff8a3a;
+  --color-edge: rgb(160 163 166 / 0.42);
+  --color-edge-soft: rgb(160 163 166 / 0.25);
+  --color-edge-faint: rgb(160 163 166 / 0.14);
+  --gauge: #d6d2c4;
+  --dot: #e0b21b;
+  --cap-c: #8d9094;
+  --hud-ink: #f4f2ec;
+  --hud-dim: #b5b3ab;
+  --hud-off: rgb(160 163 166 / 0.3);
+  --hud-cap: #8d9094;
+  --hud-bar: #d6d2c4;
+  --hud-warn: #ff9440;
+  --hud-bad: #f58590;
+  --hud-plate: rgb(24 26 27 / 0.9);
+  --hud-edge: rgb(160 163 166 / 0.55);
+  --hud-ship: #46494c;
+  --hud-mate: #67645a;
+}
+[data-colour="jade"][data-colour] {
+  --color-background: #06120e;
+  --color-page: #0d251f;
+  --color-nav: #071812;
+  --color-surface: #133129;
+  --color-gray-black: #0a1f1a;
+  --color-text: #cbded3;
+  --color-lifted: #f4efe0;
+  --color-text-dim: #97b7a9;
+  --color-primary: #5fc9a0;
+  --color-on-primary: #06120e;
+  --color-success: #a9dd9c;
+  --color-danger: #f2919a;
+  --color-warning: #ff9650;
+  --color-edge: rgb(142 205 178 / 0.38);
+  --color-edge-soft: rgb(142 205 178 / 0.24);
+  --color-edge-faint: rgb(142 205 178 / 0.13);
+  --gauge: #5fc9a0;
+  --dot: #e9d9a6;
+  --cap-c: #e9d9a6;
+  --hud-ink: #f4efe0;
+  --hud-dim: #adc9bb;
+  --hud-off: rgb(142 205 178 / 0.22);
+  --hud-cap: #e9d9a6;
+  --hud-bar: #5fc9a0;
+  --hud-warn: #ff9f57;
+  --hud-bad: #f58a94;
+  --hud-plate: rgb(9 33 27 / 0.87);
+  --hud-edge: rgb(142 205 178 / 0.42);
+  --hud-ship: #2b594b;
+  --hud-mate: #23735a;
+}
+[data-colour="violet"][data-colour] {
+  --color-background: #07040d;
+  --color-page: #110920;
+  --color-nav: #0b0615;
+  --color-surface: #170d29;
+  --color-gray-black: #120a1f;
+  --color-text: #d3c8e6;
+  --color-lifted: #f7f1ff;
+  --color-text-dim: #a996c9;
+  --color-primary: #b98aff;
+  --color-on-primary: #12081f;
+  --color-success: #93e6b0;
+  --color-danger: #ff8b9b;
+  --color-warning: #ff9650;
+  --color-edge: rgb(185 138 255 / 0.62);
+  --color-edge-soft: rgb(185 138 255 / 0.3);
+  --color-edge-faint: rgb(185 138 255 / 0.15);
+  --gauge: #3fd4ee;
+  --dot: #3fd4ee;
+  --cap-c: #d9bdff;
+  --hud-ink: #f7f1ff;
+  --hud-dim: #bdaddb;
+  --hud-off: rgb(185 138 255 / 0.24);
+  --hud-cap: #d9bdff;
+  --hud-bar: #3fd4ee;
+  --hud-warn: #ff9f57;
+  --hud-bad: #ff8293;
+  --hud-plate: rgb(15 8 28 / 0.87);
+  --hud-edge: rgb(185 138 255 / 0.7);
+  --hud-ship: #432c70;
+  --hud-mate: #5b45a8;
+}
+[data-colour="ice"][data-colour] {
+  --color-background: #000000;
+  --color-page: #070c0f;
+  --color-nav: #05080a;
+  --color-surface: #0b1114;
+  --color-gray-black: #121b20;
+  --color-text: #bccad2;
+  --color-lifted: #f3fbff;
+  --color-text-dim: #8d9fa9;
+  --color-primary: #bfe6f7;
+  --color-on-primary: #04131a;
+  --color-success: #a5e0b9;
+  --color-danger: #ff929d;
+  --color-warning: #ff9650;
+  --color-edge: rgb(191 230 247 / 0.42);
+  --color-edge-soft: rgb(191 230 247 / 0.24);
+  --color-edge-faint: rgb(191 230 247 / 0.14);
+  --gauge: #d5eef9;
+  --dot: #bfe6f7;
+  --cap-c: #9fb4bf;
+  --hud-ink: #f3fbff;
+  --hud-dim: #d3e0e7;
+  --hud-off: rgb(220 240 250 / 0.3);
+  --hud-cap: #9fb4bf;
+  --hud-bar: #e2f4fc;
+  --hud-warn: #ffb070;
+  --hud-bad: #ff9aa4;
+  --hud-plate: rgb(6 12 16 / 0.8);
+  --hud-edge: rgb(191 230 247 / 0.42);
+  --hud-ship: #2b3c46;
+  --hud-mate: #47616f;
+}
+[data-colour="brass"][data-colour] {
+  --color-background: #1a0f08;
+  --color-page: #26170d;
+  --color-nav: #150b05;
+  --color-surface: #352013;
+  --color-gray-black: #22140b;
+  --color-text: #dccbb4;
+  --color-lifted: #fbefd9;
+  --color-text-dim: #bda588;
+  --color-primary: #d9a45a;
+  --color-on-primary: #2a190e;
+  --color-success: #b9d59a;
+  --color-danger: #ff9c98;
+  --color-warning: #ff9a4a;
+  --color-edge: rgb(217 164 90 / 0.6);
+  --color-edge-soft: rgb(217 164 90 / 0.3);
+  --color-edge-faint: rgb(217 164 90 / 0.17);
+  --gauge: #f0dcb4;
+  --dot: #d9a45a;
+  --cap-c: #d9a45a;
+  --hud-ink: #fbefd9;
+  --hud-dim: #d3bfa3;
+  --hud-off: rgb(240 220 180 / 0.24);
+  --hud-cap: #e8d6b0;
+  --hud-bar: #f0dcb4;
+  --hud-warn: #ff9f57;
+  --hud-bad: #ff8f92;
+  --hud-plate: rgb(38 22 12 / 0.9);
+  --hud-edge: rgb(217 164 90 / 0.6);
+  --hud-ship: #5d402a;
+  --hud-mate: #7a5f3f;
+}
+[data-colour="olive"][data-colour] {
+  --color-background: #14150d;
+  --color-page: #1e2014;
+  --color-nav: #101109;
+  --color-surface: #33361f;
+  --color-gray-black: #1c1e13;
+  --color-text: #d2d1bb;
+  --color-lifted: #f2f1e0;
+  --color-text-dim: #adab90;
+  --color-primary: #c9bb8c;
+  --color-on-primary: #1b1c12;
+  --color-success: #b5d58f;
+  --color-danger: #ff9d98;
+  --color-warning: #ff9a48;
+  --color-edge: rgb(194 179 138 / 0.42);
+  --color-edge-soft: rgb(194 179 138 / 0.27);
+  --color-edge-faint: rgb(194 179 138 / 0.15);
+  --gauge: #ddd3ac;
+  --dot: #c9bb8c;
+  --cap-c: #c9bb8c;
+  --hud-ink: #f2f1e0;
+  --hud-dim: #c6c4a9;
+  --hud-off: rgb(194 179 138 / 0.28);
+  --hud-cap: #c9bb8c;
+  --hud-bar: #ddd3ac;
+  --hud-warn: #ff9f57;
+  --hud-bad: #ff9094;
+  --hud-plate: rgb(36 38 23 / 0.9);
+  --hud-edge: rgb(194 179 138 / 0.5);
+  --hud-ship: #54583a;
+  --hud-mate: #666a42;
+}
+[data-colour="copper"][data-colour] {
+  --color-background: #180c06;
+  --color-page: #2a160b;
+  --color-nav: #140a05;
+  --color-surface: #42230f;
+  --color-gray-black: #24120a;
+  --color-text: #e6cdb6;
+  --color-lifted: #fff1e2;
+  --color-text-dim: #c9a68a;
+  --color-primary: #6fd6c6;
+  --color-on-primary: #0d211e;
+  --color-success: #b0dd9e;
+  --color-danger: #ff9f9b;
+  --color-warning: #ff9d52;
+  --color-edge: rgb(111 214 198 / 0.45);
+  --color-edge-soft: rgb(111 214 198 / 0.25);
+  --color-edge-faint: rgb(111 214 198 / 0.15);
+  --gauge: #6fd6c6;
+  --dot: #6fd6c6;
+  --cap-c: #6fd6c6;
+  --hud-ink: #fff1e2;
+  --hud-dim: #e0c2a8;
+  --hud-off: rgb(111 214 198 / 0.24);
+  --hud-cap: #6fd6c6;
+  --hud-bar: #6fd6c6;
+  --hud-warn: #ffa45c;
+  --hud-bad: #ff959a;
+  --hud-plate: rgb(46 23 12 / 0.9);
+  --hud-edge: rgb(111 214 198 / 0.5);
+  --hud-ship: #6b4128;
+  --hud-mate: #25746a;
+}
+[data-colour="pearl"][data-colour] {
+  color-scheme: light;
+  --color-gold: #7a5800;
+  --color-background: #d9dde1;
+  --color-page: #eceff1;
+  --color-nav: #cfd4d9;
+  --color-surface: #f8f9fa;
+  --color-gray-black: #e6e9ec;
+  --color-text: #3c4247;
+  --color-lifted: #14171a;
+  --color-text-dim: #525a61;
+  --color-primary: #80602a;
+  --color-on-primary: #ffffff;
+  --color-success: #22693a;
+  --color-danger: #ab1d2c;
+  --color-warning: #9c3f00;
+  --color-edge: rgb(70 80 90 / 0.34);
+  --color-edge-soft: rgb(70 80 90 / 0.2);
+  --color-edge-faint: rgb(70 80 90 / 0.13);
+  --gauge: #3f5265;
+  --dot: #b08a4a;
+  --cap-c: #b08a4a;
+  --hud-ink: #f5f6f7;
+  --hud-dim: #b9c0c6;
+  --hud-off: rgb(200 208 215 / 0.24);
+  --hud-cap: #d8c49c;
+  --hud-bar: #c9d5e0;
+  --hud-warn: #ff9f57;
+  --hud-bad: #f58a94;
+  --hud-plate: rgb(28 33 38 / 0.86);
+  --hud-edge: rgb(216 196 156 / 0.5);
+  --hud-ship: #4b555e;
+  --hud-mate: #586978;
+}
+[data-colour="sky"][data-colour] {
+  color-scheme: light;
+  --color-gold: #7a5800;
+  --color-background: #a9cfee;
+  --color-page: #d3e8f9;
+  --color-nav: #9cc6e8;
+  --color-surface: #f0f8ff;
+  --color-gray-black: #d6e9f9;
+  --color-text: #24435f;
+  --color-lifted: #0a2542;
+  --color-text-dim: #2f4c67;
+  --color-primary: #0b5ca5;
+  --color-on-primary: #ffffff;
+  --color-success: #125c30;
+  --color-danger: #a3142a;
+  --color-warning: #8f3a00;
+  --color-edge: rgb(15 108 192 / 0.4);
+  --color-edge-soft: rgb(15 80 140 / 0.24);
+  --color-edge-faint: rgb(15 80 140 / 0.15);
+  --gauge: #0f6cc0;
+  --dot: #0f6cc0;
+  --cap-c: #0f6cc0;
+  --hud-ink: #f3faff;
+  --hud-dim: #bdd6ea;
+  --hud-off: rgb(188 220 248 / 0.24);
+  --hud-cap: #e9f4ff;
+  --hud-bar: #a5d3f8;
+  --hud-warn: #ffa65f;
+  --hud-bad: #ff97a1;
+  --hud-plate: rgb(12 44 79 / 0.86);
+  --hud-edge: rgb(188 220 248 / 0.55);
+  --hud-ship: #2f5f8c;
+  --hud-mate: #2f6da3;
+}
+
+/* ---- Shapes ---------------------------------------------------------------
+   Tokens first: lettering, corners, caps and how gauges are filled. The main
+   window takes only these (data-lettering). */
+:root,
+[data-shape="standard"],
+[data-lettering="standard"] {
+  --display: "Orbitron", tahoma, sans-serif;
+  /* Of the HUD's plates and the dashboard's panels. */
+  --r: 12px;
+  --corner: round;
+  --head: rgb(0 0 0 / 0.12);
+  --pattern: none;
+  --glow: none;
+  /* The bars at the top and bottom edge, painted in the element's colour. */
+  --cap-in: 12%;
+  --cap-h: 3px;
+  --cap-r: 3px;
+  --cap-paint: currentColor;
+  --bar-r: 3px;
+  --hud-bar-r: 0px;
+  --bar-mask: none;
+  --fill-mask: none;
+  --ring-w: 10;
+  --ring-mask: none;
+}
+[data-shape="drafting"],
+[data-lettering="drafting"] {
+  --display: "IBM Plex Mono", monospace;
+  --r: 0px;
+  --corner: round;
+  --head: none;
+  --pattern:
+    linear-gradient(color-mix(in srgb, var(--color-lifted) 4%, transparent) 1px, transparent 1px) 0 0 / 14px 14px,
+    linear-gradient(90deg, color-mix(in srgb, var(--color-lifted) 4%, transparent) 1px, transparent 1px) 0 0 / 14px 14px;
+  --glow: none;
+  --cap-in: -1px;
+  --cap-h: 3px;
+  --cap-r: 0px;
+  --cap-paint: linear-gradient(90deg, currentColor 0 16px, transparent 16px calc(100% - 16px), currentColor calc(100% - 16px));
+  --bar-r: 0px;
+  --hud-bar-r: 0px;
+  --bar-mask: none;
+  --fill-mask: repeating-linear-gradient(-55deg, #000 0 3px, rgb(0 0 0 / 0.42) 3px 6px);
+  --ring-w: 10;
+  --ring-mask: repeating-conic-gradient(#000 0 2deg, rgb(0 0 0 / 0.42) 2deg 4deg);
+}
+[data-shape="plate"],
+[data-lettering="plate"] {
+  --display: "Saira Condensed", "Arial Narrow", sans-serif;
+  --r: 16px;
+  --corner: bevel;
+  --head: none;
+  /* A rivet in each corner. */
+  --rivet: var(--cap-c) 0 2.5px, rgb(0 0 0 / 0.4) 2.5px 3.5px, transparent 3.5px;
+  --pattern:
+    radial-gradient(circle at 15px 15px, var(--rivet)), radial-gradient(circle at calc(100% - 15px) 15px, var(--rivet)),
+    radial-gradient(circle at 15px calc(100% - 15px), var(--rivet)), radial-gradient(circle at calc(100% - 15px) calc(100% - 15px), var(--rivet));
+  --glow: none;
+  --cap-in: 32%;
+  --cap-h: 5px;
+  --cap-r: 0px;
+  --cap-paint: currentColor;
+  --bar-r: 0px;
+  --hud-bar-r: 0px;
+  --bar-mask: repeating-linear-gradient(90deg, #000 0 8px, transparent 8px 10px);
+  --fill-mask: none;
+  --ring-w: 10;
+  --ring-mask: repeating-conic-gradient(#000 0 9deg, transparent 9deg 12deg);
+}
+[data-shape="hazard"],
+[data-lettering="hazard"] {
+  --display: "Anton", Impact, sans-serif;
+  --r: 3px;
+  --corner: round;
+  --head: none;
+  --pattern: none;
+  --glow: 4px 5px 0 rgb(0 0 0 / 0.38);
+  --cap-in: -1px;
+  --cap-h: 9px;
+  --cap-r: 0px;
+  --cap-paint: repeating-linear-gradient(-45deg, currentColor 0 9px, #1c1b18 9px 18px);
+  --bar-r: 0px;
+  --hud-bar-r: 0px;
+  --bar-mask: repeating-linear-gradient(90deg, #000 0 20px, transparent 20px 23px);
+  --fill-mask: none;
+  --ring-w: 14;
+  --ring-mask: repeating-conic-gradient(#000 0 27deg, transparent 27deg 30deg);
+}
+[data-shape="visor"],
+[data-lettering="visor"] {
+  --display: "Orbitron", tahoma, sans-serif;
+  --r: 0px;
+  --corner: round;
+  --head: none;
+  --pattern: none;
+  --glow: none;
+  --cap-in: 0%;
+  --cap-h: 2px;
+  --cap-r: 0px;
+  --cap-paint: currentColor;
+  --bar-r: 0px;
+  --hud-bar-r: 0px;
+  --bar-mask: none;
+  --fill-mask: none;
+  --ring-w: 4;
+  --ring-mask: none;
+}
+[data-shape="capsule"],
+[data-lettering="capsule"] {
+  --display: "Jost", "Century Gothic", sans-serif;
+  --r: 20px;
+  --corner: round;
+  --head: none;
+  --pattern: none;
+  --glow: none;
+  --cap-in: 41%;
+  --cap-h: 4px;
+  --cap-r: 4px;
+  --cap-paint: currentColor;
+  --bar-r: 9px;
+  --hud-bar-r: 9px;
+  --bar-mask: none;
+  --fill-mask: none;
+  --ring-w: 14;
+  --ring-mask: none;
+}
+[data-shape="cut"],
+[data-lettering="cut"] {
+  --display: "Orbitron", tahoma, sans-serif;
+  --r: 0px;
+  --corner: bevel;
+  --head: none;
+  --pattern: none;
+  --glow: none;
+  --cap-in: 0%;
+  --cap-h: 3px;
+  --cap-r: 0px;
+  --cap-paint: currentColor;
+  --bar-r: 0px;
+  --hud-bar-r: 0px;
+  --bar-mask: none;
+  --fill-mask: none;
+  --ring-w: 11;
+  --ring-mask: repeating-conic-gradient(from 45deg, #000 0 176deg, transparent 176deg 180deg);
+}
+[data-shape="slant"],
+[data-lettering="slant"] {
+  --display: "Saira Condensed", "Arial Narrow", sans-serif;
+  --r: 0px;
+  --corner: round;
+  --head: none;
+  --pattern: none;
+  --glow: none;
+  --cap-in: 12%;
+  --cap-h: 5px;
+  --cap-r: 0px;
+  --cap-paint: currentColor;
+  --bar-r: 0px;
+  --hud-bar-r: 0px;
+  --bar-mask: none;
+  --fill-mask: none;
+  --ring-w: 12;
+  --ring-mask: none;
+}
+
+/* Then how the panels are built. The attribute stands twice in each selector so
+   these win over the components' own, scoped styles.
+   Squad list: the padding of its plate may shift, but not grow. SquadHud.vue
+   works out from it how many members fit. */
+
+/* The dashboard's panels have caps in every shape but the standard one. */
+[data-shape]:not([data-shape="standard"]) .dpanel:not(.dpanel--bare) {
+  position: relative;
+  &::before,
+  &::after { content: ""; position: absolute; z-index: 1; inset: -1px var(--cap-in) auto; height: var(--cap-h); color: var(--cap-c); background: var(--cap-paint); border-radius: 0 0 var(--cap-r) var(--cap-r); pointer-events: none; }
+  &::after { inset: auto var(--cap-in) -1px; border-radius: var(--cap-r) var(--cap-r) 0 0; }
+}
+[data-shape]:not([data-shape="standard"]) .bar__fill { background: var(--tone); }
+[data-shape]:not([data-shape="standard"]):not([data-shape="visor"]) .tile--primary::after { display: none; }
+
+/* Drafting: title and note stand in the frame's line, like on a drawing. */
+[data-shape="drafting"][data-shape] {
+  .dpanel:not(.dpanel--bare) { outline: 1px dashed var(--color-edge-soft); outline-offset: -6px; }
+  .plate { outline: 1px dashed var(--hud-off); outline-offset: -6px; }
+  .dpanel:not(.dpanel--tools) > .dpanel__head { position: absolute; z-index: 2; inset: -13px 14px auto; padding: 0; border: 0; }
+  .dpanel:not(.dpanel--tools) :is(.dpanel__title, .dpanel__meta) { padding: 1px 10px; line-height: 20px; background: var(--color-panel); border: 1px solid var(--color-edge); }
+  .dpanel:not(.dpanel--tools) .dpanel__body:not(.dpanel__body--flush) { padding-top: 26px; }
+  .dpanel__title .dot { display: none; }
+  .hero { background: none; border-width: 1px 0; border-color: var(--color-edge); border-radius: 0; }
+  .tile { background: none; }
+  .tile + .tile { border-left: 1px dashed var(--color-edge-soft); }
+}
+
+/* Plate: cut corners, rivets, and the title on a strip of its own. */
+[data-shape="plate"][data-shape] {
+  .dpanel:not(.dpanel--tools) > .dpanel__head { margin: 14px 26px 0; padding: 7px 16px; background: var(--color-gray-black); border: 1px solid var(--color-edge-soft); border-radius: 8px; corner-shape: bevel; }
+  .dpanel__body:not(.dpanel__body--flush) { padding: 14px 28px 20px; }
+  .plate { background: var(--hud-plate); }
+  .hero { gap: 8px; overflow: visible; background: none; border: 0; border-radius: 0; }
+  .tile { border: 1px solid var(--color-edge-soft); border-radius: 8px; corner-shape: bevel; }
+}
+
+/* Hazard: a striped band on top, big letters, blocks for gauges, a hard shadow. */
+[data-shape="hazard"][data-shape] {
+  .dpanel:not(.dpanel--bare)::before { height: 12px; color: var(--dot); }
+  .dpanel:not(.dpanel--bare)::after,
+  .plate::after { display: none; }
+  .dpanel:not(.dpanel--tools) > .dpanel__head { padding: 20px 18px 2px; border: 0; }
+  .dpanel--tools:not(.dpanel--bare) > .dpanel__head { padding-top: 22px; }
+  .dpanel__title { font-size: 21px; line-height: 26px; letter-spacing: 0.05em; }
+  .dpanel__title .dot { display: none; }
+  .dpanel__body:not(.dpanel__body--flush) { padding-top: 10px; }
+  .bar:not(.bar--small) .bar__track { height: 11px; }
+  .plate { padding: 24px 14px 15px; }
+  .plate--list { padding: 20px 14px 11px; }
+  .gauge--main .gauge__bar { height: 18px; }
+  .hero { gap: 0; background: none; border-width: 0 0 3px; border-color: var(--color-edge); border-radius: 0; }
+  .tile { background: none; padding-left: 4px; }
+  .steps, .row__value { letter-spacing: 0; }
+}
+
+/* Visor: no frame, a line on top and hairlines for gauges. */
+[data-shape="visor"][data-shape] {
+  .dpanel:not(.dpanel--bare) { background: none; border-color: transparent; box-shadow: none; }
+  .dpanel:not(.dpanel--bare)::before { color: var(--color-text-dim); }
+  .dpanel:not(.dpanel--bare)::after { display: none; }
+  .dpanel:not(.dpanel--tools) > .dpanel__head { padding: 12px 0; border: 0; }
+  .dpanel__body:not(.dpanel__body--flush) { padding: 6px 0 10px; }
+  .bar__track { height: 2px; overflow: visible; }
+  .bar__fill { height: 4px; transform: translateY(-1px); }
+  .plate { background: linear-gradient(90deg, transparent, var(--hud-plate) 7% 93%, transparent); border-color: transparent; text-shadow: 0 0 3px rgb(0 0 0 / 0.8); }
+  .plate:not(.plate--warn, .plate--bad)::before,
+  .plate:not(.plate--warn, .plate--bad)::after { display: none; }
+  .gauge__bar { height: 3px; }
+  .gauge--main .gauge__bar { height: 5px; }
+  .gauge--minor .gauge__bar { height: 2px; }
+  .hero { gap: 18px; background: none; border: 0; border-radius: 0; }
+  .tile { padding: 4px 0 10px; background: none; border-bottom: 1px solid var(--color-edge-soft); }
+  .tile--primary { padding-left: 14px; }
+}
+
+/* Capsule: one long curve on each side, the title in a pill on the edge. */
+[data-shape="capsule"][data-shape] {
+  .dpanel:not(.dpanel--bare) { border-radius: 40px 10px; }
+  .dpanel:not(.dpanel--bare)::before,
+  .dpanel:not(.dpanel--bare)::after { display: none; }
+  .dpanel:not(.dpanel--tools) > .dpanel__head { position: absolute; z-index: 2; inset: -16px 0 auto; justify-content: flex-start; width: max-content; max-width: calc(100% - 60px); margin: 0 auto; padding: 5px 18px; background: var(--color-panel-head); border: 1px solid var(--color-edge); border-radius: 16px; }
+  .dpanel--tools > .dpanel__head { padding-left: 26px; }
+  .dpanel__title { font-size: 12px; }
+  .dpanel__body:not(.dpanel__body--flush) { padding: 28px 24px 22px; }
+  .dpanel--tools .dpanel__body:not(.dpanel__body--flush) { padding-top: 14px; }
+  .dpanel__body--flush { border-radius: 39px 9px; }
+  .bar:not(.bar--small) .bar__track { height: 10px; }
+  .plate { padding: 20px 20px 19px; border-radius: 34px 9px; }
+  .plate--list { padding: 16px 14px 15px; border-radius: 22px 9px; }
+  .plate--list .head { padding-left: 8px; }
+  .gauge__bar { height: 8px; }
+  .gauge--main .gauge__bar { height: 18px; }
+  .gauge--minor .gauge__bar { height: 6px; }
+  .hero { gap: 10px; overflow: visible; background: none; border: 0; border-radius: 0; }
+  .tile { padding: 11px 20px 12px; border: 1px solid var(--color-edge-soft); border-radius: 22px 6px; }
+}
+
+/* Cut: only the top right and bottom left corner are cut, at 45 degrees. The cap runs along the edge and down the cut. */
+[data-shape="cut"][data-shape] {
+  .dpanel:not(.dpanel--bare) { --cut: 28px; }
+  .plate { --cut: 24px; }
+  .plate--list { --cut: 18px; }
+  .dpanel:not(.dpanel--bare),
+  .plate { border-radius: 0 var(--cut); corner-shape: bevel; }
+  .dpanel:not(.dpanel--bare)::before,
+  .plate::before {
+    inset: -1px -1px auto auto;
+    width: 52%;
+    height: var(--cut);
+    background:
+      linear-gradient(currentColor, currentColor) 0 0 / calc(100% - var(--cut) + 1px) 3px no-repeat,
+      linear-gradient(45deg, transparent calc(50% - 3px), currentColor calc(50% - 3px) 50%, transparent 50%) 100% 0 / var(--cut) var(--cut) no-repeat;
+  }
+  .dpanel:not(.dpanel--bare)::after,
+  .plate::after {
+    inset: auto auto -1px -1px;
+    width: 52%;
+    height: var(--cut);
+    background:
+      linear-gradient(currentColor, currentColor) 100% 100% / calc(100% - var(--cut) + 1px) 3px no-repeat,
+      linear-gradient(45deg, transparent 50%, currentColor 50% calc(50% + 3px), transparent calc(50% + 3px)) 0 100% / var(--cut) var(--cut) no-repeat;
+  }
+  .dpanel:not(.dpanel--tools) > .dpanel__head { padding: 14px 34px 0 18px; border: 0; }
+  .dpanel--tools > .dpanel__head { padding-right: 34px; }
+  .dot { width: 9px; height: 9px; border-radius: 0 4px; corner-shape: bevel; }
+  .dpanel__body--flush { border-radius: 0 0 0 var(--cut); corner-shape: bevel; }
+  .bar:not(.bar--small) .bar__track { height: 9px; border-radius: 0 6px; corner-shape: bevel; }
+  .gauge--main .gauge__bar { height: 15px; border-radius: 0 9px; corner-shape: bevel; }
+  /* "Under fire" would run into the cut. */
+  .vessel .ship { grid-template-columns: minmax(0, 1fr) auto; }
+  .vessel .ship__name { grid-column: 1; }
+  .vessel .ship__fire { grid-column: 2; padding-right: 12px; }
+  .readings { padding-left: 8px; }
+  .hero { gap: 8px; overflow: visible; background: none; border: 0; border-radius: 0; }
+  .tile { border: 1px solid var(--color-edge-soft); border-radius: 0 14px; corner-shape: bevel; }
+}
+
+/* Slant: the title on a filled, cut tab, and gauges that lean. */
+[data-shape="slant"][data-shape] {
+  .dpanel:not(.dpanel--bare)::before { display: none; }
+  .dpanel:not(.dpanel--bare)::after { inset: auto 0 -1px auto; width: 38%; clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 100%); }
+  .dpanel:not(.dpanel--tools) > .dpanel__head { padding: 0 18px 0 0; border: 0; }
+  .dpanel:not(.dpanel--tools) .dpanel__title { margin: -1px 0 0 -1px; padding: 6px 34px 6px 18px; font-size: 16px; font-weight: 700; color: var(--color-on-primary); background: var(--color-tab); clip-path: polygon(0 0, 100% 0, calc(100% - 20px) 100%, 0 100%); }
+  .dpanel__title .dot { display: none; }
+  .bar__track,
+  .gauge__bar { transform: skewX(-28deg); }
+  .bar:not(.bar--small) .bar__track { height: 9px; }
+  .plate::before { inset: -1px auto auto -1px; width: 46%; clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+  .plate::after { inset: auto -1px -1px auto; width: 46%; clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%); }
+  .hero { gap: 5px; padding: 0 8px; overflow: visible; background: none; border: 0; border-radius: 0; }
+  .tile { z-index: 0; padding-left: 24px; overflow: visible; background: none; }
+  .tile::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--color-gray-black); border: 1px solid var(--color-edge-soft); transform: skewX(-12deg); }
+}
+
+/* Without corner-shape (Safari's engine, so on Linux) the cut corners would come out round: clip them instead. */
+@supports not (corner-shape: bevel) {
+  [data-shape="plate"][data-shape] {
+    :is(.dpanel:not(.dpanel--bare), .plate) { border-radius: 0; clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 16px, 100% calc(100% - 16px), calc(100% - 16px) 100%, 16px 100%, 0 calc(100% - 16px), 0 16px); }
+    :is(.tile, .dpanel:not(.dpanel--tools) > .dpanel__head) { border-radius: 0; clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px); }
+  }
+  [data-shape="cut"][data-shape] {
+    :is(.dpanel:not(.dpanel--bare), .plate, .tile) { border-radius: 0; clip-path: polygon(0 0, calc(100% - var(--cut, 14px)) 0, 100% var(--cut, 14px), 100% 100%, var(--cut, 14px) 100%, 0 calc(100% - var(--cut, 14px))); }
+    :is(.bar__track, .gauge--main .gauge__bar) { border-radius: 0; clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px)); }
+  }
+}

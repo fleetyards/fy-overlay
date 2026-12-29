@@ -34,10 +34,10 @@ import dracoJs from "three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?ur
 import dracoWasm from "three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url";
 import type { View } from "../lib/board";
 import type { Level } from "../lib/ship";
+import { paint } from "../lib/theme";
 
 const props = defineProps<{ slug: string; name: string; image: string | null; landed: boolean; hull: Level; shields: number | null; hit: boolean; view: View | null; spin?: boolean }>();
 
-const COLORS: Record<Level, string> = { "": "#428bca", warn: "#fa6800", bad: "#dc3545" };
 const FRAME_MS = 1000 / 30;
 /** Edges sharper than this are drawn, in degrees. */
 const EDGE_ANGLE = 20;
@@ -84,7 +84,7 @@ function start(el: HTMLCanvasElement) {
   look();
   const unwatchView = watch(() => props.view, look);
 
-  const color = new Color(COLORS[props.hull]);
+  const color = new Color(paint.value[props.hull]);
   const target = new Color(color);
   // Only the nearest surface shows: its depth goes down first, unseen.
   const depth = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
@@ -94,7 +94,7 @@ function start(el: HTMLCanvasElement) {
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
-    uniforms: { color: { value: new Color("#92bce0") }, strength: { value: 0 } },
+    uniforms: { color: { value: new Color(paint.value.tint) }, strength: { value: 0 } },
     vertexShader: `varying float rim; void main() {
       vec4 view = modelViewMatrix * vec4(position, 1.0);
       rim = 1.0 - abs(dot(normalize(normalMatrix * normal), normalize(-view.xyz)));
@@ -197,12 +197,13 @@ function start(el: HTMLCanvasElement) {
     controls.autoRotate = !!props.spin && !still.matches;
     controls.update(passed);
     const ease = 1 - Math.exp(-passed * 5);
-    color.lerp(target.set(COLORS[props.hull]), ease);
+    color.lerp(target.set(paint.value[props.hull]), ease);
     glow += ((props.shields ?? 0) * 0.55 - glow) * ease;
     flash = props.hit && !still.matches ? 1 : flash * (1 - ease);
     body.color.copy(color);
     body.emissive.copy(color).multiplyScalar(0.5 + flash * 0.5);
     wire.color.copy(color).offsetHSL(0, 0, 0.15);
+    bubble.uniforms.color.value.set(paint.value.tint);
     bubble.uniforms.strength.value = glow * (1 + flash);
     renderer.render(scene, camera);
   };
@@ -252,7 +253,7 @@ onUnmounted(() => stop?.());
 </template>
 
 <style scoped>
-.holo { position: relative; width: 100%; height: 100%; overflow: hidden; background: radial-gradient(ellipse at 50% 55%, rgb(66 139 202 / 0.16), transparent 70%); }
+.holo { position: relative; width: 100%; height: 100%; overflow: hidden; background: radial-gradient(ellipse at 50% 55%, color-mix(in srgb, var(--color-primary) 16%, transparent), transparent 70%); }
 .holo__canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
 .holo__canvas:active { cursor: grabbing; }
 .holo__image { width: 100%; height: 100%; padding: 14px; object-fit: contain; }

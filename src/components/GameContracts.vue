@@ -125,7 +125,7 @@ ul { margin: -6px 0; padding: 0; list-style: none; }
 ul > li + li { border-top: 1px solid var(--color-edge-faint); }
 .job { display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); margin: 0 -8px; padding: 7px 8px; font: inherit; text-align: left; color: inherit; background: none; border: 0; }
 button.job { cursor: pointer; }
-button.job:hover { background: rgb(122 130 136 / 0.12); }
+button.job:hover { background: color-mix(in srgb, var(--color-gray-light) 12%, transparent); }
 .job:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .job__icon { flex: none; width: 16px; color: var(--color-gray-light); }
 .job--tracked .job__icon { color: var(--color-primary); }

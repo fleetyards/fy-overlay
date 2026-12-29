@@ -4,7 +4,7 @@ defineProps<{ title: string; meta?: string | null; flush?: boolean; bare?: boole
 </script>
 
 <template>
-  <section class="dpanel" :class="{ 'dpanel--bare': bare }" :aria-label="bare ? title : undefined">
+  <section class="dpanel" :class="{ 'dpanel--bare': bare, 'dpanel--tools': !!$slots.tools }" :aria-label="bare ? title : undefined">
     <h2 v-if="!bare || $slots.tools" class="dpanel__head">
       <span class="dpanel__title"><span class="dot" />{{ title }}</span>
       <span v-if="$slots.tools" class="dpanel__tools"><slot name="tools" /></span>
@@ -20,10 +20,11 @@ defineProps<{ title: string; meta?: string | null; flush?: boolean; bare?: boole
   flex-direction: column;
   height: 100%;
   min-width: 0;
-  background: var(--color-surface);
+  background: var(--pattern), linear-gradient(var(--color-surface), var(--color-surface));
   border: 1px solid var(--color-edge);
-  border-radius: 12px;
-  box-shadow: 0 6px 20px -14px rgb(0 0 0 / 0.9);
+  border-radius: var(--r);
+  corner-shape: var(--corner);
+  box-shadow: var(--shadow-panel);
 }
 .dpanel__head {
   display: flex;
@@ -35,7 +36,7 @@ defineProps<{ title: string; meta?: string | null; flush?: boolean; bare?: boole
   padding: 14px 16px;
   font-weight: 400;
   line-height: 1.5;
-  background: rgb(0 0 0 / 0.12);
+  background: var(--head);
   border-bottom: 1px solid var(--color-edge-soft);
   border-radius: 11px 11px 0 0;
 }
@@ -44,7 +45,7 @@ defineProps<{ title: string; meta?: string | null; flush?: boolean; bare?: boole
   flex: none;
   align-items: center;
   gap: 11px;
-  font-family: var(--orbitron);
+  font-family: var(--display);
   font-size: 13px;
   letter-spacing: 0.2em;
   text-transform: uppercase;

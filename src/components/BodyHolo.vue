@@ -38,11 +38,11 @@ import dracoWasm from "three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { Level } from "../lib/ship";
+import { paint } from "../lib/theme";
 import type { BodyPart, Injury, OutfitPiece } from "../lib/telemetry";
 
 const props = defineProps<{ health: Level; dead: boolean; injuries: Injury[]; outfit: OutfitPiece[]; spin?: boolean }>();
 
-const COLORS: Record<Level, string> = { "": "#428bca", warn: "#fa6800", bad: "#dc3545" };
 const FRAME_MS = 1000 / 30;
 /** How the dressing room has the body stand by default. */
 const POSE = "idle_stand";
@@ -240,15 +240,15 @@ function start(el: HTMLCanvasElement) {
       const surface = new MeshLambertMaterial({ transparent: true, opacity: 0.38, depthWrite: false, side: DoubleSide, forceSinglePass: true });
       const wire = new MeshBasicMaterial({ wireframe: true, transparent: true, opacity: 0.1, depthWrite: false });
       disposables.push(surface, wire);
-      l = { surface, wire, color: new Color(COLORS[""]), target: new Color() };
+      l = { surface, wire, color: new Color(paint.value[""]), target: new Color() };
       looks.set(part, l);
     }
     return l;
   };
 
   // The pad it stands on.
-  const pad = new Mesh(new CircleGeometry(0.42, 48), new MeshBasicMaterial({ color: "#428bca", transparent: true, opacity: 0.12, depthWrite: false }));
-  const ring = new Mesh(new RingGeometry(0.42, 0.44, 64), new MeshBasicMaterial({ color: "#92bce0", transparent: true, opacity: 0.45, depthWrite: false, side: DoubleSide }));
+  const pad = new Mesh(new CircleGeometry(0.42, 48), new MeshBasicMaterial({ transparent: true, opacity: 0.12, depthWrite: false }));
+  const ring = new Mesh(new RingGeometry(0.42, 0.44, 64), new MeshBasicMaterial({ transparent: true, opacity: 0.45, depthWrite: false, side: DoubleSide }));
   for (const m of [pad, ring]) {
     m.rotation.x = -Math.PI / 2;
     disposables.push(m.geometry, m.material as MeshBasicMaterial);
@@ -386,10 +386,12 @@ function start(el: HTMLCanvasElement) {
     mixer?.update(passed);
     const ease = 1 - Math.exp(-passed * 5);
     // Injuries throb, about once a second.
+    pad.material.color.set(paint.value[""]);
+    ring.material.color.set(paint.value.tint);
     const throb = still.matches ? 0.6 : 0.5 + 0.5 * Math.sin(now / 160);
     for (const [part, l] of looks) {
       const hurt = injuryLevel(props.injuries.find((i) => i.part === part));
-      l.color.lerp(l.target.set(COLORS[props.dead ? "bad" : (hurt ?? props.health)]), ease);
+      l.color.lerp(l.target.set(paint.value[props.dead ? "bad" : (hurt ?? props.health)]), ease);
       l.surface.color.copy(l.color);
       l.surface.opacity = props.dead ? 0.18 : hurt ? 0.45 + throb * 0.25 : 0.38;
       l.surface.emissive.copy(l.color).multiplyScalar(hurt && !props.dead ? 0.4 + throb * 0.6 : 0.45);
@@ -440,7 +442,7 @@ onUnmounted(() => stop?.());
 </template>
 
 <style scoped>
-.holo { position: relative; width: 100%; height: 100%; overflow: hidden; background: radial-gradient(ellipse at 50% 60%, rgb(66 139 202 / 0.16), transparent 70%); }
+.holo { position: relative; width: 100%; height: 100%; overflow: hidden; background: radial-gradient(ellipse at 50% 60%, color-mix(in srgb, var(--color-primary) 16%, transparent), transparent 70%); }
 .holo__canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
 .holo__canvas:active { cursor: grabbing; }
 .holo__note { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; font-size: 0.8125rem; color: var(--color-text-dim); }

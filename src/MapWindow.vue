@@ -321,7 +321,7 @@ onUnmounted(() => {
 .map { display: flex; flex-direction: column; height: 100%; background: radial-gradient(ellipse at 50% 45%, #171c22, #0a0c0f 75%); }
 .map__head { display: flex; align-items: center; gap: 10px; padding: 9px 14px; background: var(--color-gray-black); border-bottom: 1px solid var(--color-edge-faint); }
 .map__head img { width: 26px; height: 26px; }
-.map__head h1 { margin: 0; font-family: var(--orbitron); font-size: 1rem; font-weight: 600; color: var(--color-lifted); }
+.map__head h1 { margin: 0; font-family: var(--display); font-size: 1rem; font-weight: 600; color: var(--color-lifted); }
 .map__systems { display: flex; gap: 4px; margin-left: 8px; }
 .map__where { flex: 1; min-width: 0; overflow: hidden; font-size: 0.8125rem; text-overflow: ellipsis; white-space: nowrap; }
 .map__where i { display: inline-block; width: 8px; height: 8px; margin: 0 7px 0 4px; background: var(--color-gray); border-radius: 50%; }

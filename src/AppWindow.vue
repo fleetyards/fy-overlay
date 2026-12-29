@@ -4,8 +4,9 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { faArrowsRotate, faBullhorn, faCircleDown, faCrosshairs, faGamepad, faGear, faHeartPulse, faLocationDot, faMagnifyingGlass, faUserGroup } from "@fortawesome/free-solid-svg-icons";
+import { faArrowsRotate, faBullhorn, faCircleDown, faCrosshairs, faGamepad, faGear, faHeartPulse, faLocationDot, faMagnifyingGlass, faPalette, faUserGroup } from "@fortawesome/free-solid-svg-icons";
 import logo from "./assets/logo.png";
+import AppearancePanel from "./components/AppearancePanel.vue";
 import BeaconsPanel from "./components/BeaconsPanel.vue";
 import EnemiesPanel from "./components/EnemiesPanel.vue";
 import FaIcon from "./components/FaIcon.vue";
@@ -32,6 +33,7 @@ const PAGES = [
   { id: "hud", title: "Vitals HUD", icon: faHeartPulse },
   { id: "game", title: "Game connection", icon: faGamepad },
   { id: "search", title: "Quick search", icon: faMagnifyingGlass },
+  { id: "appearance", title: "Appearance", icon: faPalette },
   { id: "general", title: "General", icon: faGear },
   { id: "updates", title: "Updates", icon: faCircleDown },
 ] as const;
@@ -95,6 +97,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
       <BeaconsPanel v-else-if="page === 'beacons'" @open-sync="page = 'sync'" />
       <MarkersPanel v-else-if="page === 'markers'" />
       <EnemiesPanel v-else-if="page === 'enemies'" @open-sync="page = 'sync'" />
+      <AppearancePanel v-else-if="page === 'appearance'" :account="sync?.account ?? null" @open-sync="page = 'sync'" />
       <GamePanel v-else-if="page === 'game'" />
       <template v-else-if="settings">
         <HudPanel v-if="page === 'hud'" :settings="settings" @saved="settings = $event" />
@@ -135,14 +138,14 @@ html.app-window body { background: var(--color-background); }
   display: grid;
   grid-template-columns: 216px minmax(0, 1fr);
   height: 100%;
-  background: var(--color-gray-black);
+  background: var(--color-page);
 }
 .nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 16px 10px 14px;
-  background: #0d0f11;
+  background: var(--color-nav);
   border-right: 1px solid var(--color-edge-faint);
   overflow-y: auto;
 }
@@ -151,7 +154,7 @@ html.app-window body { background: var(--color-background); }
   align-items: center;
   gap: 9px;
   padding: 0 8px 18px;
-  font-family: var(--orbitron);
+  font-family: var(--display);
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--color-lifted);
@@ -173,8 +176,8 @@ html.app-window body { background: var(--color-background); }
   border-radius: 7px;
   cursor: pointer;
 }
-.nav__item:hover { background: rgb(122 130 136 / 0.12); }
-.nav__item.on { background: color-mix(in srgb, var(--color-primary) 22%, transparent); color: #fff; }
+.nav__item:hover { background: color-mix(in srgb, var(--color-gray-light) 12%, transparent); }
+.nav__item.on { background: color-mix(in srgb, var(--color-primary) 22%, transparent); color: var(--color-strong); }
 .nav__item:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .nav__icon { width: 16px; color: var(--color-gray-light); }
 .nav__item.on .nav__icon { color: var(--color-primary-tint); }
@@ -183,6 +186,6 @@ html.app-window body { background: var(--color-background); }
 
 .content { display: block; padding: 26px 32px 32px; overflow-y: auto; border: 0; }
 .content > :deep(*) { max-width: 760px; }
-h1 { margin: 0 0 16px; font-family: var(--orbitron); font-size: 1.25rem; font-weight: 600; color: var(--color-lifted); }
+h1 { margin: 0 0 16px; font-family: var(--display); font-size: 1.25rem; font-weight: 600; color: var(--color-lifted); }
 .legal { margin-top: 20px; max-width: 70ch; }
 </style>
