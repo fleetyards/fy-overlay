@@ -80,7 +80,8 @@ const member = (b: Beacon) => {
   <section class="beacons">
     <p class="intro">Call your squad and fleets for help, with a reward if you like, and answer their calls.</p>
 
-    <p v-if="status?.access === 'unlinked'" class="ask">Beacons need your Fleetyards account. <button class="btn btn--xs" @click="emit('openSync')">Connect</button></p>
+    <p v-if="status?.access === 'loading'" class="ask" role="status">{{ status.problem ?? "Loading the beacons…" }}</p>
+    <p v-else-if="status?.access === 'unlinked'" class="ask">Beacons need your Fleetyards account. <button class="btn btn--xs" @click="emit('openSync')">Connect</button></p>
     <p v-else-if="status?.access === 'no-scope'" class="ask">Your Fleetyards login needs a new permission for beacons. <button class="btn btn--xs" @click="emit('openSync')">Update permissions</button></p>
     <p v-else-if="status?.access === 'unavailable'" class="ask">Fleetyards doesn't offer beacons yet.</p>
     <template v-else-if="status">

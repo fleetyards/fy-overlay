@@ -29,6 +29,10 @@ const SCOPE: &str = "game:beacons";
 const KINDS: [&str; 7] = ["medical", "combat", "refuel", "transport", "cargo", "mining", "other"];
 /// So long a new beacon stands on the HUD, and the beacon key answers it.
 const ALERT_SECS: i64 = 30;
+/// So long the key does nothing for a new one: the press was for what stood there before.
+const READ_MS: i64 = 1500;
+/// How often to look after a beacon the player is on the way to without the game.
+const HELPING_LOOK: u64 = 60;
 /// Several changes at once are one look: a beacon to three fleets says so three times.
 const TICK: Duration = Duration::from_millis(400);
 /// How old the player's position may be to go out with a beacon.
@@ -77,6 +81,12 @@ impl Beacon {
     }
 }
 
+/// What the place is called, or the innermost one around it with a name.
+fn named(place: &Place) -> Option<String> {
+    let around = place.hierarchy.iter().rev().filter_map(|p| p.display_name.clone());
+    place.display_name.clone().into_iter().chain(around).find(|n| !n.is_empty())
+}
+
 /// What `GET /v1/beacons` answers.
 #[derive(Deserialize)]
 struct Board {
@@ -120,7 +130,7 @@ struct Settings {
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    /// "unlinked", "no-scope" (connect the account again), "unavailable" (this
+    /// "loading" (nothing heard yet), "unlinked", "no-scope" (connect the account again), "unavailable" (this
     /// Fleetyards has no beacons yet) or "ready".
     access: &'static str,
     /// Hears of new beacons at once: only while the game runs.
@@ -137,7 +147,7 @@ pub struct Status {
     waiting: VecDeque<String>,
     #[serde(skip)]
     helping: Vec<Helping>,
-    /// Beacons already told about; `None` until the first look, which isn't news.
+    /// Beacons already told about, as long as they take helpers; `None` until the first look, which isn't news.
     #[serde(skip)]
     known: Option<HashSet<String>>,
 }
@@ -163,7 +173,7 @@ fn names(users: &[&User]) -> String {
 impl Status {
     fn new(settings: Settings) -> Self {
         Status {
-            access: "unlinked",
+            access: "loading",
             live: false,
             problem: None,
             own: None,
@@ -188,6 +198,11 @@ impl Status {
         let first = self.known.is_none();
         let known = self.known.get_or_insert_default();
         for b in &board.beacons {
+            // A helper may drop out of a full one: then it is news again.
+            if !b.open(now) && !b.helping && !b.declined {
+                known.remove(&b.id);
+                continue;
+            }
             let new = known.insert(b.id.clone());
             if new && !first && b.open(now) && !self.muted.contains(&b.kind) {
                 news.push(News::Called(b.clone()));
@@ -248,7 +263,7 @@ impl Status {
     /// key can't answer another one than the player just read. Returns whether
     /// that changed.
     fn advance(&mut self, now: DateTime<Utc>) -> bool {
-        if self.answerable(now).is_some() {
+        if self.asking(now).is_some() {
             return false;
         }
         let had = self.alert.take().is_some();
@@ -274,10 +289,24 @@ impl Status {
         self.waiting.clear();
     }
 
-    /// The beacon the key answers right now.
-    fn answerable(&self, now: DateTime<Utc>) -> Option<String> {
+    /// The beacon on the HUD.
+    fn asking(&self, now: DateTime<Utc>) -> Option<String> {
         let alert = self.alert.as_ref().filter(|a| (now - a.at).num_seconds() < ALERT_SECS)?;
         self.asks(&alert.id, now).then(|| alert.id.clone())
+    }
+
+    /// The beacon the key answers: one the player has had the time to read.
+    fn answerable(&self, now: DateTime<Utc>) -> Option<String> {
+        self.asking(now).filter(|_| self.alert.as_ref().is_some_and(|a| (now - a.at).num_milliseconds() >= READ_MS))
+    }
+
+    /// When to look again although nobody says that anything changed, in seconds.
+    fn next_look(&self, now: DateTime<Utc>) -> Option<u64> {
+        if !self.helping.is_empty() {
+            return Some(HELPING_LOOK);
+        }
+        let first = self.own.iter().chain(&self.beacons).map(|b| b.expires_at).min()?;
+        Some((first - now).num_seconds().max(0) as u64 + 1)
     }
 }
 
@@ -366,12 +395,12 @@ fn forget(access: Option<&'static str>) {
         std::mem::take(&mut s.helping)
     })
     .unwrap_or_default();
-    for marker in helping.iter().filter_map(|h| h.marker.as_ref()) {
-        markers::finish_guide(app, marker);
+    if helping.is_empty() {
+        return;
     }
-    if !helping.is_empty() {
-        save(app);
-    }
+    let kept: Vec<_> = helping.into_iter().filter(|h| h.marker.as_ref().is_some_and(|m| markers::finish_guide(app, m).is_err())).collect();
+    with(|s| s.helping.extend(kept));
+    save(app);
 }
 
 /// What Fleetyards says is wrong: the errors on the fields say more than the message.
@@ -453,10 +482,7 @@ async fn look(app: &AppHandle) -> Result<(), Problem> {
         }
         // The endpoint itself is missing.
         Err(Problem::NotFound) => {
-            with(|s| {
-                s.access = "unavailable";
-                s.clear();
-            });
+            forget(Some("unavailable"));
             Err(Problem::NotFound)
         }
         Err(e) => {
@@ -475,12 +501,18 @@ fn lead(app: &AppHandle, news: &[News]) {
     let dropped: Vec<_> = news.iter().filter_map(|n| if let News::Drop(marker) = n { Some(marker) } else { None }).collect();
     let mut guided = false;
     for marker in dropped.iter().copied().flatten() {
-        guided |= markers::finish_guide(app, marker);
+        match markers::finish_guide(app, marker) {
+            Ok(was) => guided |= was,
+            // The next look tries again: this is where somebody else is.
+            Err(_) => {
+                with(|s| s.helping.push(Helping { beacon: String::new(), marker: Some(marker.clone()) }));
+            }
+        }
     }
     let unmarked = with(|s| s.unmarked()).unwrap_or_default();
     for b in &unmarked {
         let Some(spot) = b.position.clone() else { continue };
-        let near = b.place.as_ref().and_then(|p| p.display_name.clone());
+        let near = b.place.as_ref().and_then(named);
         let made = markers::guide_to(app, &format!("{}'s beacon", b.user.username), &b.note, near, spot);
         with(|s| {
             if let Err(e) = &made {
@@ -528,7 +560,7 @@ fn money(amount: i64) -> String {
 }
 
 fn details(b: &Beacon) -> String {
-    let place = b.place.as_ref().and_then(|p| p.display_name.clone());
+    let place = b.place.as_ref().and_then(named);
     let parts = [place, b.reward.map(money), Some(b.note.clone()).filter(|n| !n.is_empty())];
     parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
@@ -589,9 +621,13 @@ fn answer(app: &AppHandle, id: String) {
 
 /// The beacon key: answers the beacon on the HUD, or opens the page.
 pub fn hotkey(app: &AppHandle) {
-    match with(|s| s.answerable(Utc::now())).flatten().filter(|_| hud()) {
-        Some(id) => answer(app, id),
-        None => window::open(app, Some("beacons")),
+    let now = Utc::now();
+    let (asking, ready) = with(|s| (s.asking(now), s.answerable(now))).unwrap_or_default();
+    match ready {
+        Some(id) if hud() => answer(app, id),
+        // Not read yet.
+        None if asking.is_some() && hud() => {}
+        _ => window::open(app, Some("beacons")),
     }
 }
 
@@ -748,7 +784,7 @@ async fn run(app: AppHandle) {
             }
             Ok(()) => {
                 tries = 0;
-                None
+                with(|s| s.next_look(Utc::now())).flatten()
             }
             Err(Problem::NotFound) => Some(30 * 60),
             Err(Problem::Other(_)) => {
@@ -832,7 +868,7 @@ fn recent_fix(now: DateTime<Utc>) -> Option<Spot> {
 pub fn beacons_here() -> Here {
     let own = vitals::current();
     Here {
-        place: own.as_ref().and_then(|o| o.place.as_ref()).map(|p| p.display_name.clone()).filter(|n| !n.is_empty()),
+        place: own.as_ref().and_then(|o| Some(Place::with_path(o.place.clone()?, o.path.clone()))).as_ref().and_then(named),
         shard: own.and_then(|o| o.shard),
         fix_at: recent_fix(Utc::now()).map(|f| f.at),
     }
@@ -915,8 +951,15 @@ pub async fn beacons_decline(app: AppHandle, id: String, user: String) -> Cmd {
     if !safe(&id) || !safe(&user) {
         return snapshot();
     }
+    let _looking = LOOKING.lock().await;
     let result = call(&app, reqwest::Method::DELETE, &format!("/{id}/helpers/{user}"), None).await;
-    after(&app, result).await
+    if result.is_ok() {
+        // So that the next board doesn't make it look as if they had stepped back.
+        with(|s| s.own.iter_mut().for_each(|b| b.helpers.retain(|h| h.id != user)));
+    }
+    let _ = look(&app).await;
+    result.map_err(Problem::text)?;
+    snapshot()
 }
 
 /// Which kinds the player hears about.
@@ -995,11 +1038,13 @@ mod tests {
         let new = beacon("new", "medical");
         assert_eq!(s.take(board(None, vec![new.clone()]), now), [News::Called(new.clone())]);
         assert_eq!(s.take(board(None, vec![new.clone()]), now), []);
-        assert_eq!(s.answerable(now).as_deref(), Some("new"));
+        assert_eq!(s.asking(now).as_deref(), Some("new"));
+        assert_eq!(s.answerable(now), None, "nobody reads that fast");
+        assert_eq!(s.answerable(now + chrono::Duration::seconds(2)).as_deref(), Some("new"));
         assert_eq!(s.answerable(now + chrono::Duration::seconds(ALERT_SECS)), None);
         // Gone meanwhile.
         s.take(board(None, Vec::new()), now);
-        assert_eq!(s.answerable(now), None);
+        assert_eq!(s.asking(now), None);
     }
 
     #[test]
@@ -1050,12 +1095,43 @@ mod tests {
         s.take(board(None, vec![b.clone(), a.clone(), c.clone()]), later(5));
         assert_eq!(s.answerable(later(29)).as_deref(), Some("a"), "a later one doesn't take its place");
         assert!(!s.advance(later(29)) && s.advance(later(30)));
-        assert_eq!(s.answerable(later(31)).as_deref(), Some("c"));
+        assert_eq!(s.answerable(later(32)).as_deref(), Some("c"));
         // Somebody else was faster: on to the next at once.
         let full = Beacon { helpers: vec![user("Bo")], ..c };
         s.take(board(None, vec![b, a, full]), later(32));
-        assert_eq!(s.answerable(later(33)).as_deref(), Some("b"));
+        assert_eq!((s.answerable(later(33)), s.answerable(later(34)).as_deref()), (None, Some("b")));
         assert!(s.advance(later(62)) && s.alert.is_none());
+    }
+
+    #[test]
+    fn a_full_beacon_that_opens_again_is_news() {
+        let full = Beacon { helpers: vec![user("Bo")], ..beacon("a", "medical") };
+        let mut s = Status::new(Settings::default());
+        assert_eq!(s.take(board(None, vec![full]), Utc::now()), []);
+        assert!(matches!(&s.take(board(None, vec![beacon("a", "medical")]), Utc::now())[..], [News::Called(_)]));
+        // Not for whoever stepped back themselves.
+        let mut s = Status::new(Settings::default());
+        s.take(board(None, vec![Beacon { helping: true, helpers: vec![user("me")], ..beacon("a", "medical") }]), Utc::now());
+        assert_eq!(s.take(board(None, vec![beacon("a", "medical")]), Utc::now()), []);
+    }
+
+    #[test]
+    fn looks_again_by_itself_only_while_there_is_something_to_end() {
+        let now = Utc::now();
+        let mut s = Status::new(Settings::default());
+        assert_eq!(s.next_look(now), None);
+        s.take(board(None, vec![Beacon { expires_at: now + chrono::Duration::seconds(90), ..beacon("a", "medical") }]), now);
+        assert_eq!(s.next_look(now), Some(91));
+        s.helping.push(Helping { beacon: "a".into(), marker: None });
+        assert_eq!(s.next_look(now), Some(HELPING_LOOK));
+    }
+
+    #[test]
+    fn a_place_without_a_name_is_called_after_the_one_around_it() {
+        let step = |name: Option<&str>| Place { id: "x".into(), display_name: name.map(str::to_string), hierarchy: Vec::new() };
+        let place = Place { hierarchy: vec![step(Some("Stanton")), step(Some("Daymar")), step(None)], ..step(None) };
+        assert_eq!(named(&place).as_deref(), Some("Daymar"));
+        assert_eq!(named(&step(None)), None);
     }
 
     #[test]

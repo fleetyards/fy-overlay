@@ -10,7 +10,7 @@ import { faCircleUser, faExpand, faLocationCrosshairs, faLocationDot, faThumbtac
 import FaIcon from "./components/FaIcon.vue";
 import StarmapView, { type Line, type Pin } from "./components/StarmapView.vue";
 import logo from "./assets/logo.png";
-import { kindOf as beaconKind, useBeacons, type Beacon } from "./lib/beacons";
+import { kindOf as beaconKind, placeName, useBeacons, type Beacon } from "./lib/beacons";
 import { distance, kindOf, useMarkers, type Marker } from "./lib/markers";
 import { memberView, type SquadStatus } from "./lib/squad";
 import { along, buildStarmap, findPlace, gap, kindTitle, locate, SYSTEMS, systemOf, type ApiPlace, type Here, type Item, type Starmap, type Vec3 } from "./lib/starmap";
@@ -274,7 +274,7 @@ onUnmounted(() => {
           <h2>Beacons</h2>
           <div v-for="b in beacons" :key="b.id" class="line line--marker">
             <button class="line" :disabled="!b.item && (!b.system || b.system === system)" @click="b.item ? go(b.item) : b.system && show(b.system)">
-              <span><FaIcon :icon="beaconKind(b.kind).icon" class="orange" /> {{ b.user.username }} {{ beaconKind(b.kind).needs }}</span><small>{{ b.place?.displayName ?? "Place not shared" }}</small>
+              <span><FaIcon :icon="beaconKind(b.kind).icon" class="orange" /> {{ b.user.username }} {{ beaconKind(b.kind).needs }}</span><small>{{ placeName(b.place) ?? "Place not shared" }}</small>
             </button>
             <small v-if="b.helping">Going</small>
             <button v-else-if="open(b)" class="btn btn--xs" :disabled="busy" title="I'm on my way" :aria-label="`On my way to ${b.user.username}`" @click="respond(b.id)">Go</button>

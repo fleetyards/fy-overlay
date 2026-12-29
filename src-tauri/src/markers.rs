@@ -165,17 +165,14 @@ pub fn guide_to(app: &AppHandle, name: &str, note: &str, near: Option<String>, s
 
 /// Removes a marker made by [`guide_to`], once nobody waits there any more.
 /// Returns whether the player was being guided to it.
-pub fn finish_guide(app: &AppHandle, id: &str) -> bool {
+pub fn finish_guide(app: &AppHandle, id: &str) -> Result<bool, String> {
     let mut guided = false;
     let removed = change(app, |book| {
         guided = book.guiding.as_deref() == Some(id);
         book.remove(id);
         Ok(())
     });
-    if let Err(e) = removed {
-        eprintln!("[markers] {e}");
-    }
-    guided
+    removed.inspect_err(|e| eprintln!("[markers] {e}")).map(|_| guided)
 }
 
 /// Guides to a marker unless the player is guided to another one.

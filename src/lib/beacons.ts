@@ -41,7 +41,7 @@ export interface Beacon {
 
 // Mirrors Status in src-tauri/src/beacons.rs.
 export interface BeaconStatus {
-  access: "unlinked" | "no-scope" | "unavailable" | "ready";
+  access: "loading" | "unlinked" | "no-scope" | "unavailable" | "ready";
   live: boolean;
   problem: string | null;
   own: Beacon | null;
