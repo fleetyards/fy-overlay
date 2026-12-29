@@ -157,7 +157,7 @@ fn crew_role(v: i32) -> String {
 }
 
 /// 4.10 LIVE sends entity names ("ANVL_Carrack_969296906134"): drop the trailing entity id.
-fn entity_name(name: &str) -> String {
+pub(crate) fn entity_name(name: &str) -> String {
     match name.rsplit_once('_') {
         Some((base, id)) if id.len() >= 6 && id.bytes().all(|b| b.is_ascii_digit()) => base.to_string(),
         _ => name.to_string(),

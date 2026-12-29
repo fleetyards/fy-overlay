@@ -238,6 +238,7 @@ fn shortcut_id(action: Action) -> &'static str {
         Action::Hud => "hud",
         Action::Mark => "mark",
         Action::Beacon => "beacon",
+        Action::Ship => "ship",
     }
 }
 
@@ -259,6 +260,8 @@ pub struct DesktopShortcut {
     mark_trigger: String,
     /// ... and the beacons'.
     beacon_trigger: String,
+    /// ... and the ship marker's.
+    ship_trigger: String,
     /// Whether the desktop can open its settings for it.
     configurable: bool,
     /// Does the same from the desktop's own shortcut settings.
@@ -281,8 +284,8 @@ pub fn hotkey_desktop_setup() {
 }
 
 fn set(app: &AppHandle, state: &'static str, triggers: [String; COUNT], version: u32) {
-    let [trigger, hud_trigger, mark_trigger, beacon_trigger] = triggers;
-    let now = DesktopShortcut { state, trigger, hud_trigger, mark_trigger, beacon_trigger, configurable: version >= 2, command: startup::search_command() };
+    let [trigger, hud_trigger, mark_trigger, beacon_trigger, ship_trigger] = triggers;
+    let now = DesktopShortcut { state, trigger, hud_trigger, mark_trigger, beacon_trigger, ship_trigger, configurable: version >= 2, command: startup::search_command() };
     *DESKTOP.lock().unwrap() = Some(now.clone());
     let _ = app.emit("hotkey-desktop", now);
 }
@@ -358,6 +361,7 @@ async fn bind(app: &AppHandle) -> ashpd::Result<()> {
         NewShortcut::new(shortcut_id(Action::Hud), "Move and size the vitals HUD").preferred_trigger(trigger(Action::Hud).as_deref()),
         NewShortcut::new(shortcut_id(Action::Mark), "Mark a place").preferred_trigger(trigger(Action::Mark).as_deref()),
         NewShortcut::new(shortcut_id(Action::Beacon), "Answer a beacon").preferred_trigger(trigger(Action::Beacon).as_deref()),
+        NewShortcut::new(shortcut_id(Action::Ship), "Mark where your ship is").preferred_trigger(trigger(Action::Ship).as_deref()),
     ];
     let bound = portal.bind_shortcuts(&session, &wanted, None, BindShortcutsOptions::default()).await?.response()?;
     let name = |all: &[Shortcut]| {

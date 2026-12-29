@@ -192,6 +192,7 @@ pub fn run() {
             markers::markers_guide,
             markers::markers_code,
             markers::markers_import,
+            markers::markers_auto_ship,
             contracts::contracts_load,
             dashboard::dashboard_open,
             dashboard::dashboard_snapshot,

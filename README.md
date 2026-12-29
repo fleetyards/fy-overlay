@@ -6,7 +6,7 @@ Connects Star Citizen to your [Fleetyards](https://fleetyards.net) hangar and yo
 - **Squads:** see how everyone is doing while you play: health, ship, hull, shields, who is downed and who is under fire.
 - **Vitals HUD:** the same for yourself, on top of the game.
 - **Beacons:** call your squad, fleets and friends for help, with a reward if you like, and answer theirs.
-- **Markers:** save a place in game, find your way back to it, and share it with a code.
+- **Markers:** save a place in game or where you left your ship, find your way back to it, and share it with a code.
 - **Map:** Stanton, Pyro and Nyx in 3D, with you, your squad, open beacons and your markers on it.
 - **Quick search:** look up items and ships in game, and compare two side by side.
 
@@ -15,8 +15,9 @@ Connects Star Citizen to your [Fleetyards](https://fleetyards.net) hangar and yo
 An unofficial fan project, for Windows and Linux (X11 and Wayland).
 
 The overlay is a separate window. It never reads the game's memory and never injects into it: live data comes from
-the local telemetry service Star Citizen offers itself, and only once you enable it. It sends keys to the game in one case only:
-when you press the [marker key](#markers-preview), which you have to set first. In game, use borderless windowed mode so the window can draw on top.
+the local telemetry service Star Citizen offers itself, and only once you enable it. It sends keys to the game in two cases only:
+when you press a [marker key](#markers-preview), which you have to set first, and, if you switch that on, when you leave the pilot seat, to update
+[your ship's marker](#your-ship). In game, use borderless windowed mode so the window can draw on top.
 
 ## Game sync (preview)
 
@@ -193,6 +194,20 @@ the command yourself after choosing **Save a marker**.
 
 The game doesn't tell the overlay when you move. While you are guided, press the key again to update the way.
 Markers follow the turning of planets and moons. On a fast one, expect a place to be off by up to a few hundred metres to the east or west.
+
+### Your ship
+
+Set a **ship marker key** on the same page to mark where your ship is. Each ship you fly has one marker: the key moves it to where you are and keeps
+the name and note you gave it. The overlay takes the last ship you sat in the pilot seat of; two of the same model share a marker.
+
+When you leave the pilot seat, the vitals HUD reminds you of the key once you stand, or a notification does when the HUD is off. Not after leaving a
+turret or a ground vehicle, or during a quantum jump.
+
+On Windows you can switch on **Update the ship marker by itself**. The overlay then asks the game for your position when you leave the pilot seat
+of a ship that already has a marker, and only tells you that the marker was updated. It is off by default, because it types into the chat without
+a key press: a message you are writing at that moment would be sent.
+
+### Sharing
 
 The share button copies a code. Whoever adds it on their **Markers** page gets the marker with its name and note.
 Your markers stay on your computer otherwise, and need the [game connection](#game-sync-preview) but no Fleetyards account.

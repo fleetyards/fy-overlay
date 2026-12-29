@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::chair::Ship;
 use super::geo::{self, Spot};
 
 const MAX_MARKERS: usize = 500;
@@ -31,6 +32,9 @@ pub struct Marker {
     /// Came from somebody else's code.
     #[serde(default)]
     pub shared: bool,
+    /// The class of the player's ship that was left here; the marker moves with it.
+    #[serde(default)]
+    pub ship: Option<String>,
     pub spot: Spot,
 }
 
@@ -41,6 +45,9 @@ pub struct Book {
     pub markers: Vec<Marker>,
     /// The marker the HUD guides to.
     pub guiding: Option<String>,
+    /// A ship's marker moves by itself when the player gets up from the pilot seat.
+    #[serde(rename = "autoShip")]
+    pub auto_ship: bool,
 }
 
 /// One line without control characters, at most `max` characters long.
@@ -70,7 +77,27 @@ impl Book {
         let near = near.map(|n| clean(&n, MAX_NAME)).filter(|n| !n.is_empty());
         let place = near.clone().or_else(|| spot.body.as_deref().and_then(geo::body).map(|b| b.name.to_string()));
         let name = place.unwrap_or_else(|| "Marker in space".into());
-        self.insert(Marker { id: uuid::Uuid::new_v4().to_string(), name, note: String::new(), kind: kind(""), near, shared: false, spot })
+        self.insert(Marker { id: uuid::Uuid::new_v4().to_string(), name, note: String::new(), kind: kind(""), near, shared: false, ship: None, spot })
+    }
+
+    /// The marker of the player's ship of this class.
+    pub fn ship(&self, class_name: &str) -> Option<&Marker> {
+        self.markers.iter().find(|m| m.ship.as_deref() == Some(class_name))
+    }
+
+    /// Marks where the ship is: there is one marker for each, which moves. It keeps
+    /// the name and note the player gave it. Returns whether there was one.
+    pub fn mark_ship(&mut self, ship: &Ship, spot: Spot, near: Option<String>) -> Result<bool, String> {
+        let near = near.map(|n| clean(&n, MAX_NAME)).filter(|n| !n.is_empty());
+        if let Some(i) = self.markers.iter().position(|m| m.ship.as_deref() == Some(&ship.class_name)) {
+            let marker = Marker { near, spot, ..self.markers.remove(i) };
+            self.markers.insert(0, marker);
+            return Ok(true);
+        }
+        let name = Some(clean(&ship.name, MAX_NAME)).filter(|n| !n.is_empty()).unwrap_or_else(|| "My ship".into());
+        let id = uuid::Uuid::new_v4().to_string();
+        self.insert(Marker { id, name, note: String::new(), kind: "ship".into(), near, shared: false, ship: Some(ship.class_name.clone()), spot })?;
+        Ok(false)
     }
 
     /// A position somebody sent; returns the new marker's id.
@@ -81,7 +108,7 @@ impl Book {
         let id = uuid::Uuid::new_v4().to_string();
         let name = Some(clean(name, MAX_NAME)).filter(|n| !n.is_empty()).unwrap_or_else(|| "Beacon".into());
         let near = near.map(|n| clean(&n, MAX_NAME)).filter(|n| !n.is_empty());
-        self.insert(Marker { id: id.clone(), name, note: clean(note, MAX_NOTE), kind: "meeting".into(), near, shared: true, spot })?;
+        self.insert(Marker { id: id.clone(), name, note: clean(note, MAX_NOTE), kind: "meeting".into(), near, shared: true, ship: None, spot })?;
         Ok(id)
     }
 
@@ -171,7 +198,7 @@ fn decode(text: &str, now: DateTime<Utc>) -> Result<Marker, String> {
     }
     let name = Some(clean(&name, MAX_NAME)).filter(|n| !n.is_empty()).unwrap_or_else(|| "Marker".into());
     let near = near.map(|n| clean(&n, MAX_NAME)).filter(|n| !n.is_empty());
-    Ok(Marker { id: uuid::Uuid::new_v4().to_string(), name, note: clean(&note, MAX_NOTE), kind: kind(&k), near, shared: true, spot })
+    Ok(Marker { id: uuid::Uuid::new_v4().to_string(), name, note: clean(&note, MAX_NOTE), kind: kind(&k), near, shared: true, ship: None, spot })
 }
 
 #[cfg(test)]
@@ -207,6 +234,41 @@ mod tests {
         assert!(book.edit(&id, " ", "", "cave").is_err());
         book.edit(&id, "a", "", "nonsense").unwrap();
         assert_eq!(book.markers.last().unwrap().kind, "spot");
+    }
+
+    #[test]
+    fn a_ship_has_one_marker_that_moves() {
+        let (mut book, _) = book();
+        let ship = |class: &str| Ship { class_name: class.into(), name: "Anvil Asgard".into() };
+        assert!(!book.mark_ship(&ship("ANVL_Asgard"), spot(), Some("Levski".into())).unwrap());
+        let id = book.markers[0].id.clone();
+        assert_eq!((book.markers[0].name.as_str(), book.markers[0].kind.as_str()), ("Anvil Asgard", "ship"));
+        book.edit(&id, "Old Betsy", "Fuel is low", "ship").unwrap();
+        book.guide(Some(id.clone())).unwrap();
+        book.add(spot(), None).unwrap();
+        assert!(!book.mark_ship(&ship("ANVL_Carrack"), spot(), None).unwrap());
+
+        let there = Spot { system: "pyro".into(), body: None, ..spot() };
+        assert!(book.mark_ship(&ship("ANVL_Asgard"), there.clone(), None).unwrap());
+        let m = book.markers[0].clone();
+        assert_eq!((m.id.as_str(), m.name.as_str(), m.note.as_str()), (id.as_str(), "Old Betsy", "Fuel is low"));
+        assert_eq!((m.spot, m.near), (there, None));
+        assert_eq!((book.markers.len(), book.guiding.clone()), (4, Some(id.clone())));
+
+        // Whoever gets the code gets the place, not the ship.
+        let mut other = Book::default();
+        book.mark_ship(&ship("ANVL_Asgard"), spot(), None).unwrap();
+        other.import(&book.code(&id).unwrap(), now()).unwrap();
+        assert_eq!(other.markers[0].ship, None);
+    }
+
+    #[test]
+    fn reads_a_file_from_before_the_ship_markers() {
+        let (book, _) = book();
+        let mut json = serde_json::to_value(&book).unwrap();
+        json.as_object_mut().unwrap().remove("autoShip").unwrap();
+        json["markers"][0].as_object_mut().unwrap().remove("ship").unwrap();
+        assert_eq!(serde_json::from_value::<Book>(json).unwrap(), book);
     }
 
     #[test]
