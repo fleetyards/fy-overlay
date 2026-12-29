@@ -42,6 +42,7 @@ export const PANELS = [
   { id: "location", title: "Location", x: 4, items: ["Path", "Jurisdiction", "Armistice zone"], empty: GAME },
   { id: "you", title: "You", x: 8, items: ["Health", "Oxygen", "Food", "Water", "Injuries", "Outside", "Intoxication", "Crime stat"], empty: GAME },
   { id: "contract", title: "Contract", x: 8, items: ["Current objective", "Objectives", "Time left"], empty: "Shows up while you track a contract." },
+  { id: "fleet-contracts", title: "Fleet contracts", x: 8, items: ["Yours", "Open"], empty: "Shows up while your fleets on Fleetyards have contracts. Needs a connected account with up-to-date permissions." },
   { id: "performance", title: "Performance", x: 4, items: ["FPS", "Frame time", "Server FPS", "Ping", "Packet loss", "Video memory"], empty: GAME },
   ...VIEWS.map((v) => ({ ...v, items: [], empty: SHIP })),
 ] as const satisfies readonly { id: string; title: string; x: number; items: readonly string[]; empty: string }[];
@@ -150,6 +151,7 @@ export function presetBoard(preset: Preset, height: number): Board {
           ["location", 7, 2, null],
           ["you", 9, 3, null],
           ["contract", 9, 3, null],
+          ["fleet-contracts", 9, 3, null],
         ]
       : [
           ["holo", 0, 12, 960],
@@ -163,6 +165,7 @@ export function presetBoard(preset: Preset, height: number): Board {
           ["you", 6, 6, null],
           ["location", 6, 6, null],
           ["contract", 6, 6, null],
+          ["fleet-contracts", 0, 6, null],
         ];
   const cells: Cell[] = layout.map(([id, x, w, h]) => ({ ...board.cells.find((c) => c.id === id)!, x, w, h }));
   // Performance and the ship's pictures stay hidden, last.

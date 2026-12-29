@@ -98,7 +98,7 @@ A large squad, with 24 and with 39 others:
 
 A window for your second screen: a hologram and pictures of the ship you're in, speed, altitude and heading, hull, shields and warning lights, fuel, quantum travel,
 weapons, your vitals, location and contract, and how the game runs. Open it from the tray or under **Game connection**;
-the pin keeps it on top. It reads the same telemetry as the HUD, needs no Fleetyards account, and nothing on it is uploaded. Move, size and hide its
+the pin keeps it on top. It reads the same telemetry as the HUD, needs no Fleetyards account except for the fleet contracts, and nothing on it is uploaded. Move, size and hide its
 panels, and choose what each one shows, with the sliders button.
 
 Out of a ship, the top row shows your pulse, body and outside temperature, gravity, radiation
@@ -109,6 +109,12 @@ the You panel lists those injuries with their treatment tier. The game notes inj
 `Game.log` but not their treatment, so they stay until you die or start the game again. The
 location shows its path and whether it is an armistice zone, and a contract its objectives and
 the time left.
+
+**Fleet contracts** lists the contracts of your fleets on Fleetyards: the ones you work on with what is delivered, then the open ones
+with their reward and deadline. A click opens one on the website, where you take it. It needs a connected account and shows up when there
+is something on a board. If you connected yours before it existed, update its permissions on the **Fleetyards sync** page.
+
+![The dashboard with fleet contracts](docs/images/dashboard-contracts.png)
 
 The expand button fills the screen the dashboard is on, and **Screen** in the customize bar
 picks another; it opens there again next time. **Presets** lay the panels out for a CORSAIR
