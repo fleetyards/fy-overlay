@@ -16,6 +16,8 @@ export interface SquadMember {
     condition: "ok" | "downed" | "dead" | "unknown";
     since: string | null;
     health: { current: number; max: number } | null;
+    oxygen: { current: number; max: number } | null;
+    heartRate: number | null;
     ship: { className: string; hull: number | null; shields: number | null; underFire: boolean | null } | null;
     /** Only from members who share where they are. */
     location: Place | null;
@@ -118,6 +120,8 @@ export function memberView(m: SquadMember, now: number, shard?: string | null) {
     needsHelp: !quiet && (s?.condition === "downed" || s?.condition === "dead"),
     downFor: quiet ? "" : elapsed(s?.since, now),
     health: s?.health && s.health.max > 0 ? Math.min(1, s.health.current / s.health.max) : null,
+    oxygen: s?.oxygen && s.oxygen.max > 0 ? Math.min(1, s.oxygen.current / s.oxygen.max) : null,
+    pulse: s?.heartRate ?? null,
     onFoot: !s?.ship,
     lastShip: m.lastShip,
     hull: s?.ship?.hull ?? null,
@@ -128,28 +132,6 @@ export function memberView(m: SquadMember, now: number, shard?: string | null) {
     sameServer: quiet ? null : sameServer(m, shard),
     jump: travel ? { to: travel.destination?.displayName ?? null, arrives, left: remaining(arrives, now) } : null,
   };
-}
-
-// The same jump arrives at the same time for everybody, but for the way the news takes.
-const SAME_JUMP_MS = 5000;
-
-/**
- * Where a ship is or is going, if that is the same for everybody on it. Two
- * ships of a type are one group, so with any doubt there is no answer.
- */
-export function whereabouts(members: ReturnType<typeof memberView>[]): { name: string; left: string } | null {
-  const aboard = members.filter((m) => !m.quiet && (!m.onFoot || m.jump));
-  if (!aboard.length) return null;
-  const jumps = aboard.flatMap((m) => m.jump ?? []);
-  if (jumps.length) {
-    const arrivals = jumps.flatMap((j) => j.arrives ?? []);
-    const names = new Set(jumps.flatMap((j) => j.to ?? []));
-    const together = Math.max(...arrivals) - Math.min(...arrivals) <= SAME_JUMP_MS;
-    if (jumps.length < aboard.length || names.size > 1 || (jumps.length > 1 && (arrivals.length < jumps.length || !together))) return null;
-    return { name: [...names][0] ?? "Quantum travel", left: jumps[0].left };
-  }
-  const place = aboard[0].place;
-  return place && aboard.every((m) => m.place === place) ? { name: place, left: "" } : null;
 }
 
 /**
@@ -168,22 +150,6 @@ export function byShip<T extends { lastShip: string | null; onFoot: boolean; qui
       members: list,
     }))
     .sort((a, b) => Number(!a.key) - Number(!b.key) || a.label.localeCompare(b.label));
-}
-
-const MAX_CREWS = 5;
-
-/**
- * For a large squad: only the biggest groups of two or more by themselves and
- * everybody else together, or the groups would take more room than the members.
- */
-export function crews<T extends { lastShip: string | null; onFoot: boolean; quiet: boolean }>(members: T[]) {
-  const groups = byShip(members).filter((g) => g.key && g.members.length > 1);
-  const biggest = new Set([...groups].sort((a, b) => b.members.length - a.members.length).slice(0, MAX_CREWS));
-  const shown = groups.filter((g) => biggest.has(g));
-  const inCrew = new Set(shown.flatMap((g) => g.members));
-  const others = members.filter((m) => !inCrew.has(m));
-  const label = shown.length ? "Others" : "Squad";
-  return [...shown, ...(others.length ? [{ key: "", label, members: others }] : [])].map(({ key, label, members }) => ({ key, label, members }));
 }
 
 /** The events that aren't over, ready to show. */
