@@ -3,17 +3,21 @@
 //! Tier 3 Treatment Required") but not when it is treated, so an injury holds
 //! until the player dies or a new game starts, and shows how old it is.
 //!
+//! The same lines say what the player wears, see [`crate::outfit`].
+//!
 //! Only the dashboard shows them. Nothing here is uploaded.
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+
+use crate::outfit::{Piece, Worn};
 
 /// How often the log is read for new lines.
 const POLL: Duration = Duration::from_secs(1);
@@ -35,6 +39,7 @@ pub struct Injury {
 #[derive(Default)]
 struct State {
     injuries: BTreeMap<&'static str, Injury>,
+    worn: Worn,
     log: Option<PathBuf>,
     /// How far the log is read. None: not opened yet.
     read: Option<u64>,
@@ -47,6 +52,7 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State {
     injuries: BTreeMap::new(),
+    worn: Worn::new(),
     log: None,
     read: None,
     missed: false,
@@ -116,8 +122,14 @@ pub fn game(exe: Option<&Path>) {
             s.missed = false;
             s.rest.clear();
             s.clear();
+            s.worn.clear();
         }
     });
+}
+
+/// The running game's `<install>/<CHANNEL>`.
+pub fn channel_dir() -> Option<PathBuf> {
+    with(|s| s.log.as_ref()?.parent().map(Path::to_path_buf))
 }
 
 /// The player died: their injuries are gone with them.
@@ -128,6 +140,11 @@ pub fn died() {
 /// The injuries, and a number that changes with them.
 pub fn current() -> (u64, Vec<Injury>) {
     with(|s| (s.version, s.injuries.values().cloned().collect()))
+}
+
+/// What the player wears, and a number that changes with it.
+pub fn worn() -> (u64, Vec<Piece>) {
+    with(|s| s.worn.current())
 }
 
 /// Reads what the game added to its log since the last time.
@@ -142,15 +159,18 @@ fn poll() {
         // The game started while the dashboard was open: its log is all new.
         None if s.missed => Some(0),
         // The overlay started during a game: what happened before is unknown, so
-        // injuries count from now. Deaths in between are not in the log.
+        // injuries count from now. Deaths in between are not in the log. What the
+        // player wears is, so that is read from the start.
         None => {
-            s.read = Some(len);
+            s.worn.clear();
+            s.read = Some(s.worn.catch_up(BufReader::new(&file)));
             None
         }
         // A new game writes a new log.
         Some(read) if read > len => {
             s.rest.clear();
             s.clear();
+            s.worn.clear();
             Some(0)
         }
         Some(read) => Some(read),
@@ -166,8 +186,11 @@ fn poll() {
         let mut text = std::mem::take(&mut s.rest) + &text;
         let cut = text.rfind('\n').map_or(0, |i| i + 1);
         s.rest = text.split_off(cut);
-        for injury in text.lines().filter_map(parse) {
-            s.add(injury);
+        for line in text.lines() {
+            s.worn.line(line);
+            if let Some(injury) = parse(line) {
+                s.add(injury);
+            }
         }
     });
 }

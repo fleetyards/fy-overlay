@@ -1,27 +1,32 @@
 <script setup lang="ts">
-// The player as a hologram: the dressing room's body from Fleetyards, standing
-// as it does there, drawn like the ship's hologram. Health colours it, and an
+// The player as a hologram: the dressing room's body from Fleetyards in the
+// armour the player wears, standing as it does there, drawn like the ship's
+// hologram. Health colours it, and an
 // injured part glows in the colour of its injury. Like the ship it draws at
 // most 30 times a second, and not at all while nobody can see it.
-import { onMounted, onUnmounted, ref, useTemplateRef } from "vue";
+import { onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AmbientLight,
   AnimationMixer,
   Box3,
+  BufferGeometry,
   CircleGeometry,
   Color,
   DirectionalLight,
   DoubleSide,
+  Group,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
   PerspectiveCamera,
   RingGeometry,
   Scene,
+  Skeleton,
   Vector3,
   WebGLRenderer,
   type AnimationClip,
+  type Bone,
   type Object3D,
   type SkinnedMesh,
 } from "three";
@@ -30,11 +35,12 @@ import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import dracoJs from "three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url";
 import dracoWasm from "three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { Level } from "../lib/ship";
-import type { BodyPart, Injury } from "../lib/telemetry";
+import type { BodyPart, Injury, OutfitPiece } from "../lib/telemetry";
 
-const props = defineProps<{ health: Level; dead: boolean; injuries: Injury[]; spin?: boolean }>();
+const props = defineProps<{ health: Level; dead: boolean; injuries: Injury[]; outfit: OutfitPiece[]; spin?: boolean }>();
 
 const COLORS: Record<Level, string> = { "": "#428bca", warn: "#fa6800", bad: "#dc3545" };
 const FRAME_MS = 1000 / 30;
@@ -59,11 +65,101 @@ function partOf(mesh: Mesh): BodyPart {
   return "torso";
 }
 
+/** The part a bone moves; one that says nothing about it, such as a pouch's, goes with the bone it hangs from. */
+function partOfBone(bone: Object3D | null): BodyPart {
+  for (let b = bone; b; b = b.parent) {
+    if (/^(Head|HelmetMount|Neck1)/.test(b.name)) return "head";
+    if (/^Spine|^Hips$/.test(b.name)) return "torso";
+    const side = b.name.startsWith("Left") ? "left" : b.name.startsWith("Right") ? "right" : null;
+    if (side && /Leg|Foot|Toe|Heel|Thigh|Calf|Knee|Ankle|Achillies/.test(b.name)) return `${side}_leg`;
+    if (side && /Arm|Hand|Finger|Thumb|Elbow|Delt/.test(b.name)) return `${side}_arm`;
+  }
+  return "torso";
+}
+
+/** The slots that belong to one part whatever bones they hang from. */
+const SLOT_PARTS: Partial<Record<OutfitPiece["slot"], BodyPart>> = { helmet: "head", torso: "torso", backpack: "torso" };
+/** From the inside out: what is worn over something may hang from it. */
+const SLOTS: OutfitPiece["slot"][] = ["undersuit", "torso", "arms", "legs", "helmet", "backpack"];
+
+/**
+ * Sorts the triangles of a worn mesh by the part of the body they are on, one
+ * group each, so an injury shows through the armour. The parts are left in
+ * `userData.parts`, in the order of the groups.
+ */
+function splitByPart(mesh: SkinnedMesh, only: BodyPart | undefined) {
+  const source = mesh.geometry;
+  const { skinIndex, skinWeight, position } = source.attributes;
+  const boneParts = mesh.skeleton.bones.map((b) => only ?? partOfBone(b));
+  const partAt = (vertex: number) => {
+    let most = 0;
+    for (let i = 1; i < 4; i++) if (skinWeight.getComponent(vertex, i) > skinWeight.getComponent(vertex, most)) most = i;
+    return boneParts[skinIndex.getComponent(vertex, most)];
+  };
+  const corners = new Map<BodyPart, number[]>();
+  const count = source.index?.count ?? position.count;
+  const vertex = (i: number) => source.index?.getX(i) ?? i;
+  for (let i = 0; i + 2 < count; i += 3) {
+    const triangle = [vertex(i), vertex(i + 1), vertex(i + 2)];
+    const part = partAt(triangle[0]);
+    if (!corners.has(part)) corners.set(part, []);
+    corners.get(part)!.push(...triangle);
+  }
+  const geometry = new BufferGeometry();
+  for (const [name, attribute] of Object.entries(source.attributes)) geometry.setAttribute(name, attribute);
+  geometry.setIndex([...corners.values()].flat());
+  let start = 0;
+  [...corners.values()].forEach((list, i) => {
+    geometry.addGroup(start, list.length, i);
+    start += list.length;
+  });
+  mesh.geometry = geometry;
+  mesh.userData.parts = [...corners.keys()];
+}
+
+function skinnedMeshes(root: Object3D) {
+  const meshes: SkinnedMesh[] = [];
+  root.traverse((o) => {
+    if ((o as SkinnedMesh).isSkinnedMesh) meshes.push(o as SkinnedMesh);
+  });
+  return meshes;
+}
+
+/**
+ * Binds a piece's meshes to the body's bones in place of its own copies, so one
+ * pose moves both. Bones only the piece has, such as a pouch's, move over to the
+ * body's bone they hang from, and are given back to be removed with the piece.
+ */
+function bindToBody(piece: Object3D, bones: Map<string, Bone>) {
+  const grafted: Bone[] = [];
+  const own = new Map<string, Bone>();
+  const resolve = (bone: Bone): Bone | null => {
+    const known = bones.get(bone.name) ?? own.get(bone.name);
+    if (known) return known;
+    const anchor = (bone.parent as Bone | null)?.isBone ? resolve(bone.parent as Bone) : null;
+    if (!anchor) return null;
+    anchor.add(bone);
+    grafted.push(bone);
+    bone.traverse((b) => own.set(b.name, b as Bone));
+    return bone;
+  };
+  const meshes = skinnedMeshes(piece).filter((mesh) => {
+    const mapped = mesh.skeleton.bones.map(resolve);
+    if (mapped.includes(null)) return false;
+    mesh.bind(new Skeleton(mapped as Bone[], mesh.skeleton.boneInverses), mesh.bindMatrix);
+    // Posed, it isn't where its bounds say.
+    mesh.frustumCulled = false;
+    return true;
+  });
+  return { meshes, grafted };
+}
+
 // Downloaded and parsed once, for every time the panel opens. The body is
 // Draco-compressed, like the ships.
 const draco = new DRACOLoader().setWorkerLimit(1);
 draco.setDecoderPath({ js: dracoJs, wasm: dracoWasm });
-const loader = new GLTFLoader().setDRACOLoader(draco);
+// The armour is compressed with meshopt.
+const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
 let body: Promise<[Object3D, AnimationClip[]]> | null = null;
 const loadBody = () =>
   (body ??= Promise.all([
@@ -74,6 +170,41 @@ const loadBody = () =>
       .then((g) => g.animations)
       .catch(() => [] as AnimationClip[]),
   ]).then(([g, clips]): [Object3D, AnimationClip[]] => [g.scene, clips]));
+
+const pieces = new Map<string, Promise<Object3D>>();
+function loadPiece(slug: string, slot: OutfitPiece["slot"]) {
+  let piece = pieces.get(slug);
+  if (!piece) {
+    piece = invoke<ArrayBuffer>("holo_piece", { slug })
+      .then((b) => loader.parseAsync(b, ""))
+      .then((g) => {
+        for (const mesh of skinnedMeshes(g.scene)) splitByPart(mesh, SLOT_PARTS[slot]);
+        return g.scene;
+      });
+    piece.catch(() => pieces.delete(slug));
+    pieces.set(slug, piece);
+  }
+  return piece;
+}
+
+/** The models of what is worn. What Fleetyards doesn't have is left out. */
+async function loadOutfit(outfit: OutfitPiece[]) {
+  if (!outfit.length) return [];
+  const worn = [...outfit].sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
+  const slugs = await invoke<(string | null)[]>("holo_outfit", { classNames: worn.map((p) => p.className) });
+  const loaded = await Promise.all(
+    worn.map(async ({ slot, className }, i) => {
+      try {
+        if (!slugs[i]) throw new Error("not in the item data");
+        return { slot, scene: await loadPiece(slugs[i], slot) };
+      } catch (e) {
+        console.warn("[body] no hologram of", className, e);
+        return null;
+      }
+    }),
+  );
+  return loaded.filter((p) => p !== null);
+}
 
 const canvas = useTemplateRef<HTMLCanvasElement>("canvas");
 const state = ref<"loading" | "ready" | "failed">("loading");
@@ -126,26 +257,75 @@ function start(el: HTMLCanvasElement) {
 
   let mixer: AnimationMixer | null = null;
   let cancelled = false;
+
+  // Copies on the same bones: only the nearest surface shows, and the wire on top.
+  const layers = (m: SkinnedMesh, surface: Mesh["material"], wire: Mesh["material"]) => {
+    m.material = surface;
+    m.renderOrder = 1;
+    return ([[depth, 0], [wire, 2]] as const).map(([material, order]) => {
+      const layer = m.clone();
+      layer.material = material;
+      layer.renderOrder = order;
+      return layer;
+    });
+  };
+
+  // The body, once it is there, and what it wears.
+  let figure: { model: Object3D; bones: Map<string, Bone>; skin: { mesh: Mesh; part: BodyPart }[] } | null = null;
+  let undress = () => {};
+  let dressing = 0;
+  const dress = async () => {
+    const turn = ++dressing;
+    if (!figure) return;
+    const worn = await loadOutfit(props.outfit).catch((e) => {
+      console.warn("[body] no armour", e);
+      return [];
+    });
+    // Changed again in the meantime.
+    if (cancelled || turn !== dressing) return;
+    undress();
+    const { model, bones, skin } = figure;
+    const armour = new Group();
+    const grafts: Bone[] = [];
+    const skeletons: Skeleton[] = [];
+    let suited = false;
+    for (const { slot, scene: source } of worn) {
+      const { meshes, grafted } = bindToBody(cloneSkinned(source), bones);
+      grafts.push(...grafted);
+      if (slot === "undersuit") suited = meshes.length > 0;
+      for (const m of meshes) {
+        const parts = (m.userData.parts as BodyPart[]).map(look);
+        skeletons.push(m.skeleton);
+        armour.add(m, ...layers(m, parts.map((l) => l.surface), parts.map((l) => l.wire)));
+      }
+    }
+    model.add(armour);
+    // An undersuit covers all but the head, and would let the skin poke through.
+    for (const { mesh, part } of skin) mesh.visible = !suited || part === "head";
+    undress = () => {
+      armour.removeFromParent();
+      for (const bone of grafts) bone.removeFromParent();
+      for (const skeleton of skeletons) skeleton.dispose();
+    };
+  };
+  const stopWatching = watch(() => props.outfit.map((p) => `${p.slot}:${p.className}`).join(), dress);
+
   loadBody()
     .then(([source, clips]) => {
       if (cancelled) return;
       // A copy with its own bones; the geometry stays shared with the cached body.
       const model = cloneSkinned(source);
-      const meshes: SkinnedMesh[] = [];
+      const bones = new Map<string, Bone>();
       model.traverse((o) => {
-        if ((o as SkinnedMesh).isSkinnedMesh) meshes.push(o as SkinnedMesh);
+        if ((o as Bone).isBone) bones.set(o.name, o as Bone);
       });
-      for (const m of meshes) {
-        const l = look(partOf(m));
-        m.material = l.surface;
-        m.renderOrder = 1;
-        // Only the nearest surface shows, and the wire on top: copies on the same bones.
-        for (const [material, order] of [[depth, 0], [l.wire, 2]] as const) {
-          const layer = m.clone();
-          layer.material = material;
-          layer.renderOrder = order;
-          m.parent!.add(layer);
-        }
+      const skin: { mesh: Mesh; part: BodyPart }[] = [];
+      for (const m of skinnedMeshes(model)) {
+        const part = partOf(m);
+        const l = look(part);
+        const copies = layers(m, l.surface, l.wire);
+        m.parent!.add(...copies);
+        skin.push(...[m, ...copies].map((mesh) => ({ mesh, part })));
       }
       const clip = clips.find((c) => c.name === POSE);
       if (clip) {
@@ -166,7 +346,11 @@ function start(el: HTMLCanvasElement) {
       // The body faces -Z, and +X is its right.
       camera.position.set(size.y * 1.2, size.y * 1.55, -size.y * 2.2);
       controls.update();
-      state.value = "ready";
+      figure = { model, bones, skin };
+      // Shown in its armour at once, or without when that can't be loaded.
+      return dress().then(() => {
+        if (!cancelled) state.value = "ready";
+      });
     })
     .catch((e) => {
       if (cancelled) return;
@@ -217,12 +401,14 @@ function start(el: HTMLCanvasElement) {
 
   return () => {
     cancelled = true;
+    stopWatching();
+    undress();
     cancelAnimationFrame(raf);
     resize.disconnect();
     seen.disconnect();
     mixer?.stopAllAction();
     controls.dispose();
-    // The body's geometry stays with the cached copy, for the next time.
+    // The geometry of the body and the armour stays with the cached copies, for the next time.
     for (const d of disposables) d.dispose();
     renderer.dispose();
     renderer.forceContextLoss();

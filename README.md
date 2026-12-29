@@ -116,10 +116,11 @@ panels, and choose what each one shows, with the sliders button.
 
 Out of a ship, the top row shows your pulse, body and outside temperature, gravity, radiation
 and stance instead, and the Heartbeat panel traces your pulse, in orange or red when your
-health is low or your pulse is too high. The Body panel shows you as a hologram, with the
-parts the game reports as injured in orange or red;
+health is low or your pulse is too high. The Body panel shows you as a hologram in
+the armour you wear, with the parts the game reports as injured in orange or red;
 the You panel lists those injuries with their treatment tier. The game notes injuries in its
-`Game.log` but not their treatment, so they stay until you die or start the game again. The
+`Game.log` but not their treatment, so they stay until you die or start the game again. What you
+wear comes from the same log; a piece Fleetyards has no 3D model of is left out. The
 location shows its path and whether it is an armistice zone, and a contract its objectives and
 the time left.
 
@@ -337,8 +338,8 @@ Releases aren't signed with a Windows certificate yet. Once SignPath has accepte
 
 The overlay has no analytics and no ads. This is all it sends over the internet:
 
-- **Without an account:** it downloads the item and ship data, the pictures and the ships' 3D models
-  from Fleetyards, and looks for new versions on GitHub, which it downloads and
+- **Without an account:** it downloads the item and ship data, the pictures and the 3D models of ships and
+  of the armour you wear from Fleetyards, and looks for new versions on GitHub, which it downloads and
   installs by itself. As with any download, these servers see your IP address.
 - **With a connected Fleetyards account:** your flights: the ship, your role on
   board, the times, the places you started, jumped to and left the ship, the game version and

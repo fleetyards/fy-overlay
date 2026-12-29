@@ -16,6 +16,7 @@ This file is the exact contract the overlay implements.
 | `src-tauri/src/contracts.rs`, `src/components/FleetContracts.vue` | The dashboard's fleet contracts: `GET /v1/fleets/my`, then each fleet's `/contracts`, every two minutes while the panel is there. Read only. |
 | `src/lib/board.ts`, `src/components/PanelBoard.vue` | The dashboard's layout and its edit mode. It is kept in the window's local storage. |
 | `src-tauri/src/holo.rs`, `src/components/ShipHolo.vue` | The hologram on the dashboard: finds the ship by its class name in the item data, loads its 3D model from `GET /v1/models/{slug}` and keeps the last 20 in the cache. |
+| `src-tauri/src/outfit.rs`, `src/components/BodyHolo.vue` | The armour on the player's hologram: follows what `Game.log` puts on and takes off, finds each piece by its class name (`scKey` in the item data, else the slug's ending, else the name an installed `global.ini` gives it) and loads its model from `GET /v1/equipment/{slug}`. |
 | `src-tauri/src/vitals.rs`, `src/VitalsHud.vue` | The vitals HUD. Nothing from it is uploaded, except to the player's squad, unless they switch that off. |
 | `src-tauri/src/squad.rs`, `src/components/SquadPanel.vue` | Squads: the API, the live channel, and sharing the own status (fleetyards/fleetyards#6814). |
 | `src-tauri/src/squad/events.rs`, `src/components/SquadEvents.vue`, `src/components/HudEvent.vue` | Fleet events: the reminder, and joining an event's squad (`GET /v1/squads/events`, `POST /v1/squads/events/{id}/members`). |
