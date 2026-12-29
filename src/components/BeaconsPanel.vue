@@ -18,8 +18,8 @@ const here = ref<BeaconHere | null>(null);
 const now = ref(Date.now());
 
 // Who gets it and what it says about the place are remembered.
-const saved = JSON.parse(localStorage.getItem("beacon-form") ?? "{}") as { squad?: boolean; fleetIds?: string[]; place?: boolean };
-const form = reactive({ kind: "medical", note: "", reward: null as number | "" | null, helpers: 1, squad: saved.squad ?? true, fleetIds: saved.fleetIds ?? [], place: saved.place ?? true, exact: false });
+const saved = JSON.parse(localStorage.getItem("beacon-form") ?? "{}") as { squad?: boolean; friends?: boolean; fleetIds?: string[]; place?: boolean };
+const form = reactive({ kind: "medical", note: "", reward: null as number | "" | null, helpers: 1, squad: saved.squad ?? true, friends: saved.friends ?? false, fleetIds: saved.fleetIds ?? [], place: saved.place ?? true, exact: false });
 
 const own = computed(() => status.value?.own ?? null);
 const others = computed(() => (status.value?.beacons ?? []).filter((b) => new Date(b.expiresAt).getTime() > now.value).sort((a, b) => Number(b.helping) - Number(a.helping)));
@@ -27,25 +27,27 @@ const fleets = computed(() => status.value?.fleets ?? []);
 const inSquad = computed(() => !!squad.value?.squad);
 // A fleet that was left since is not asked.
 const chosen = computed(() => form.fleetIds.filter((id) => fleets.value.some((f) => f.id === id)));
-const reaches = computed(() => (inSquad.value && form.squad) || chosen.value.length > 0);
+const friends = computed(() => status.value?.friendCount ?? 0);
+const reaches = computed(() => (inSquad.value && form.squad) || (friends.value > 0 && form.friends) || chosen.value.length > 0);
 const fixAge = computed(() => (here.value?.fixAt ? ago(here.value.fixAt, now.value) : null));
 
 const left = (b: Beacon) => {
   const min = Math.ceil((new Date(b.expiresAt).getTime() - now.value) / 60_000);
   return min > 1 ? `${min} min left` : "about to end";
 };
-const to = (b: Beacon) => [b.squad && "your squad", ...b.fleets.map((f) => f.name)].filter(Boolean).join(", ");
+const to = (b: Beacon) => [b.squad && "your squad", b.friends && (b.id === own.value?.id ? "your friends" : "a friend"), ...b.fleets.map((f) => f.name)].filter(Boolean).join(", ");
 const full = (b: Beacon) => b.helpers.length >= b.helpersWanted;
 const elsewhere = (b: Beacon) => !!b.shard && !!here.value?.shard && b.shard !== here.value.shard;
 
 async function submit() {
-  localStorage.setItem("beacon-form", JSON.stringify({ squad: form.squad, fleetIds: chosen.value, place: form.place }));
+  localStorage.setItem("beacon-form", JSON.stringify({ squad: form.squad, friends: form.friends, fleetIds: chosen.value, place: form.place }));
   const ok = await send({
     kind: form.kind,
     note: form.note,
     reward: Number(form.reward) || null,
     helpersWanted: Math.max(1, Math.round(form.helpers) || 1),
     squad: form.squad && inSquad.value,
+    friends: form.friends && friends.value > 0,
     fleetIds: chosen.value,
     place: form.place,
     exact: form.exact && !!here.value?.fixAt,
@@ -78,7 +80,7 @@ const member = (b: Beacon) => {
 
 <template>
   <section class="beacons">
-    <p class="intro">Call your squad and fleets for help, with a reward if you like, and answer their calls.</p>
+    <p class="intro">Call your squad, fleets and friends for help, with a reward if you like, and answer their calls.</p>
 
     <p v-if="status?.access === 'loading'" class="ask" role="status">{{ status.problem ?? "Loading the beacons…" }}</p>
     <p v-else-if="status?.access === 'unlinked'" class="ask">Beacons need your Fleetyards account. <button class="btn btn--xs" @click="emit('openSync')">Connect</button></p>
@@ -120,6 +122,7 @@ const member = (b: Beacon) => {
         <fieldset class="checks">
           <legend>Who gets it</legend>
           <label :class="{ off: !inSquad }"><input v-model="form.squad" type="checkbox" :disabled="!inSquad" /> My squad<small v-if="!inSquad"> (you're in none)</small></label>
+          <label :class="{ off: !friends }"><input v-model="form.friends" type="checkbox" :disabled="!friends" /> My friends<small>{{ friends ? ` (${friends})` : " (none on Fleetyards yet)" }}</small></label>
           <label v-for="f in fleets" :key="f.id"><input v-model="form.fleetIds" type="checkbox" :value="f.id" /> {{ f.name }}</label>
         </fieldset>
         <fieldset class="checks">

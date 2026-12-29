@@ -1,5 +1,5 @@
-//! Beacons: calls for help to the squad and to fleets the player picks, with an
-//! optional reward, and answering those of others.
+//! Beacons: calls for help to the squad, to friends and to fleets the player
+//! picks, with an optional reward, and answering those of others.
 //!
 //! Everything goes through the REST API. `BeaconsChannel` only says that
 //! something changed, and the overlay then loads the beacons again. It listens
@@ -61,6 +61,9 @@ pub struct Beacon {
     reward: Option<i64>,
     user: User,
     squad: bool,
+    /// Sent to friends, and the player is one of them or the caller.
+    #[serde(default)]
+    friends: bool,
     fleets: Vec<Fleet>,
     place: Option<Place>,
     /// Only for the caller and whoever is on the way.
@@ -89,10 +92,13 @@ fn named(place: &Place) -> Option<String> {
 
 /// What `GET /v1/beacons` answers.
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Board {
     own: Option<Beacon>,
     beacons: Vec<Beacon>,
     fleets: Vec<Fleet>,
+    #[serde(default)]
+    friend_count: u32,
 }
 
 /// Something the HUD says for a moment.
@@ -139,6 +145,7 @@ pub struct Status {
     own: Option<Beacon>,
     beacons: Vec<Beacon>,
     fleets: Vec<Fleet>,
+    friend_count: u32,
     muted: Vec<String>,
     alert: Option<Alert>,
     notice: Option<Notice>,
@@ -179,6 +186,7 @@ impl Status {
             own: None,
             beacons: Vec::new(),
             fleets: Vec::new(),
+            friend_count: 0,
             muted: settings.muted,
             alert: None,
             notice: None,
@@ -238,7 +246,7 @@ impl Status {
             going
         });
 
-        (self.own, self.beacons, self.fleets) = (board.own, board.beacons, board.fleets);
+        (self.own, self.beacons, self.fleets, self.friend_count) = (board.own, board.beacons, board.fleets, board.friend_count);
         let mut said = Vec::new();
         for n in &news {
             match n {
@@ -286,6 +294,7 @@ impl Status {
         (self.own, self.alert, self.notice, self.known) = (None, None, None, None);
         self.beacons.clear();
         self.fleets.clear();
+        self.friend_count = 0;
         self.waiting.clear();
     }
 
@@ -882,6 +891,7 @@ pub struct Call {
     reward: Option<i64>,
     helpers_wanted: u32,
     squad: bool,
+    friends: bool,
     fleet_ids: Vec<String>,
     /// Say which place the player is at ...
     place: bool,
@@ -899,6 +909,7 @@ fn body(call: Call, own: Option<vitals::Own>, fix: Option<Spot>) -> serde_json::
         "reward": call.reward.filter(|r| *r > 0),
         "helpersWanted": call.helpers_wanted,
         "squad": call.squad,
+        "friends": call.friends,
         "fleetIds": call.fleet_ids,
         "place": place,
         "position": fix.filter(|_| call.place && call.exact),
@@ -993,6 +1004,7 @@ mod tests {
             reward: None,
             user: user("Al"),
             squad: true,
+            friends: false,
             fleets: Vec::new(),
             place: None,
             position: None,
@@ -1007,7 +1019,7 @@ mod tests {
     }
 
     fn board(own: Option<Beacon>, beacons: Vec<Beacon>) -> Board {
-        Board { own, beacons, fleets: Vec::new() }
+        Board { own, beacons, fleets: Vec::new(), friend_count: 0 }
     }
 
     fn status() -> Status {
@@ -1169,13 +1181,13 @@ mod tests {
         };
         let spot = Spot { system: "stanton".into(), body: None, pos: [1.0, 2.0, 3.0], at: Utc::now(), game_time: None };
         let send = |place, exact| {
-            let call = Call { kind: "medical".into(), note: " hi ".into(), reward: Some(0), helpers_wanted: 1, squad: true, fleet_ids: vec![], place, exact };
+            let call = Call { kind: "medical".into(), note: " hi ".into(), reward: Some(0), helpers_wanted: 1, squad: true, friends: false, fleet_ids: vec![], place, exact };
             body(call, own(), Some(spot.clone()))
         };
         let all = send(true, true);
         let mut keys: Vec<_> = all.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort();
-        assert_eq!(keys, ["fleetIds", "helpersWanted", "kind", "note", "place", "position", "reward", "shard", "squad"]);
+        assert_eq!(keys, ["fleetIds", "friends", "helpersWanted", "kind", "note", "place", "position", "reward", "shard", "squad"]);
         assert_eq!((all["place"]["displayName"].as_str(), all["position"]["system"].as_str()), (Some("Daymar"), Some("stanton")));
         assert_eq!((all["note"].as_str(), all["reward"].is_null()), (Some("hi"), true));
         assert!(send(true, false)["position"].is_null());

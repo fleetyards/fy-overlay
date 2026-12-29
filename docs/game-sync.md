@@ -217,8 +217,8 @@ Scope `game:beacons`.
 
 | Request | What it does |
 |---|---|
-| `GET /v1/beacons` | `own`, the player's open beacon or null; `beacons`, the open ones of their squad and fleets; `fleets`, the ones to choose from. |
-| `POST /v1/beacons` | Sends one. Body: `kind`, `note`, `reward`, `helpersWanted`, `squad`, `fleetIds`, `place`, `position`, `shard`. 400: not taken, e.g. there is an open one. |
+| `GET /v1/beacons` | `own`, the player's open beacon or null; `beacons`, the open ones of their squad, fleets and friends; `fleets`, the ones to choose from; `friendCount`, how many friends one would reach. |
+| `POST /v1/beacons` | Sends one. Body: `kind`, `note`, `reward`, `helpersWanted`, `squad`, `friends`, `fleetIds`, `place`, `position`, `shard`. 400: not taken, e.g. there is an open one. |
 | `PUT /v1/beacons/{id}/close` | Ends the own one. Body: `outcome` (`done` or `cancelled`). |
 | `POST /v1/beacons/{id}/response` | On the way. Answers with the beacon, now with `position`. 409: enough helpers, or the caller sent the player away. |
 | `DELETE /v1/beacons/{id}/response` | Not coming after all. |

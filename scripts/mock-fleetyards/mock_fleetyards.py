@@ -248,10 +248,10 @@ async def delete_enemy(req):
 
 
 # --- Beacons ---------------------------------------------------------------
-# Everybody is in the mock fleet.
+# Everybody is in the mock fleet, and everybody's friend.
 
 BEACON_KINDS = ("medical", "combat", "refuel", "transport", "cargo", "mining", "other")
-BEACON_FIELDS = {"kind", "note", "reward", "helpersWanted", "squad", "fleetIds", "place", "position", "shard"}
+BEACON_FIELDS = {"kind", "note", "reward", "helpersWanted", "squad", "friends", "fleetIds", "place", "position", "shard"}
 
 
 def beacon_json(b, uid):
@@ -263,7 +263,7 @@ def beacon_json(b, uid):
 def open_beacons(uid, own):
     squad = squads.get(current(uid), {"members": []})
     return [b for b in reversed(beacons) if not b["closed"] and b["expiresAt"] > now() and (b["user"]["id"] == uid) == own
-            and (own or b["fleets"] or b["squad"] and b["user"]["id"] in squad["members"])]
+            and (own or b["fleets"] or b["friends"] or b["squad"] and b["user"]["id"] in squad["members"])]
 
 
 def the_beacon(req, uid, own):
@@ -283,7 +283,7 @@ async def call_for_help(user, body):
     at = datetime.now(timezone.utc)
     b = {
         "id": str(uuid.uuid4()), "kind": body["kind"], "note": (body.get("note") or "").strip(), "reward": body.get("reward"), "user": user,
-        "squad": bool(body.get("squad")), "fleets": [fleet] if fleet["id"] in (body.get("fleetIds") or []) else [],
+        "squad": bool(body.get("squad")), "friends": bool(body.get("friends")), "fleets": [fleet] if fleet["id"] in (body.get("fleetIds") or []) else [],
         "place": body.get("place"), "position": body.get("position"), "shard": body.get("shard"),
         "helpersWanted": body.get("helpersWanted", 1), "helpers": [], "declined": [], "closed": False,
         "createdAt": iso(at), "expiresAt": iso(at + timedelta(hours=1)),
@@ -298,6 +298,7 @@ async def list_beacons(req):
     own = open_beacons(uid, True)
     return web.json_response({
         "own": beacon_json(own[0], uid) if own else None, "beacons": [beacon_json(b, uid) for b in open_beacons(uid, False)], "fleets": [fleet],
+        "friendCount": len(bots),
     })
 
 
@@ -307,7 +308,7 @@ async def send_beacon(req):
     problem = (f"unknown fields {sorted(set(body) - BEACON_FIELDS)}" if set(body) - BEACON_FIELDS
                else "unknown kind" if body.get("kind") not in BEACON_KINDS
                else "reward" if reward is not None and not 1 <= reward <= 1_000_000_000
-               else "nobody to ask" if not (body.get("squad") and current(u["id"])) and fleet["id"] not in (body.get("fleetIds") or [])
+               else "nobody to ask" if not (body.get("squad") and current(u["id"])) and not (body.get("friends") and bots) and fleet["id"] not in (body.get("fleetIds") or [])
                else "you already have an open beacon" if open_beacons(u["id"], True) else None)
     if problem:
         log("REFUSED beacon from", u["username"], "·", problem)

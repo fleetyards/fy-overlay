@@ -5,7 +5,7 @@ Connects Star Citizen to your [Fleetyards](https://fleetyards.net) hangar and yo
 - **Sync:** your flights land in the log of your hangar ships by themselves, and Fleetyards knows where you left each ship.
 - **Squads:** see how everyone is doing while you play: health, ship, hull, shields, who is downed and who is under fire.
 - **Vitals HUD:** the same for yourself, on top of the game.
-- **Beacons:** call your squad and fleets for help, with a reward if you like, and answer theirs.
+- **Beacons:** call your squad, fleets and friends for help, with a reward if you like, and answer theirs.
 - **Markers:** save a place in game, find your way back to it, and share it with a code.
 - **Map:** Stanton, Pyro and Nyx in 3D, with you, your squad, open beacons and your markers on it.
 - **Quick search:** look up items and ships in game, and compare two side by side.
@@ -132,7 +132,7 @@ overlay keeps a copy, so the search also works offline. The key can be changed u
 <img src="docs/images/hud-beacon.png" alt="The HUD with a new beacon: who needs medical help, the reward, the place and the note" width="280" align="right">
 
 Out of fuel, bleeding out, or a hold full of cargo and nobody to carry it? The **Beacons** page calls your squad, the fleets you pick,
-or both. Say what you need, how many helpers, and offer a reward if you like. Fleetyards doesn't move any aUEC: you pay each other in game.
+your friends on Fleetyards, or all of them. Say what you need, how many helpers, and offer a reward if you like. Fleetyards doesn't move any aUEC: you pay each other in game.
 A beacon ends when you say so, or after an hour, and you can have one at a time.
 
 A new beacon shows on the vitals HUD for 30 seconds, and as a notification when the HUD is off. Set a **beacon key** on the page to
@@ -336,7 +336,7 @@ The overlay has no analytics and no ads. This is all it sends over the internet:
   For a fleet event you're confirmed for, the overlay joins the squad by itself unless you switch that off,
   so the event's other confirmed members see the same.
 
-- **When you send a beacon:** what you entered, the server you're on and, unless you switch it off, the place you are at, to the squad and fleets you
+- **When you send a beacon:** what you entered, the server you're on and, unless you switch it off, the place you are at, to the squad, friends and fleets you
   picked. Your exact position is only added if you tick it, and only those on their way get it. When you answer one, the caller and everybody else who sees the beacon
   see your name on it. Fleetyards deletes a beacon a day after it ran out.
 

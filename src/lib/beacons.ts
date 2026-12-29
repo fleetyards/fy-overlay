@@ -28,6 +28,7 @@ export interface Beacon {
   reward: number | null;
   user: User;
   squad: boolean;
+  friends: boolean;
   fleets: { id: string; name: string }[];
   place: Place | null;
   shard: string | null;
@@ -47,6 +48,7 @@ export interface BeaconStatus {
   own: Beacon | null;
   beacons: Beacon[];
   fleets: { id: string; name: string }[];
+  friendCount: number;
   muted: string[];
   alert: { id: string; at: string } | null;
   notice: { text: string; at: string } | null;
@@ -64,6 +66,7 @@ export interface BeaconCall {
   reward: number | null;
   helpersWanted: number;
   squad: boolean;
+  friends: boolean;
   fleetIds: string[];
   place: boolean;
   exact: boolean;
