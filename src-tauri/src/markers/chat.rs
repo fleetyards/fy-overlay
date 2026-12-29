@@ -68,12 +68,9 @@ fn modifier_held() -> bool {
 pub fn ready() -> Result<Typing, String> {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     in_front()?;
-    {
-        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-        if last.is_some_and(|at| at.elapsed() < AGAIN) {
-            return Err("That was quick. Wait 3 seconds between two.".into());
-        }
-        *last = Some(Instant::now());
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.is_some_and(|at| at.elapsed() < AGAIN) {
+        return Err("That was quick. Wait 3 seconds between two.".into());
     }
     // Sprinting with Shift or crouching with Ctrl would change what the keys mean.
     let start = Instant::now();
@@ -87,6 +84,8 @@ pub fn ready() -> Result<Typing, String> {
         let typing = Typing::start();
         // One may have gone down just before that.
         if !modifier_held() {
+            // One that was refused doesn't count.
+            *last = Some(Instant::now());
             return Ok(typing);
         }
     }

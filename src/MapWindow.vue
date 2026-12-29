@@ -70,9 +70,17 @@ const goal = computed(() => {
 });
 // Where the jump began: under way, the game only says "Stanton".
 const origin = shallowRef<{ system: string; pos: Vec3 } | null>(null);
+// The game may stop naming the place a moment before the jump; after that, the
+// player is somewhere in space, and the next jump begins there.
+const LEAVING_MS = 20_000;
+let leaving = 0;
 watch([myItem, () => here.value.jump], ([item, jump]) => {
-  if (item && !jump) origin.value = { system: system.value, pos: item.pos };
+  window.clearTimeout(leaving);
+  if (jump) return;
+  if (item) origin.value = { system: system.value, pos: item.pos };
+  else if (map.value && mySystem.value === system.value) leaving = window.setTimeout(() => (origin.value = null), LEAVING_MS);
 });
+onUnmounted(() => window.clearTimeout(leaving));
 
 const me = computed<{ pos: Vec3; about: boolean } | null>(() => {
   const jump = here.value.jump;
