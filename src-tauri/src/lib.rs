@@ -7,6 +7,7 @@ mod enemies;
 mod holo;
 mod hotkey;
 mod injuries;
+mod outfit;
 mod inspector;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -197,6 +198,8 @@ pub fn run() {
             holo::holo_ship,
             holo::holo_model,
             holo::holo_body,
+            holo::holo_outfit,
+            holo::holo_piece,
             holo::holo_views,
             inspector::telemetry_open_dashboard,
             inspector::telemetry_snapshot,

@@ -35,6 +35,8 @@ pub struct Snapshot {
     sections: Map<String, Value>,
     /// From the game's log, see [`crate::injuries`].
     injuries: Vec<crate::injuries::Injury>,
+    /// What the player wears, from the log too.
+    outfit: Vec<crate::outfit::Piece>,
 }
 
 #[derive(Default)]
@@ -44,14 +46,22 @@ struct State {
     snap: Snapshot,
     /// Of the injuries in `snap`.
     injuries: u64,
+    /// Of the outfit in `snap`.
+    outfit: u64,
 }
 
 impl State {
-    fn injuries(&mut self) {
+    fn log(&mut self) {
         let (version, list) = crate::injuries::current();
         if version != self.injuries {
             self.injuries = version;
             self.snap.injuries = list;
+            self.dirty = true;
+        }
+        let (version, outfit) = crate::injuries::worn();
+        if version != self.outfit {
+            self.outfit = version;
+            self.snap.outfit = outfit;
             self.dirty = true;
         }
     }
@@ -118,7 +128,7 @@ pub fn start(app: &AppHandle) {
             tick.tick().await;
             let Some(d) = DASHBOARD.get() else { continue };
             let snap = with(|s| {
-                s.injuries();
+                s.log();
                 (s.open && std::mem::take(&mut s.dirty)).then(|| s.snap.clone())
             })
             .flatten();
@@ -255,7 +265,7 @@ pub fn dashboard_full_screen(app: AppHandle, screen: Option<String>) -> Result<O
 pub fn dashboard_snapshot() -> Snapshot {
     with(|s| {
         s.open = true;
-        s.injuries();
+        s.log();
         s.snap.clone()
     })
     .unwrap_or_default()

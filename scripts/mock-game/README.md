@@ -29,6 +29,9 @@ Injuries come from the game's `Game.log`, which the mock doesn't write. Set
 `<2026-12-28T18:00:00.000Z> [Notice] <SHUDEvent_OnNotification> Added notification "Moderate Injury Detected - Left arm - Tier 2 Treatment Required : " [54]`.
 The overlay reads only what is added after it starts.
 
+The armour on the hologram comes from the same file, which is read from its start for it:
+`<2026-12-28T18:00:00.000Z> [Notice] <AttachmentReceived> Player[you] Attachment[rsi_odyssey_undersuit_01_01_01_1, rsi_odyssey_undersuit_01_01_01, 1] Status[persistent] Port[Armor_Undersuit] Elapsed[1.0]`.
+
 `--combat` adds a 100 s injury cycle for the vitals HUD: damage, downed,
 revived, dead, respawn, then low oxygen. While you're seated, hull and shields
 take damage too, and the hit light blinks. A death ends the flight session, so leave it out when testing
