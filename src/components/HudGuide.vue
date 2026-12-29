@@ -76,7 +76,7 @@ onUnmounted(() => unlisten?.());
 .guide { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 5px 7px; align-items: center; line-height: 15px; }
 .guide__icon { color: var(--hud-bar); }
 .guide__name { overflow: hidden; font-size: 14px; line-height: 19px; text-overflow: ellipsis; white-space: nowrap; }
-.guide__step { grid-column: 1 / 3; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-family: var(--hud-display); font-size: 15px; line-height: 20px; }
+.guide__step { grid-column: 1 / 3; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-family: var(--display); font-size: 15px; line-height: 20px; }
 .guide__what { min-width: 0; }
 .guide__course { flex: none; display: flex; align-items: center; gap: 7px; }
 .guide__arrow { color: var(--hud-bar); }

@@ -242,7 +242,7 @@ html.dashboard #app {
 }
 .masthead-bar__title {
   margin: 0;
-  font-family: var(--orbitron);
+  font-family: var(--display);
   font-size: 1.125rem;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -273,7 +273,7 @@ html.dashboard #app {
   display: inline-flex;
   align-items: center;
   padding: 2px 10px;
-  font-family: var(--orbitron);
+  font-family: var(--display);
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.14em;
@@ -382,7 +382,7 @@ html.dashboard #app {
 button.panel__head:hover .panel__title { color: #fff; }
 button.panel__head:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .panel__title {
-  font-family: var(--orbitron);
+  font-family: var(--display);
   font-size: 13px;
   letter-spacing: 0.2em;
   text-transform: uppercase;
@@ -425,7 +425,7 @@ button.panel__head:focus-visible { outline: 2px solid var(--color-primary); outl
 }
 .log:last-child { border-bottom: 0; }
 .log__at {
-  font-family: var(--orbitron);
+  font-family: var(--display);
   font-size: 11px;
   letter-spacing: 0.06em;
   color: var(--color-text-dim);

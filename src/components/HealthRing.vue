@@ -29,16 +29,16 @@ const percent = computed(() => (props.value === null ? "–" : String(Math.round
 </template>
 
 <style scoped>
-.ring { --tone: var(--color-primary); --word: var(--color-text-dim); position: relative; flex: none; width: 116px; height: 116px; }
-.ring--warn { --tone: var(--color-warning); --word: #ff862e; }
-.ring--bad { --tone: var(--color-danger); --word: #f47a84; }
-svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
-circle { fill: none; stroke-width: 10; }
+.ring { --tone: var(--gauge); --word: var(--color-text-dim); position: relative; flex: none; width: 116px; height: 116px; }
+.ring--warn { --tone: var(--color-warning); --word: var(--color-warning-text); }
+.ring--bad { --tone: var(--color-danger); --word: var(--color-danger-text); }
+svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); mask: var(--ring-mask); }
+circle { fill: none; stroke-width: var(--ring-w); }
 .ring__track { stroke: var(--color-gray-black); }
 .ring__fill { stroke: var(--tone); stroke-linecap: round; transition: stroke-dasharray 0.3s ease, stroke 0.3s ease; }
 .ring__inside { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
 .ring__value { font-size: 28px; font-weight: 600; line-height: 32px; font-variant-numeric: tabular-nums; color: var(--color-lifted); }
 .ring__value small { margin-left: 2px; font-size: 13px; font-weight: 400; color: var(--color-text-dim); }
-.ring__word { min-height: 12px; font-family: var(--orbitron); font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--word); }
+.ring__word { min-height: 12px; font-family: var(--display); font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--word); }
 @media (prefers-reduced-motion: reduce) { .ring__fill { transition: none; } }
 </style>

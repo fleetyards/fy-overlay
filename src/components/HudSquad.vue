@@ -194,10 +194,10 @@ const sizes = computed(() => ({
 .is-bad .fa-icon,
 .fa-icon.is-bad { color: inherit; }
 
-.ship { box-sizing: border-box; height: var(--ship); padding: 3px 8px 0; background: #4a535b; }
+.ship { box-sizing: border-box; height: var(--ship); padding: 3px 8px 0; background: var(--hud-ship); }
 .ship--fire { box-shadow: inset 0 0 0 2px var(--hud-bad); border-radius: 5px 5px 0 0; }
 .ship .fa-icon,
-.ship .ship__nobody { color: #cdd2d6; }
+.ship .ship__nobody { color: color-mix(in srgb, var(--hud-ink) 80%, var(--hud-ship)); }
 .ship .is-warn .fa-icon,
 .ship .is-bad .fa-icon { color: inherit; }
 .ship__name { display: flex; gap: 6px; align-items: center; justify-content: space-between; height: 15px; font-size: 12px; line-height: 15px; }
@@ -207,13 +207,13 @@ const sizes = computed(() => ({
 .gauge { display: flex; gap: 3px; align-items: center; min-width: 0; height: 14px; font-size: 11px; }
 .gauge__value { flex: none; width: 21px; }
 .gauge__bar { flex: 1; height: 5px; background: rgb(8 10 12 / 0.55); }
-.gauge__bar span { display: block; height: 100%; background: #6cb2ec; transition: width 0.25s linear; }
+.gauge__bar span { display: block; height: 100%; background: var(--hud-ship-bar); transition: width 0.25s linear; }
 .is-warn .gauge__bar span,
 .is-bad .gauge__bar span { background: currentColor; }
 .no-ship { height: var(--no-ship); padding: 0 8px; font-size: 12px; line-height: 20px; background: rgb(122 130 136 / 0.3); }
 
 /* The fills are dark enough for white text on them. */
-.mate { --fill: #2d6a9f; position: relative; display: flex; flex-direction: column; box-sizing: border-box; height: var(--tile); margin: 0 3px; overflow: hidden; background: rgb(8 10 12 / 0.75); border-radius: 4px; }
+.mate { --fill: var(--hud-mate); position: relative; display: flex; flex-direction: column; box-sizing: border-box; height: var(--tile); margin: 0 3px; overflow: hidden; background: rgb(8 10 12 / 0.75); border-radius: 4px; }
 .mate--warn { --fill: #a3541a; }
 .mate--bad { --fill: #a8323f; }
 .mate--quiet { opacity: 0.6; }
@@ -226,7 +226,7 @@ const sizes = computed(() => ({
 .mate__health { position: relative; flex: 1; min-height: 0; padding: 2px 6px 0; background: rgb(122 130 136 / 0.24); }
 .mate__fill { position: absolute; inset: 0 auto 0 0; background: var(--fill); transition: width 0.25s linear; }
 .mate__name { position: relative; display: flex; gap: 5px; align-items: center; height: 18px; font-size: 13.5px; font-weight: 700; line-height: 18px; color: #fff; }
-.mate__percent { margin-left: auto; font-family: var(--hud-display); font-size: 13px; font-weight: 600; }
+.mate__percent { margin-left: auto; font-family: var(--display); font-size: 13px; font-weight: 600; }
 .mate__name .mate__away { font-size: 10px; color: inherit; }
 .mate__place { position: relative; display: flex; gap: 5px; justify-content: space-between; height: 13px; font-size: 11px; font-weight: 400; line-height: 13px; }
 

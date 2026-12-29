@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Stars rushing past, as a backdrop during quantum travel.
 import { onMounted, onUnmounted, useTemplateRef } from "vue";
+import { paint } from "../lib/theme";
 
 const COUNT = 260;
 /** Depth a star covers per second; it starts at 1 and passes the viewer at 0. */
@@ -26,7 +27,7 @@ function draw(ctx: CanvasRenderingContext2D, width: number, height: number) {
     const [x, y] = at(s, s.z);
     const [fromX, fromY] = at(s, still.matches ? s.z : s.z + SPEED * TRAIL);
     ctx.globalAlpha = Math.min(0.75, (1 - s.z) * 1.1);
-    ctx.strokeStyle = s.tint ? "#92bce0" : "#eee";
+    ctx.strokeStyle = s.tint ? paint.value.tint : paint.value.strong;
     ctx.lineWidth = 0.6 + (1 - s.z) * 1.1;
     ctx.beginPath();
     ctx.moveTo(fromX, fromY);

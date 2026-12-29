@@ -215,14 +215,14 @@ onUnmounted(() => watcher.disconnect());
 <style scoped>
 .cells { position: relative; }
 .cell { position: absolute; }
-.cells__target { position: absolute; background: rgb(66 139 202 / 0.12); border: 1px dashed var(--color-primary); border-radius: 12px; }
+.cells__target { position: absolute; background: color-mix(in srgb, var(--color-primary) 12%, transparent); border: 1px dashed var(--color-primary); border-radius: 12px; }
 
 .cells--editing .cell { transition: left 0.18s ease, top 0.18s ease, width 0.18s ease; }
 .cells--editing .cell--sizing { transition: none; }
 .cells--editing .cell--dragged { z-index: 3; opacity: 0.85; transition: none; }
 .cells--editing .cell--open { z-index: 2; }
 @media (prefers-reduced-motion: reduce) { .cells--editing .cell { transition: none; } }
-.cells--editing :deep(.dpanel) { border-color: rgb(66 139 202 / 0.5); }
+.cells--editing :deep(.dpanel) { border-color: color-mix(in srgb, var(--color-primary) 50%, transparent); }
 .cells--editing :deep(.dpanel__body) { pointer-events: none; user-select: none; }
 
 .cells--editing :deep(.dpanel__head) { cursor: grab; touch-action: none; user-select: none; }

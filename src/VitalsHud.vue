@@ -195,7 +195,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 p.own { margin: 0; }
 .own--idle { font-size: 13px; line-height: 17px; text-align: center; color: var(--hud-dim); }
 
-.condition { font-family: var(--hud-display); font-size: 24px; text-align: center; white-space: nowrap; }
+.condition { font-family: var(--display); font-size: 24px; text-align: center; white-space: nowrap; }
 .condition.is-warn { animation: hud-breathe 1.4s ease-in-out infinite; }
 .condition span { color: var(--hud-ink); }
 .alerts { display: flex; justify-content: center; gap: 14px; font-size: 13px; line-height: 17px; white-space: nowrap; }
@@ -203,7 +203,7 @@ p.own { margin: 0; }
 .jump { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .jump__line { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; line-height: 17px; white-space: nowrap; }
 .jump__name { min-width: 0; overflow: hidden; font-size: 14px; text-overflow: ellipsis; }
-.jump__left { flex: none; font-family: var(--hud-display); font-size: 14px; }
+.jump__left { flex: none; font-family: var(--display); font-size: 14px; }
 .jump__track { height: 3px; overflow: hidden; background: var(--hud-off); border-radius: 2px; }
 .jump__fill { height: 100%; background: var(--hud-bar); border-radius: 2px; transition: width 1s linear; }
 @media (prefers-reduced-motion: reduce) { .jump__fill { transition: none; } }

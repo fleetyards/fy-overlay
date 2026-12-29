@@ -230,6 +230,20 @@ it on every computer. Only you see it, and you can switch the syncing off on the
 page. Changes made offline are sent later. A login from before this feature needs
 **Update permissions** on that page once.
 
+## Appearance
+
+The **Appearance** page changes the look of the overlay. A look is a shape and a colour: 8 shapes decide
+the panels' corners, bars and lettering, and 11 colours go with each of them. Red and orange always mean trouble,
+in every look.
+
+- **For everybody:** Fleetyards (the default), Fleetyards Cut and Shipyard.
+- **For [supporters of Fleetyards](https://fleetyards.net/support/):** every shape with every colour, and
+  **Match my ship**, which takes the look of your ship's maker while you're in it.
+
+You can try out all of them on the page without being a supporter; only the free ones are saved. A look you chose as a supporter
+stays until you pick another. Switch **Change the HUD too** off to keep the default look on
+top of the game. The map always has the default look.
+
 ## Start with the computer
 
 **General** → **Start with Windows**, or **Start when you sign in** on Linux (off by default), starts the overlay in the tray when

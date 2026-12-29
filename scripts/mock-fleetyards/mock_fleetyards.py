@@ -101,7 +101,7 @@ def auth(req, scope=None):
 
 async def me(req):
     u = auth(req)
-    return web.json_response({**u, "rsiHandle": u["username"]})
+    return web.json_response({**u, "rsiHandle": u["username"], "supporter": args.supporter, "maintainer": False})
 
 
 async def revoke(_req):
@@ -595,6 +595,7 @@ if __name__ == "__main__":
     ap.add_argument("--player", default="MockPilot", help="who a browser login logs in as")
     ap.add_argument("--scopes", default="public profile:read hangar:read game:write game:live game:enemies game:beacons fleet:read", help="scopes of a bare refresh token")
     ap.add_argument("--bots", type=int, default=3)
+    ap.add_argument("--supporter", action="store_true", help="players support Fleetyards, and can use every look")
     ap.add_argument("--token-ttl", type=int, default=7200, help="seconds an access token lasts")
     ap.add_argument("--event-in", type=float, metavar="MINUTES", help="a fleet event that starts then; negative for one already running")
     args = ap.parse_args()

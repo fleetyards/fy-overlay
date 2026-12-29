@@ -62,6 +62,6 @@ label.setting:not(.setting--disabled) { cursor: pointer; }
   transition: transform 150ms, background-color 150ms;
 }
 .switch:checked { background: var(--color-primary); border-color: var(--color-primary); }
-.switch:checked::before { transform: translateX(18px); background: #fff; }
+.switch:checked::before { transform: translateX(18px); background: var(--color-on-primary); }
 .switch:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 </style>

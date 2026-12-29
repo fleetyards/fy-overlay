@@ -176,7 +176,7 @@ const member = (b: Beacon) => {
 .beacons p { margin: 0 0 10px; }
 h2 { margin: 24px 0 10px; font-size: 1rem; font-weight: 600; color: var(--color-lifted); }
 .ask { display: flex; align-items: center; gap: 10px; font-size: 0.875rem; }
-.new { padding: 14px 16px; background: rgb(39 43 48 / 0.4); border: 1px solid var(--color-edge-faint); border-radius: var(--radius-control); }
+.new { padding: 14px 16px; background: color-mix(in srgb, var(--color-surface) 44%, transparent); border: 1px solid var(--color-edge-faint); border-radius: var(--radius-control); }
 .new h2 { margin-top: 0; }
 .kinds { display: flex; flex-wrap: wrap; gap: 6px; }
 .kinds--mute .btn:not(.active) { opacity: 0.45; }
@@ -192,7 +192,7 @@ h2 { margin: 24px 0 10px; font-size: 1rem; font-weight: 600; color: var(--color-
 .checks input { margin: 0 4px 0 0; vertical-align: -2px; accent-color: var(--color-primary); }
 .checks small { color: var(--color-text-dim); }
 .buttons { display: flex; align-items: center; gap: 10px; }
-.send:not(:disabled), .go:not(:disabled) { color: #fff; background: var(--color-primary); border-color: var(--color-primary); }
+.send:not(:disabled), .go:not(:disabled) { color: var(--color-on-primary); background: var(--color-primary); border-color: var(--color-primary); }
 .own { padding: 14px 16px; background: color-mix(in srgb, var(--color-warning) 10%, transparent); border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent); border-radius: var(--radius-control); font-size: 0.875rem; }
 .own__head { display: flex; align-items: center; gap: 9px; margin-bottom: 6px; }
 .own__head strong { color: var(--color-lifted); }

@@ -94,7 +94,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
 </template>
 
 <style scoped>
-.trace { --tone: #5cb85c; display: flex; flex-direction: column; gap: 10px; }
+.trace { --tone: var(--color-success); display: flex; flex-direction: column; gap: 10px; }
 .trace--warn { --tone: var(--color-warning); }
 .trace--bad,
 .trace--flat { --tone: var(--color-danger); }
@@ -103,9 +103,9 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
   height: 92px;
   overflow: hidden;
   background:
-    linear-gradient(rgb(146 188 224 / 0.07) 1px, transparent 1px) 0 0 / 100% 18px,
-    linear-gradient(90deg, rgb(146 188 224 / 0.07) 1px, transparent 1px) 0 0 / 18px 100%,
-    rgb(0 0 0 / 0.25);
+    linear-gradient(color-mix(in srgb, var(--color-primary-tint) 7%, transparent) 1px, transparent 1px) 0 0 / 100% 18px,
+    linear-gradient(90deg, color-mix(in srgb, var(--color-primary-tint) 7%, transparent) 1px, transparent 1px) 0 0 / 18px 100%,
+    var(--color-well);
   border: 1px solid var(--color-edge-soft);
   border-radius: 8px;
 }
@@ -117,7 +117,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
 @keyframes blink { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .trace--flat path { animation: none; } }
 .trace__read { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.trace__bpm { font-family: var(--orbitron); font-size: 30px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: var(--tone); }
+.trace__bpm { font-family: var(--display); font-size: 30px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: var(--tone); }
 .trace__bpm .unit { margin-left: 6px; font-size: 12px; letter-spacing: 0.1em; }
 .trace__health { font-size: 0.8125rem; color: var(--color-text-dim); }
 </style>

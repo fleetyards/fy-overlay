@@ -43,6 +43,6 @@ const event = computed(() => {
 }
 .event__icon { color: var(--hud-bar); }
 .event__title { overflow: hidden; font-size: 14px; line-height: 19px; text-overflow: ellipsis; white-space: nowrap; }
-.event__when { font-family: var(--hud-display); font-size: 11px; }
+.event__when { font-family: var(--display); font-size: 11px; }
 .event__note { grid-column: 2 / 4; font-size: 12px; font-weight: 400; color: var(--hud-dim); }
 </style>

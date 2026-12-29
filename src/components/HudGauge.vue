@@ -30,10 +30,10 @@ const percent = computed(() => (props.value === null ? null : Math.round(props.v
 .gauge__label { color: var(--hud-dim); }
 .is-warn .gauge__label,
 .is-bad .gauge__label { color: inherit; }
-.gauge__value { font-family: var(--hud-display); font-size: 17px; }
-.gauge__bar { display: flex; flex: 0 0 100%; height: 6px; background: var(--hud-off); }
+.gauge__value { font-family: var(--display); font-size: 17px; }
+.gauge__bar { display: flex; flex: 0 0 100%; height: 6px; overflow: hidden; background: var(--hud-off); border-radius: var(--hud-bar-r); mask: var(--bar-mask); }
 .gauge--left .gauge__bar { justify-content: flex-end; }
-.gauge__fill { background: var(--hud-bar); transition: width 0.25s linear; }
+.gauge__fill { background: var(--hud-bar); mask: var(--fill-mask); transition: width 0.25s linear; }
 .is-warn .gauge__fill,
 .is-bad .gauge__fill { background: currentColor; }
 

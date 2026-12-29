@@ -325,6 +325,8 @@ pub struct Account {
     pub id: String,
     pub username: String,
     pub rsi_handle: Option<String>,
+    /// Supports Fleetyards, or works on it.
+    pub supporter: bool,
 }
 
 #[derive(Deserialize)]
@@ -333,6 +335,21 @@ struct Me {
     username: String,
     #[serde(alias = "rsi_handle", rename = "rsiHandle")]
     rsi_handle: Option<String>,
+    #[serde(default)]
+    supporter: bool,
+    #[serde(default)]
+    maintainer: bool,
+}
+
+impl From<Me> for Account {
+    fn from(me: Me) -> Self {
+        Account {
+            id: me.id,
+            username: me.username,
+            rsi_handle: me.rsi_handle.filter(|h| !h.is_empty()),
+            supporter: me.supporter || me.maintainer,
+        }
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -573,7 +590,7 @@ impl Inner {
             return Err(format!("Fleetyards: HTTP {}", res.status()));
         }
         let me: Me = res.json().await.map_err(|e| e.to_string())?;
-        self.account = Some(Account { id: me.id, username: me.username, rsi_handle: me.rsi_handle.filter(|h| !h.is_empty()) });
+        self.account = Some(me.into());
         Ok(())
     }
 
@@ -966,6 +983,18 @@ pub async fn sync_status(state: tauri::State<'_, SyncState>) -> Cmd<Status> {
     Ok(state.0.lock().await.status())
 }
 
+/// Asks Fleetyards for the account again: the player may have become a supporter.
+#[tauri::command]
+pub async fn sync_account(state: tauri::State<'_, SyncState>) -> Cmd<Status> {
+    let mut s = state.0.lock().await;
+    if s.linked {
+        let result = s.load_account().await;
+        s.emit();
+        result?;
+    }
+    Ok(s.status())
+}
+
 /// Also used while connected, to grant new permissions: unlike a disconnect,
 /// that keeps the flights waiting for their upload.
 #[tauri::command]
@@ -1188,6 +1217,15 @@ mod tests {
         };
         let items = vec![Item { player: "Pilot".into(), state: ItemState::Pending, session }];
         (Queue { items, ..Default::default() }, id)
+    }
+
+    #[test]
+    fn supporters_and_maintainers_get_the_supporter_looks() {
+        let account = |json: &str| Account::from(serde_json::from_str::<Me>(json).unwrap());
+        assert!(!account(r#"{ "id": "1", "username": "a" }"#).supporter);
+        assert!(!account(r#"{ "id": "1", "username": "a", "supporter": false, "maintainer": false, "supporterTier": 0 }"#).supporter);
+        assert!(account(r#"{ "id": "1", "username": "a", "supporter": true, "supporterTier": 1 }"#).supporter);
+        assert!(account(r#"{ "id": "1", "username": "a", "maintainer": true }"#).supporter);
     }
 
     /// Answers in the shape Fleetyards sends (`results` of fleetyards/fleetyards#6827).

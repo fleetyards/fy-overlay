@@ -159,7 +159,7 @@ async function addTheirs() {
 ul { margin: 0; padding: 0; list-style: none; }
 li { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 6px 0; border-top: 1px solid var(--color-edge-faint); }
 .kind { position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; color: var(--color-gray-light); border-radius: 7px; }
-.kind:hover { background: rgb(122 130 136 / 0.12); }
+.kind:hover { background: color-mix(in srgb, var(--color-gray-light) 12%, transparent); }
 .kind:focus-within { outline: 2px solid var(--color-primary); }
 li.on .kind { color: var(--color-primary-tint); }
 .kind select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }

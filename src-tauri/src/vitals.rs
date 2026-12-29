@@ -627,6 +627,9 @@ pub fn start(app: &AppHandle) {
 
 /// Connection state from the telemetry client.
 pub fn status(status: &TelemetryStatus) {
+    if status.state != "connected" {
+        crate::theme::ship(None);
+    }
     let game = status.state != "no-game";
     if with(|s| std::mem::replace(&mut s.game, game) != game) == Some(true) {
         if let Some(h) = HUD.get() {
@@ -749,6 +752,7 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
             s.dirty = true;
         }
     });
+    crate::theme::ship(with(|s| s.vitals.ship.as_ref().map(|sh| sh.class_name.clone())).flatten().as_deref());
 }
 
 fn scale_at(app: &AppHandle, x: i32, y: i32) -> f64 {

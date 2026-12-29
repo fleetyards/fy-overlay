@@ -4,6 +4,7 @@
 import { computed, useTemplateRef } from "vue";
 import { faMinus, faPlus } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
+import HudPlate from "./HudPlate.vue";
 import { STEP, type useHudWindow } from "../lib/hudWindow";
 import type { Level } from "../lib/ship";
 
@@ -52,7 +53,7 @@ const CORNERS = [
       <div v-for="c in CORNERS" :key="c.name" class="hud__corner" :class="`hud__corner--${c.name}`" title="Pull to size" @pointerdown="pull($event, c.left, c.top)" />
     </template>
 
-    <div v-if="!empty" class="plate" :class="level && `plate--${level}`"><slot /></div>
+    <HudPlate v-if="!empty" :level="level" :list="roomy"><slot /></HudPlate>
   </div>
 </template>
 
@@ -72,7 +73,6 @@ const CORNERS = [
 .hud--focused { border-color: var(--hud-bar); }
 /* No see-through windows on this desktop: square, and no black gap around the frame. */
 .opaque .hud { border-radius: 0; background: rgb(18 20 23); }
-.opaque .plate { border-radius: 0; }
 .hud__move { flex: none; display: grid; gap: 4px; padding: 7px 18px; }
 .hud__corner { position: absolute; z-index: 1; width: 18px; height: 18px; touch-action: none; }
 .hud__corner::after { content: ""; position: absolute; inset: -1px; border: 0 solid var(--hud-ink); }
@@ -97,35 +97,11 @@ const CORNERS = [
 .hud__pct:hover { background: rgb(122 130 136 / 0.35); }
 .hud__step:disabled { opacity: 0.4; cursor: default; }
 .hud__step .fa-icon { font-size: 10px; }
-.hud__done { padding: 6px 12px; color: #fff; background: #3071a9; border: 0; border-radius: 8px; cursor: pointer; }
-.hud__done:hover { background: #245682; }
+.hud__done { padding: 6px 12px; color: var(--color-on-primary); background: var(--color-tab); border: 0; border-radius: 8px; cursor: pointer; }
+.hud__done:hover { background: color-mix(in srgb, var(--color-tab) 80%, #000); }
 .hud__done:focus-visible,
 .hud__step:focus-visible,
 .hud__pct:focus-visible { outline: 2px solid var(--hud-ink); }
 
-.plate {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 16px 14px 15px;
-  background: rgb(18 20 23 / 0.84);
-  border: 1px solid rgb(122 130 136 / 0.45);
-  border-radius: 12px;
-}
 .hud--from-top .plate { flex-direction: column-reverse; }
-.plate::before,
-.plate::after {
-  content: "";
-  position: absolute;
-  inset: -1px 12% auto;
-  height: 3px;
-  background: var(--hud-cap);
-  border-radius: 0 0 3px 3px;
-}
-.plate::after { inset: auto 12% -1px; border-radius: 3px 3px 0 0; }
-.plate--warn::before,
-.plate--warn::after { background: var(--hud-warn); }
-.plate--bad::before,
-.plate--bad::after { background: var(--hud-bad); }
 </style>

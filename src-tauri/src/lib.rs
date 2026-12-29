@@ -21,6 +21,7 @@ mod starmap;
 mod startup;
 mod sync;
 mod telemetry;
+mod theme;
 mod update;
 mod vitals;
 mod window;
@@ -152,6 +153,7 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             hotkey::hotkey_desktop_setup,
             sync::sync_status,
+            sync::sync_account,
             sync::sync_connect,
             sync::sync_disconnect,
             sync::sync_set_settings,
@@ -209,6 +211,8 @@ pub fn run() {
             inspector::telemetry_set_recording,
             inspector::telemetry_open_recordings,
             telemetry::telemetry_set_passphrase,
+            theme::theme_get,
+            theme::theme_set,
             update::update_status,
             update::update_install,
             update::update_check,
@@ -244,6 +248,7 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             linux::watch_transparent(app.handle());
             only.listen(app.handle());
+            theme::start(app.handle());
             if !startup::quiet() {
                 window::open(app.handle(), None);
             }
