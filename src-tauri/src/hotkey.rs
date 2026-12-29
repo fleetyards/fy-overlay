@@ -1,5 +1,5 @@
 //! The overlay's hotkeys: one opens the quick search, one unlocks the vitals
-//! HUD to move and size it. How a key reaches the overlay while the game has the
+//! HUD to move and size it, one marks a place, one answers beacons. How a key reaches the overlay while the game has the
 //! focus differs: a low-level keyboard hook on Windows (hotkey/windows.rs), a
 //! key grab and the desktop's shortcut portal on Linux (hotkey/linux.rs).
 //!
@@ -7,6 +7,8 @@
 //! and Alt are all bound in game (crouch, sprint, free look), so holding one
 //! for a chord already triggers the game action. Insert has no binding in
 //! Star Citizen's defaultProfile.xml. The HUD key defaults to Home, next to it.
+//! The marker key types into the game's chat, so it has no default, and
+//! neither has the beacon key, which promises somebody help.
 
 use std::fs;
 use std::path::PathBuf;
@@ -21,7 +23,9 @@ use tauri::{AppHandle, Emitter};
 #[cfg_attr(not(windows), path = "hotkey/linux.rs")]
 mod sys;
 #[cfg(windows)]
-pub use sys::{is_foreground, take_focus};
+pub use sys::{Typing, OWN_KEYS};
+#[cfg(windows)]
+pub use sys::{game_in_front, is_foreground, take_focus};
 #[cfg(target_os = "linux")]
 pub use sys::*;
 
@@ -55,10 +59,14 @@ pub enum Action {
     Search,
     /// Unlocks the vitals HUD to move and size it, or locks it again.
     Hud,
+    /// Saves a marker where the player is, or finds the way to the one guided to.
+    Mark,
+    /// Answers the beacon on the HUD, or opens the beacons.
+    Beacon,
 }
 
 impl Action {
-    pub const ALL: [Action; 2] = [Action::Search, Action::Hud];
+    pub const ALL: [Action; COUNT] = [Action::Search, Action::Hud, Action::Mark, Action::Beacon];
 
     pub(crate) fn index(self) -> usize {
         self as usize
@@ -68,16 +76,22 @@ impl Action {
         match self {
             Action::Search => "hotkey.json",
             Action::Hud => "hud-hotkey.json",
+            Action::Mark => "marker-hotkey.json",
+            Action::Beacon => "beacon-hotkey.json",
         }
     }
 
-    fn default_key(self) -> Hotkey {
+    fn default_key(self) -> Option<Hotkey> {
         match self {
-            Action::Search => Hotkey::default(),
-            Action::Hud => Hotkey { vk: 0x24, label: "Home".into(), ..Hotkey::default() },
+            Action::Search => Some(Hotkey::default()),
+            Action::Hud => Some(Hotkey { vk: 0x24, label: "Home".into(), ..Hotkey::default() }),
+            Action::Mark | Action::Beacon => None,
         }
     }
 }
+
+/// How many hotkeys there are.
+pub(crate) const COUNT: usize = 4;
 
 const CTRL: u32 = 1;
 const SHIFT: u32 = 2;
@@ -112,19 +126,19 @@ impl Slot {
 }
 
 /// By [`Action::index`].
-pub(crate) static SLOTS: [Slot; 2] = [Slot::new(0x2D), Slot::new(0x24)];
+pub(crate) static SLOTS: [Slot; COUNT] = [Slot::new(0x2D), Slot::new(0x24), Slot::new(0), Slot::new(0)];
 /// While the settings ask for a new key, the hook lets every key through.
 static CAPTURING: AtomicBool = AtomicBool::new(false);
 /// The hook only signals this channel: Windows silently removes a low-level
 /// hook whose callback is ever too slow, so the action runs elsewhere.
 static PRESSED: OnceLock<Mutex<Sender<Action>>> = OnceLock::new();
-static CURRENT: Mutex<[Option<Hotkey>; 2]> = Mutex::new([None, None]);
+static CURRENT: Mutex<[Option<Hotkey>; COUNT]> = Mutex::new([const { None }; COUNT]);
 
 fn settings_file(app: &AppHandle, action: Action) -> Option<PathBuf> {
     crate::sync::file(app, true, action.file())
 }
 
-/// `None` takes the key away; only the HUD can be without one.
+/// `None` takes the key away; only the quick search needs one.
 fn apply(action: Action, key: Option<&Hotkey>) {
     let slot = &SLOTS[action.index()];
     slot.vk.store(key.map_or(0, |k| k.vk), Ordering::Relaxed);
@@ -156,13 +170,13 @@ fn is_new_press(was_held: bool, last: u32, now: u32) -> bool {
     !was_held || now.wrapping_sub(last) > REPEAT_MS
 }
 
-/// What a key file holds: a key, or `null` for none (the HUD only).
+/// What a key file holds: a key, or `null` for none (not the quick search).
 fn load(app: &AppHandle, action: Action) -> Option<Hotkey> {
     let saved = settings_file(app, action).and_then(|f| fs::read_to_string(f).ok());
     match saved.and_then(|s| serde_json::from_str::<Option<Hotkey>>(&s).ok()) {
-        Some(None) if action == Action::Hud => None,
+        Some(None) if action != Action::Search => None,
         Some(Some(key)) => Some(key),
-        _ => Some(action.default_key()),
+        _ => action.default_key(),
     }
 }
 
@@ -183,6 +197,11 @@ pub fn install(app: &AppHandle) {
                 }
                 // Can create the HUD window, so not on the main thread.
                 Action::Hud => crate::vitals::hotkey(&handle),
+                // Takes a second; the other keys go on working.
+                Action::Mark => {
+                    std::thread::spawn(move || crate::markers::hotkey(&handle));
+                }
+                Action::Beacon => crate::beacons::hotkey(&handle),
             }
         }
     });
@@ -209,8 +228,8 @@ pub fn capture_hotkey(active: bool) {
     CAPTURING.store(active, Ordering::Relaxed);
 }
 
-/// Sets the key for `action` (the quick search without one); `None` takes the
-/// HUD's away.
+/// Sets the key for `action` (the quick search without one); `None` takes it
+/// away.
 #[tauri::command]
 pub fn set_hotkey(app: AppHandle, hotkey: Option<Hotkey>, action: Option<Action>) -> Result<Option<Hotkey>, String> {
     let action = action.unwrap_or_default();
@@ -219,7 +238,7 @@ pub fn set_hotkey(app: AppHandle, hotkey: Option<Hotkey>, action: Option<Action>
         None if action == Action::Search => return Err("the quick search needs a key".into()),
         Some(k) if k.vk == 0 || k.vk > 0xFE || !sys::supported(k.vk) => return Err("unsupported key".into()),
         Some(k) if action_for(k.vk).is_some_and(|a| a != action) => {
-            return Err(format!("{} is already the key for the other shortcut", k.label));
+            return Err(format!("{} is already the key for another shortcut", k.label));
         }
         _ => {}
     }

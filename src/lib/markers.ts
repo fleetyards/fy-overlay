@@ -1,0 +1,159 @@
+// The markers, as src-tauri/src/markers.rs keeps them.
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import {
+  faBoxOpen,
+  faGem,
+  faHouse,
+  faLocationDot,
+  faMountain,
+  faShuttleSpace,
+  faTriangleExclamation,
+  faUsers,
+  type IconDefinition,
+} from "@fortawesome/free-solid-svg-icons";
+
+export const KINDS: Record<string, { title: string; icon: IconDefinition }> = {
+  spot: { title: "Place", icon: faLocationDot },
+  ship: { title: "Ship", icon: faShuttleSpace },
+  cave: { title: "Cave", icon: faMountain },
+  outpost: { title: "Outpost", icon: faHouse },
+  wreck: { title: "Wreck or loot", icon: faBoxOpen },
+  resource: { title: "Resources", icon: faGem },
+  danger: { title: "Danger", icon: faTriangleExclamation },
+  meeting: { title: "Meeting point", icon: faUsers },
+};
+export const kindOf = (kind: string) => KINDS[kind] ?? KINDS.spot;
+
+export interface Marker {
+  id: string;
+  name: string;
+  note: string;
+  kind: string;
+  near: string | null;
+  shared: boolean;
+  spot: { system: string; body: string | null; at: string; pos: [number, number, number] };
+}
+
+// Mirrors Way in src-tauri/src/markers/geo.rs; distances in metres.
+export type Way =
+  | { step: "system"; system: string }
+  | { step: "body"; body: string; distance: number }
+  | { step: "ground"; distance: number; bearing: number | null; up: number }
+  | { step: "space"; distance: number }
+  | { step: "there"; distance: number };
+
+export interface Guide {
+  id: string;
+  name: string;
+  kind: string;
+  near: string | null;
+  way: Way | null;
+}
+
+// Mirrors Status in src-tauri/src/markers.rs.
+export interface MarkerStatus {
+  markers: Marker[];
+  guiding: string | null;
+  guide: Guide | null;
+  fix: { at: string; near: string | null } | null;
+  state: "idle" | "typing" | "waiting";
+  problem: string | null;
+  problemAt: string | null;
+  heading: number | null;
+  types: boolean;
+}
+
+const SYSTEMS: Record<string, string> = { stanton: "Stanton", pyro: "Pyro", nyx: "Nyx" };
+export const systemName = (id: string) => SYSTEMS[id] ?? id;
+
+export function distance(metres: number): string {
+  if (metres < 1000) return `${Math.round(metres / 10) * 10} m`;
+  const km = metres / 1000;
+  if (km < 20) return `${km.toFixed(1)} km`;
+  if (km < 1e5) return `${Math.round(km).toLocaleString("en")} km`;
+  return km < 1e6 ? `${Math.round(km / 1000)} Mm` : `${(km / 1e6).toFixed(1)} Gm`;
+}
+
+export const degrees = (d: number) => `${String(Math.round(d) % 360).padStart(3, "0")}°`;
+
+/** How far to turn, −180 to 180: to the right is positive. */
+export const turn = (heading: number, bearing: number) => ((bearing - heading + 540) % 360) - 180;
+
+/** What to do next, in words. */
+export function step(way: Way | null): string {
+  switch (way?.step) {
+    case "system":
+      return `Go to the ${systemName(way.system)} system`;
+    case "body":
+      return `Travel to ${way.body}`;
+    case "ground":
+      return distance(way.distance);
+    case "space":
+      return `${distance(way.distance)} away, in space`;
+    case "there":
+      return "You're there";
+    default:
+      return "Where are you?";
+  }
+}
+
+/** Above or below, when it matters. */
+export const climb = (up: number) => (Math.abs(up) < 200 ? "" : `${distance(Math.abs(up))} ${up > 0 ? "higher" : "lower"}`);
+
+export function ago(at: string, now: number): string {
+  const min = Math.floor(Math.max(0, now - new Date(at).getTime()) / 60_000);
+  if (min < 1) return "just now";
+  return min < 60 ? `${min} min ago` : `${Math.floor(min / 60)} h ago`;
+}
+
+export function useMarkers() {
+  const status = ref<MarkerStatus | null>(null);
+  const heading = ref<number | null>(null);
+  const error = ref<string | null>(null);
+  const markers = computed(() => status.value?.markers ?? []);
+  const unlisten: UnlistenFn[] = [];
+
+  function take(s: MarkerStatus) {
+    status.value = s;
+    heading.value = s.heading;
+  }
+  async function run<T>(cmd: string, args?: Record<string, unknown>): Promise<T | undefined> {
+    error.value = null;
+    try {
+      return await invoke<T>(cmd, args);
+    } catch (e) {
+      error.value = String(e);
+    }
+  }
+  async function call(cmd: string, args?: Record<string, unknown>) {
+    const s = await run<MarkerStatus>(cmd, args);
+    if (s) take(s);
+    return !!s;
+  }
+
+  onMounted(async () => {
+    unlisten.push(await listen<MarkerStatus>("markers", (e) => take(e.payload)));
+    unlisten.push(await listen<number | null>("markers-heading", (e) => (heading.value = e.payload)));
+    await call("markers_list");
+  });
+  onUnmounted(() => unlisten.forEach((u) => u()));
+
+  return {
+    status,
+    markers,
+    heading,
+    error,
+    wait: (save: boolean) => run("markers_wait", { save }),
+    stopWaiting: () => run("markers_stop_waiting"),
+    edit: (m: Marker, change: Partial<Marker>) => {
+      const { id, name, note, kind } = { ...m, ...change };
+      return call("markers_edit", { id, name, note, kind });
+    },
+    remove: (id: string) => call("markers_remove", { id }),
+    guide: (id: string | null) => call("markers_guide", { id }),
+    code: (id: string) => run<string>("markers_code", { id }),
+    add: (code: string) => call("markers_import", { code }),
+  };
+}

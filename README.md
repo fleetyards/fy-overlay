@@ -5,6 +5,9 @@ Connects Star Citizen to your [Fleetyards](https://fleetyards.net) hangar and yo
 - **Sync:** your flights land in the log of your hangar ships by themselves, and Fleetyards knows where you left each ship.
 - **Squads:** see how everyone is doing while you play: health, ship, hull, shields, who is downed and who is under fire.
 - **Vitals HUD:** the same for yourself, on top of the game.
+- **Beacons:** call your squad, fleets and friends for help, with a reward if you like, and answer theirs.
+- **Markers:** save a place in game, find your way back to it, and share it with a code.
+- **Map:** Stanton, Pyro and Nyx in 3D, with you, your squad, open beacons and your markers on it.
 - **Quick search:** look up items and ships in game, and compare two side by side.
 
 ![The squad page](docs/images/squad.png)
@@ -12,7 +15,8 @@ Connects Star Citizen to your [Fleetyards](https://fleetyards.net) hangar and yo
 An unofficial fan project, for Windows and Linux (X11 and Wayland).
 
 The overlay is a separate window. It never reads the game's memory and never injects into it: live data comes from
-the local telemetry service Star Citizen offers itself, and only once you enable it. In game, use borderless windowed mode so the window can draw on top.
+the local telemetry service Star Citizen offers itself, and only once you enable it. It sends keys to the game in one case only:
+when you press the [marker key](#markers-preview), which you have to set first. In game, use borderless windowed mode so the window can draw on top.
 
 ## Game sync (preview)
 
@@ -135,6 +139,70 @@ overlay keeps a copy, so the search also works offline. The key can be changed u
 **Quick search**; prefer one without Ctrl/Shift/Alt, as those are bound in game.
 
 ![The quick search comparing two ship guns](docs/images/search.png)
+
+## Beacons (preview)
+
+<img src="docs/images/hud-beacon.png" alt="The HUD with a new beacon: who needs medical help, the reward, the place and the note" width="280" align="right">
+
+Out of fuel, bleeding out, or a hold full of cargo and nobody to carry it? The **Beacons** page calls your squad, the fleets you pick,
+your friends on Fleetyards, or all of them. Say what you need, how many helpers, and offer a reward if you like. Fleetyards doesn't move any aUEC: you pay each other in game.
+A beacon ends when you say so, or after an hour, and you can have one at a time.
+
+A new beacon shows on the vitals HUD for 30 seconds, and as a notification when the HUD is off. Set a **beacon key** on the page to
+answer it in game with **I'm on my way**. You choose which kinds you want to hear about. While the game isn't running, look at the page.
+
+A beacon names the place you are at, unless you switch that off. With **Locate me** you can add your exact position, as for a
+[marker](#markers-preview). Only those on their way to you get it, and their HUD guides them to you. That marker goes when the beacon ends.
+You can send a helper away; they can't answer that beacon again.
+
+Beacons need a connected account. If you connected yours before they existed, update its permissions on the **Fleetyards sync** page.
+
+![The Beacons page](docs/images/beacons.png)
+
+![Your own beacon, with a helper on the way](docs/images/beacons-own.png)
+
+## Markers (preview)
+
+<img src="docs/images/hud-guide.png" alt="The HUD guiding to a marker: 12.3 km away, course 078°, 640 m higher" width="280" align="right">
+
+Save where you are, and let the vitals HUD guide you back: which system or planet to travel to first, then the
+distance, the course and how much higher or lower the place is. In a ship, an arrow shows which way to turn.
+
+Set a **marker key** on the **Markers** page. The game only tells your exact position when asked with its chat command
+`/showlocation`, so on Windows the key does that for you: it opens the chat with Enter, pastes the command, sends it, and reads the
+coordinates the game puts on the clipboard. Text you had copied is put back afterwards; anything else, like a picture, is not. Your own keys don't reach the game for that second, so they can't end up in the message.
+Don't press it while you are writing in the chat: that message would be sent. On Linux, or without the key, type
+the command yourself after choosing **Save a marker**.
+
+The game doesn't tell the overlay when you move. While you are guided, press the key again to update the way.
+Markers follow the turning of planets and moons. On a fast one, expect a place to be off by up to a few hundred metres to the east or west.
+
+The share button copies a code. Whoever adds it on their **Markers** page gets the marker with its name and note.
+Your markers stay on your computer otherwise, and need the [game connection](#game-sync-preview) but no Fleetyards account.
+
+![The Markers page](docs/images/markers.png)
+
+## Map (preview)
+
+A window for a second screen with the planets, moons, stations and outposts of Stanton, Pyro and Nyx. Open it from the tray menu, the
+**Markers** page or the **Game connection** page. Drag to turn it, scroll to zoom, double-click a place to go there, or search for it by name.
+
+- **You:** the place the game says you are at, and your quantum jump with its destination. **Follow me** keeps the map on you.
+- **Your squad:** members who share their location.
+- **Beacons:** open ones that name their place. You can answer them here too.
+- **Your markers:** one you are guided to has a line to it.
+
+The game names the place you are at, but not your exact position, so a pin stands at that place. In open space the game only names the
+system, and the map can't show you there. During a jump your position is estimated from the distance left. A marker on a planet or moon stands at the
+place it was saved near, with a dashed outline, because the ground turns; the HUD still guides you to the exact spot.
+
+The places come from Fleetyards and need no account. They are kept on your computer, so the map also opens offline after the first time.
+
+![The map of Stanton with the player, a squad member and a marker](docs/images/map.png)
+
+![The map of Nyx with an open beacon, the squad and the player on Nyx I](docs/images/map-beacons.png)
+
+![The map close to the moon Daymar, with its outposts](docs/images/map-moon.png)
 
 ## Kill on sight
 
@@ -280,6 +348,12 @@ The overlay has no analytics and no ads. This is all it sends over the internet:
   switch that off on the squad page. Where you are and the jump's destination are only sent if you switch it on.
   For a fleet event you're confirmed for, the overlay joins the squad by itself unless you switch that off,
   so the event's other confirmed members see the same.
+
+- **When you send a beacon:** what you entered, the server you're on and, unless you switch it off, the place you are at, to the squad, friends and fleets you
+  picked. Your exact position is only added if you tick it, and only those on their way get it. When you answer one, the caller and everybody else who sees the beacon
+  see your name on it. Fleetyards deletes a beacon a day after it ran out.
+
+Your markers are never sent. A code you copy contains the place, when you marked it, and the marker's name and note, not who you are.
 
 Your in-game name is never sent. The login and a pasted telemetry passphrase are kept in the
 Windows Credential Manager, or your desktop's password store on Linux, and the passphrase only goes to the game on your computer. Telemetry

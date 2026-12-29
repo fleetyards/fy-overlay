@@ -8,8 +8,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { faBurst, faDroplet, faHeartPulse, faTemperatureHalf, faTowerBroadcast, faUtensils } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./components/FaIcon.vue";
+import HudBeacon from "./components/HudBeacon.vue";
 import HudGauge from "./components/HudGauge.vue";
 import HudEvent from "./components/HudEvent.vue";
+import HudGuide from "./components/HudGuide.vue";
 import HudFrame from "./components/HudFrame.vue";
 import { useHudWindow } from "./lib/hudWindow";
 import { level, shieldLevel, shipLabel } from "./lib/ship";
@@ -137,6 +139,8 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 <template>
   <HudFrame ref="frame" :hud="hud" title="Vitals" hint="Drag it, or pull a corner to size it. Keys: arrows, + and −, Tab for the squad, Enter when done" :level="trouble">
     <HudEvent v-if="squad" :squad="squad" :now="now" />
+    <HudBeacon v-if="!waiting" :now="now" />
+    <HudGuide v-if="!waiting" :now="now" />
 
     <p v-if="waiting" class="own own--idle">{{ waiting }}</p>
     <div v-else-if="v" class="own">

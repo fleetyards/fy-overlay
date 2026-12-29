@@ -4,17 +4,20 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { faArrowsRotate, faCircleDown, faCrosshairs, faGamepad, faGear, faHeartPulse, faMagnifyingGlass, faUserGroup } from "@fortawesome/free-solid-svg-icons";
+import { faArrowsRotate, faBullhorn, faCircleDown, faCrosshairs, faGamepad, faGear, faHeartPulse, faLocationDot, faMagnifyingGlass, faUserGroup } from "@fortawesome/free-solid-svg-icons";
 import logo from "./assets/logo.png";
+import BeaconsPanel from "./components/BeaconsPanel.vue";
 import EnemiesPanel from "./components/EnemiesPanel.vue";
 import FaIcon from "./components/FaIcon.vue";
 import GamePanel from "./components/GamePanel.vue";
 import HotkeyRow from "./components/HotkeyRow.vue";
 import HudPanel from "./components/HudPanel.vue";
+import MarkersPanel from "./components/MarkersPanel.vue";
 import SettingRow from "./components/SettingRow.vue";
 import SquadPanel from "./components/SquadPanel.vue";
 import SyncPanel from "./components/SyncPanel.vue";
 import UpdatePanel from "./components/UpdatePanel.vue";
+import { useBeacons } from "./lib/beacons";
 import { openUrl } from "./lib/open";
 import { LINUX, type AppSettings } from "./lib/settings";
 import { useSync } from "./lib/sync";
@@ -23,6 +26,8 @@ import { useUpdate } from "./lib/update";
 const PAGES = [
   { id: "sync", title: "Fleetyards sync", icon: faArrowsRotate },
   { id: "squad", title: "Squad", icon: faUserGroup },
+  { id: "beacons", title: "Beacons", icon: faBullhorn },
+  { id: "markers", title: "Markers", icon: faLocationDot },
   { id: "enemies", title: "Kill on sight", icon: faCrosshairs },
   { id: "hud", title: "Vitals HUD", icon: faHeartPulse },
   { id: "game", title: "Game connection", icon: faGamepad },
@@ -38,6 +43,7 @@ const settings = ref<AppSettings | null>(null);
 const error = ref<string | null>(null);
 const { status: sync, game } = useSync();
 const update = useUpdate();
+const { status: beacons } = useBeacons();
 const content = ref<HTMLElement | null>(null);
 const unlisten: UnlistenFn[] = [];
 watch(page, () => content.value?.scrollTo(0, 0));
@@ -47,6 +53,7 @@ const waiting = computed<Partial<Record<Page, string>>>(() => {
   const s = sync.value;
   return {
     sync: s && (s.outdatedLogin || s.blocked || s.choices.length || s.suggestions.length) ? "needs a look" : undefined,
+    beacons: beacons.value?.beacons.some((b) => !b.helping && !b.declined && b.helperCount < b.helpersWanted) ? "somebody needs help" : undefined,
     game: game.value.problem ? "not connected" : undefined,
     updates: update.value?.state === "ready" ? "update ready" : undefined,
   };
@@ -85,6 +92,8 @@ onUnmounted(() => unlisten.forEach((u) => u()));
       <h1>{{ PAGES.find((p) => p.id === page)?.title }}</h1>
       <SyncPanel v-if="page === 'sync'" @open-game="page = 'game'" />
       <SquadPanel v-else-if="page === 'squad'" @open-sync="page = 'sync'" />
+      <BeaconsPanel v-else-if="page === 'beacons'" @open-sync="page = 'sync'" />
+      <MarkersPanel v-else-if="page === 'markers'" />
       <EnemiesPanel v-else-if="page === 'enemies'" @open-sync="page = 'sync'" />
       <GamePanel v-else-if="page === 'game'" />
       <template v-else-if="settings">

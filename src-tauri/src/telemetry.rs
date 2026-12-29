@@ -56,6 +56,8 @@ pub async fn run(tx: mpsc::Sender<Event>) {
         crate::inspector::status(&s);
         crate::dashboard::status(&s);
         crate::vitals::status(&s);
+        crate::markers::telemetry(&s);
+        crate::starmap::status(&s);
         if s != last {
             last = s.clone();
             let _ = tx.try_send(Event::Status(s));
@@ -274,6 +276,8 @@ async fn stream(mut client: Client, pass: Option<&str>, build: Build, port: u16,
                     crate::inspector::frame(&frame);
                     crate::dashboard::frame(&frame);
                     crate::vitals::frame(&frame);
+                    crate::markers::frame(&frame);
+                    crate::starmap::frame(&frame);
                     let out = tracker.on_frame(Utc::now(), &frame);
                     if !out.is_empty() {
                         crate::inspector::records(&out);

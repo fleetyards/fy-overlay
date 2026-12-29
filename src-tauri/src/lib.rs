@@ -1,4 +1,5 @@
 mod auth;
+mod beacons;
 mod blueprints;
 mod dashboard;
 mod data;
@@ -9,9 +10,11 @@ mod injuries;
 mod inspector;
 #[cfg(target_os = "linux")]
 mod linux;
+mod markers;
 mod notify;
 mod session;
 mod squad;
+mod starmap;
 mod startup;
 mod sync;
 mod telemetry;
@@ -163,14 +166,34 @@ pub fn run() {
             squad::squad_set_location,
             squad::events::squad_join_event,
             squad::events::squad_set_join_events,
+            beacons::beacons_status,
+            beacons::beacons_refresh,
+            beacons::beacons_here,
+            beacons::beacons_send,
+            beacons::beacons_close,
+            beacons::beacons_respond,
+            beacons::beacons_withdraw,
+            beacons::beacons_decline,
+            beacons::beacons_mute,
             enemies::enemies_list,
             enemies::enemies_add,
             enemies::enemies_set_note,
             enemies::enemies_remove,
+            markers::markers_list,
+            markers::markers_wait,
+            markers::markers_stop_waiting,
+            markers::markers_edit,
+            markers::markers_remove,
+            markers::markers_guide,
+            markers::markers_code,
+            markers::markers_import,
             dashboard::dashboard_open,
             dashboard::dashboard_snapshot,
             dashboard::dashboard_screens,
             dashboard::dashboard_full_screen,
+            starmap::map_open,
+            starmap::map_here,
+            starmap::map_places,
             holo::holo_ship,
             holo::holo_model,
             holo::holo_body,
@@ -218,13 +241,16 @@ pub fn run() {
             if !startup::quiet() {
                 window::open(app.handle(), None);
             }
+            markers::start(app.handle());
             hotkey::install(app.handle());
             inspector::start(app.handle());
             dashboard::start(app.handle());
+            starmap::start(app.handle());
             injuries::start();
             sync::start(app.handle());
             squad::start(app.handle());
             enemies::start(app.handle());
+            beacons::start(app.handle());
             vitals::start(app.handle());
             // FY_OVERLAY_DASHBOARD=1 opens the telemetry inspector at start.
             if std::env::var("FY_OVERLAY_DASHBOARD").is_ok_and(|v| v == "1") {
@@ -234,6 +260,7 @@ pub fn run() {
             let open_item = MenuItem::with_id(app, "open", "Open Fleetyards Overlay", true, None::<&str>)?;
             let show_item = MenuItem::with_id(app, "show", format!("Item search ({})", hotkey::label()), true, None::<&str>)?;
             let dashboard_item = MenuItem::with_id(app, "dashboard", "Dashboard", true, None::<&str>)?;
+            let map_item = MenuItem::with_id(app, "map", "Map", true, None::<&str>)?;
             let telemetry_item = MenuItem::with_id(app, "telemetry", "Telemetry inspector", true, None::<&str>)?;
             let vitals_item = CheckMenuItem::with_id(app, "vitals", "Vitals HUD", true, vitals::shown(), None::<&str>)?;
             let vitals_move_item = MenuItem::with_id(app, "vitals-move", "Move vitals HUD", true, None::<&str>)?;
@@ -245,6 +272,7 @@ pub fn run() {
                     &open_item,
                     &show_item,
                     &dashboard_item,
+                    &map_item,
                     &vitals_item,
                     &vitals_move_item,
                     &telemetry_item,
@@ -267,6 +295,14 @@ pub fn run() {
                         std::thread::spawn(move || {
                             if let Err(e) = dashboard::dashboard_open(app) {
                                 eprintln!("[dashboard] {e}");
+                            }
+                        });
+                    }
+                    "map" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || {
+                            if let Err(e) = starmap::map_open(app) {
+                                eprintln!("[map] {e}");
                             }
                         });
                     }
@@ -315,6 +351,7 @@ pub fn run() {
             // These are ordinary windows: they close for real and never auto-hide.
             WindowEvent::Destroyed if window.label() == inspector::WINDOW => inspector::window_closed(),
             WindowEvent::Destroyed if window.label() == dashboard::WINDOW => dashboard::window_closed(),
+            WindowEvent::Destroyed if window.label() == starmap::WINDOW => starmap::window_closed(),
             // So does the main window; a hotkey being recorded there would stay paused.
             WindowEvent::Destroyed if window.label() == window::WINDOW => hotkey::capture_hotkey(false),
             WindowEvent::Moved(_) if vitals::Part::of(window.label()).is_some() => {

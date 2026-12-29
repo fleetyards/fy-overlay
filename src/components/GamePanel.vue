@@ -60,6 +60,9 @@ async function save(value: string | null) {
     <SettingRow title="Dashboard" hint="Your flight, ship, location and vitals, live">
       <button class="btn btn--xs" @click="invoke('dashboard_open')">Open</button>
     </SettingRow>
+    <SettingRow title="Map" hint="Where you, your squad and your markers are">
+      <button class="btn btn--xs" @click="invoke('map_open')">Open</button>
+    </SettingRow>
 
     <h2>For the curious</h2>
     <SettingRow title="Telemetry inspector" hint="Everything the game sends, live. Recordings you make there stay on this computer.">

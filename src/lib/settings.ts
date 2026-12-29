@@ -23,7 +23,7 @@ export interface Hotkey {
 }
 
 // Mirrors hotkey::Action.
-export type HotkeyAction = "search" | "hud";
+export type HotkeyAction = "search" | "hud" | "mark" | "beacon";
 
 // The "hotkey" event.
 export interface HotkeyChange {
@@ -36,6 +36,8 @@ export interface DesktopShortcut {
   state: "unavailable" | "off" | "on";
   trigger: string;
   hudTrigger: string;
+  markTrigger: string;
+  beaconTrigger: string;
   configurable: boolean;
   command: string;
 }

@@ -27,7 +27,7 @@ pub use crate::linux::{is_foreground, take_focus};
 use crate::linux::{wayland, x, X};
 use crate::startup;
 
-use super::{fire, is_new_press, matches, Action, ALT, CAPTURING, CTRL, SHIFT, SLOTS};
+use super::{fire, is_new_press, matches, Action, ALT, CAPTURING, COUNT, CTRL, SHIFT, SLOTS};
 
 /// The X key symbol for a Windows virtual-key code, which is what the settings
 /// page records, and its name.
@@ -201,7 +201,7 @@ enum From {
 
 /// On Wayland one press may come both ways; it counts once.
 fn pressed(from: From, action: Action) {
-    static LAST: Mutex<[Option<(From, Instant)>; 2]> = Mutex::new([None, None]);
+    static LAST: Mutex<[Option<(From, Instant)>; COUNT]> = Mutex::new([None; COUNT]);
     let mut all = LAST.lock().unwrap();
     let last = &mut all[action.index()];
     if last.is_some_and(|(other, at)| other != from && at.elapsed() < Duration::from_millis(150)) {
@@ -236,6 +236,8 @@ fn shortcut_id(action: Action) -> &'static str {
     match action {
         Action::Search => "search",
         Action::Hud => "hud",
+        Action::Mark => "mark",
+        Action::Beacon => "beacon",
     }
 }
 
@@ -253,6 +255,10 @@ pub struct DesktopShortcut {
     trigger: String,
     /// ... and the HUD's.
     hud_trigger: String,
+    /// ... and the markers'.
+    mark_trigger: String,
+    /// ... and the beacons'.
+    beacon_trigger: String,
     /// Whether the desktop can open its settings for it.
     configurable: bool,
     /// Does the same from the desktop's own shortcut settings.
@@ -274,9 +280,9 @@ pub fn hotkey_desktop_setup() {
     ASKED.notify_one();
 }
 
-fn set(app: &AppHandle, state: &'static str, triggers: [String; 2], version: u32) {
-    let [trigger, hud_trigger] = triggers;
-    let now = DesktopShortcut { state, trigger, hud_trigger, configurable: version >= 2, command: startup::search_command() };
+fn set(app: &AppHandle, state: &'static str, triggers: [String; COUNT], version: u32) {
+    let [trigger, hud_trigger, mark_trigger, beacon_trigger] = triggers;
+    let now = DesktopShortcut { state, trigger, hud_trigger, mark_trigger, beacon_trigger, configurable: version >= 2, command: startup::search_command() };
     *DESKTOP.lock().unwrap() = Some(now.clone());
     let _ = app.emit("hotkey-desktop", now);
 }
@@ -350,6 +356,8 @@ async fn bind(app: &AppHandle) -> ashpd::Result<()> {
     let wanted = [
         NewShortcut::new(shortcut_id(Action::Search), "Open or close the item search").preferred_trigger(trigger(Action::Search).as_deref()),
         NewShortcut::new(shortcut_id(Action::Hud), "Move and size the vitals HUD").preferred_trigger(trigger(Action::Hud).as_deref()),
+        NewShortcut::new(shortcut_id(Action::Mark), "Mark a place").preferred_trigger(trigger(Action::Mark).as_deref()),
+        NewShortcut::new(shortcut_id(Action::Beacon), "Answer a beacon").preferred_trigger(trigger(Action::Beacon).as_deref()),
     ];
     let bound = portal.bind_shortcuts(&session, &wanted, None, BindShortcutsOptions::default()).await?.response()?;
     let name = |all: &[Shortcut]| {
@@ -361,7 +369,7 @@ async fn bind(app: &AppHandle) -> ashpd::Result<()> {
     set(app, "on", name(bound.shortcuts()), portal.version());
     // KDE repeats a held shortcut like a key.
     let start = Instant::now();
-    let mut held = [(false, 0u32); 2];
+    let mut held = [(false, 0u32); COUNT];
     loop {
         tokio::select! {
             press = presses.next() => match press {
