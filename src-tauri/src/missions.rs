@@ -76,6 +76,15 @@ pub struct Mission {
     details: Option<Details>,
     #[serde(skip)]
     definition: Option<Definition>,
+    /// How the game's language says "Contract Accepted".
+    #[serde(skip)]
+    accepted: String,
+}
+
+impl Mission {
+    fn new(id: String, accepted: String, text: &str, definition: Option<Definition>) -> Self {
+        Mission { id, title: title(text).into(), state: State::Active, objectives: Vec::new(), details: None, definition, accepted }
+    }
 }
 
 /// What Fleetyards knows about a contract.
@@ -202,6 +211,9 @@ struct Log {
     missions: Vec<Mission>,
     /// Of contracts nothing else is known of yet.
     definitions: HashMap<String, Definition>,
+    /// What was said about contracts not known to be accepted, and how. Only in
+    /// other languages: English says which are.
+    said: HashMap<String, (String, String)>,
     path: Option<PathBuf>,
     /// How far it is read.
     read: u64,
@@ -225,16 +237,19 @@ impl Log {
         self.version += 1;
         match line {
             Line::Defined { mission, definition } => {
-                match self.mission(&mission) {
-                    Some(m) => m.definition = Some(definition),
-                    None => drop(self.definitions.insert(mission, definition)),
-                };
+                if let Some(m) = self.mission(&mission) {
+                    m.definition = Some(definition);
+                } else if let Some((what, text)) = self.said.remove(&mission) {
+                    self.missions.push(Mission::new(mission, what, &text, Some(definition)));
+                } else {
+                    self.definitions.insert(mission, definition);
+                }
             }
             Line::Told { mission, objective: None, what, text } => {
                 if let Some(m) = self.mission(&mission) {
                     // Accepted again after a reconnect: what there is to do is
-                    // told again too. Its end comes after the line that ends it.
-                    if m.state == State::Active {
+                    // told again too.
+                    if m.state == State::Active && m.accepted == what {
                         m.objectives.clear();
                     }
                     return;
@@ -243,20 +258,32 @@ impl Log {
                 // contract has markers.
                 let definition = self.definitions.remove(&mission);
                 if what == "Contract Accepted" || definition.is_some() {
-                    self.missions.push(Mission { id: mission, title: title(&text).into(), state: State::Active, objectives: Vec::new(), details: None, definition });
+                    self.missions.push(Mission::new(mission, what, &text, definition));
+                } else if !what.starts_with("Contract ") {
+                    self.said.insert(mission, (what, text));
                 }
             }
             Line::Told { mission, objective: Some(id), what, text } => {
                 let Some(m) = self.mission(&mission) else { return };
+                let over = match what.as_str() {
+                    "Objective Complete" => Some(State::Completed),
+                    "Objective Failed" => Some(State::Failed),
+                    "Objective Withdrawn" => Some(State::Withdrawn),
+                    _ => None,
+                };
                 let room = m.objectives.len() < MAX_OBJECTIVES;
                 match m.objectives.iter_mut().find(|o| o.id == id) {
-                    Some(o) if o.text.is_empty() => o.text = text,
-                    // The second time it is over, in any language.
-                    Some(o) if o.state == State::Active && what != "New Objective" => {
-                        o.state = if what == "Objective Withdrawn" { State::Withdrawn } else { State::Completed };
+                    Some(o) => {
+                        let again = !o.text.is_empty();
+                        if !again {
+                            o.text = text;
+                        }
+                        if o.state == State::Active {
+                            // The second time it is over, in any language.
+                            o.state = over.unwrap_or(if again && what != "New Objective" { State::Completed } else { State::Active });
+                        }
                     }
-                    Some(_) => {}
-                    None if room => m.objectives.push(Objective { id, text, state: State::Active }),
+                    None if room => m.objectives.push(Objective { id, text, state: over.unwrap_or(State::Active) }),
                     None => {}
                 }
             }
@@ -277,6 +304,7 @@ impl Log {
             }
             Line::LeftServer => {
                 self.definitions.clear();
+                self.said.clear();
                 self.missions.retain(|m| m.state != State::Active);
             }
         }
@@ -410,7 +438,8 @@ async fn look_up(definition: &Definition) -> Looked {
             Ok(entry) if entry.sc_ref.eq_ignore_ascii_case(&definition.id) => return Looked::Found(entry.details(&auth::site())),
             // One of the same name.
             Ok(_) => {}
-            Err(_) => return Looked::Unknown,
+            Err(e) if e.is_decode() => return Looked::Unknown,
+            Err(_) => return Looked::Failed(Instant::now()),
         }
     }
     Looked::Unknown
@@ -438,16 +467,30 @@ async fn complete(looked: &mut HashMap<String, Looked>) {
     }
 }
 
+fn ticks() -> tokio::time::Interval {
+    let mut tick = tokio::time::interval(POLL);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    tick
+}
+
+/// The dashboard is the only one to show them.
 pub fn start() {
     tauri::async_runtime::spawn(async {
-        let mut tick = tokio::time::interval(POLL);
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut tick = ticks();
+        loop {
+            tick.tick().await;
+            if crate::dashboard::busy() {
+                tauri::async_runtime::spawn_blocking(poll).await.ok();
+            }
+        }
+    });
+    // On its own, so that a slow Fleetyards doesn't hold up the log.
+    tauri::async_runtime::spawn(async {
+        let mut tick = ticks();
         let mut looked = HashMap::new();
         loop {
             tick.tick().await;
-            // The dashboard is the only one to show them.
             if crate::dashboard::busy() {
-                tauri::async_runtime::spawn_blocking(poll).await.ok();
                 complete(&mut looked).await;
             }
         }
@@ -507,6 +550,8 @@ mod tests {
     #[test]
     fn other_languages_work_through_the_marker() {
         assert_eq!(read(&[marker(), told("Auftrag angenommen: Nachschub zerstören", "")]).shown()[0].title, "Nachschub zerstören");
+        // The marker can be late.
+        assert_eq!(read(&[told("Auftrag angenommen: Nachschub zerstören", ""), marker()]).shown()[0].title, "Nachschub zerstören");
         // Offered, not accepted.
         assert!(read(&[told("Contract Available: Rental Offer", "")]).shown().is_empty());
     }
@@ -519,6 +564,11 @@ mod tests {
         assert_eq!(state("Ziel erreicht: Go there"), State::Completed);
         assert_eq!(state("Objective Withdrawn: Go there"), State::Withdrawn);
         assert_eq!(state("New Objective: Go there"), State::Active);
+        assert_eq!(state("Objective Failed: Go there"), State::Failed);
+        let late = read(&[marker(), told("Contract Accepted: Work", ""), told("Objective Complete: Go there", GOAL)]);
+        assert_eq!(late.shown()[0].objectives[0].state, State::Completed);
+        // Other news about the contract change nothing.
+        assert_eq!(read(&[start.clone(), told("Contract Updated: Work", "")]).shown()[0].objectives.len(), 1);
         // After a reconnect everything is told again, under new ids.
         let again = read(&[start.clone(), told("Contract Accepted: Work", ""), told("New Objective: Go there", "new")]);
         assert_eq!(again.shown()[0].objectives.len(), 1);
