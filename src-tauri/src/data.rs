@@ -141,3 +141,76 @@ pub async fn load_data(app: AppHandle, channel: String) -> Result<Loaded, String
 pub fn data_source() -> String {
     base()
 }
+
+/// "5.0.0-ptu.13459838" as (5, 0, 0, 13459838), to compare builds.
+fn version_key(game_version: &str) -> Option<(u32, u32, u32, u64)> {
+    let (version, build) = game_version.rsplit_once('.')?;
+    let mut parts = version.split('-').next()?.split('.').map(|p| p.parse().ok());
+    Some((parts.next()??, parts.next()??, parts.next()??, build.parse().ok()?))
+}
+
+/// Fleetyards keeps the last PTU dump when the PTU closes; by then LIVE has the
+/// same or a newer build. So the PTU counts as open only while its build is
+/// newer than LIVE's. Without LIVE's version there is no telling, so it stays.
+fn ptu_is_open(live: Option<&Manifest>, ptu: Option<&Manifest>) -> bool {
+    let Some(ptu) = ptu else { return false };
+    let Some(live) = live else { return true };
+    match (version_key(&ptu.game_version), version_key(&live.game_version)) {
+        (Some(p), Some(l)) => p > l,
+        _ => ptu.game_version != live.game_version,
+    }
+}
+
+/// The channel's manifest, else the cached one.
+async fn manifest(app: &AppHandle, channel: &str) -> Option<Manifest> {
+    let network = async {
+        let bytes = fetch(&base(), &format!("{channel}/manifest.json")).await.ok()?;
+        serde_json::from_slice::<Manifest>(&bytes).ok()
+    };
+    match network.await {
+        Some(m) => Some(m),
+        None => read_cache(&cache_dir(app, channel).ok()?).map(|(m, _)| m),
+    }
+}
+
+/// Whether the PTU is open, from the manifests alone.
+#[tauri::command]
+pub async fn ptu_available(app: AppHandle) -> bool {
+    let (live, ptu) = tokio::join!(manifest(&app, "live"), manifest(&app, "ptu"));
+    ptu_is_open(live.as_ref(), ptu.as_ref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn m(game_version: &str) -> Manifest {
+        Manifest {
+            schema: SCHEMA,
+            channel: String::new(),
+            game_version: game_version.into(),
+            generated_at: String::new(),
+            file: String::new(),
+            sha256: String::new(),
+            count: 0,
+        }
+    }
+
+    #[test]
+    fn reads_versions() {
+        assert_eq!(version_key("5.0.0-ptu.13459838"), Some((5, 0, 0, 13459838)));
+        assert_eq!(version_key("4.10.2-live.1"), Some((4, 10, 2, 1)));
+        assert_eq!(version_key("nonsense"), None);
+    }
+
+    #[test]
+    fn ptu_is_open_only_ahead_of_live() {
+        let live = m("5.0.0-live.13468618");
+        assert!(!ptu_is_open(Some(&live), Some(&m("5.0.0-ptu.13459838"))));
+        assert!(!ptu_is_open(Some(&live), Some(&m("5.0.0-ptu.13468618"))));
+        assert!(ptu_is_open(Some(&live), Some(&m("5.0.0-ptu.13470000"))));
+        assert!(ptu_is_open(Some(&live), Some(&m("5.1.0-ptu.100"))));
+        assert!(!ptu_is_open(Some(&live), None));
+        assert!(ptu_is_open(None, Some(&m("5.0.0-ptu.1"))));
+    }
+}

@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import type Fuse from "fuse.js";
-import { compareGroup, loadDataset, type Channel, type Dataset, type Item } from "./lib/data";
+import { compareGroup, loadDataset, ptuAvailable, type Channel, type Dataset, type Item } from "./lib/data";
 import { buildIndex, search } from "./lib/search";
 import { faCrosshairs, faGear, faMagnifyingGlass, faRightLeft, faThumbtack, faUserGroup, faXmark } from "@fortawesome/free-solid-svg-icons";
 import logo from "./assets/logo.png";
@@ -196,6 +196,17 @@ function scrollToCursor() {
   nextTick(() => document.querySelector(".result.active")?.scrollIntoView({ block: "nearest" }));
 }
 
+// The PTU toggle only shows while the PTU is open. Checked at start and, at most
+// every few minutes, when the overlay is shown.
+const ptuOpen = ref(false);
+const PTU_CHECK_MS = 10 * 60 * 1000;
+let ptuCheckedAt = 0;
+async function checkPtu() {
+  ptuCheckedAt = Date.now();
+  ptuOpen.value = await ptuAvailable().catch(() => ptuOpen.value);
+  if (!ptuOpen.value && channel.value === "ptu") setChannel("live");
+}
+
 function setChannel(c: Channel) {
   if (channel.value === c) return;
   channel.value = c;
@@ -219,6 +230,7 @@ onMounted(async () => {
     if (e.payload.action === "search" && e.payload.hotkey) hotkey.value = e.payload.hotkey;
   });
   await listen("overlay-shown", () => {
+    if (Date.now() - ptuCheckedAt > PTU_CHECK_MS) checkPtu();
     input.value?.focus();
     input.value?.select();
   });
@@ -226,7 +238,10 @@ onMounted(async () => {
   // Shell border (2px top + bottom) plus the header.
   barHeight.value = (header.value?.offsetHeight ?? 83) + 4;
   await applyExpanded(expanded.value);
-  load();
+  // A saved PTU choice falls back to LIVE once the PTU has closed.
+  if (channel.value === "ptu") await checkPtu();
+  else checkPtu();
+  if (!loading.value) load();
 });
 
 const generated = computed(() => {
@@ -254,7 +269,7 @@ const generated = computed(() => {
           <FaIcon :icon="faXmark" />
         </button>
       </div>
-      <div class="segmented" :class="{ 'segmented--warning': channel === 'ptu' }" :style="{ '--seg-index': channel === 'ptu' ? 1 : 0 }">
+      <div v-if="ptuOpen || channel === 'ptu'" class="segmented" :class="{ 'segmented--warning': channel === 'ptu' }" :style="{ '--seg-index': channel === 'ptu' ? 1 : 0 }">
         <span class="segmented__thumb" />
         <button :class="{ on: channel === 'live' }" @click="setChannel('live')">LIVE</button>
         <button :class="{ on: channel === 'ptu' }" @click="setChannel('ptu')">PTU</button>

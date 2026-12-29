@@ -135,6 +135,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             data::load_data,
             data::data_source,
+            data::ptu_available,
             set_pinned,
             search_open,
             hotkey::get_hotkey,

@@ -117,6 +117,7 @@ itself** in their options makes them turn.
 
 Press **Insert** in game and type an item or ship name. You see its stats and can
 compare two side by side. The data comes from Fleetyards' LIVE and PTU exports; the
+LIVE/PTU toggle only shows while the PTU is open (its build is newer than LIVE's). The
 overlay keeps a copy, so the search also works offline. The key can be changed under
 **Quick search**; prefer one without Ctrl/Shift/Alt, as those are bound in game.
 
