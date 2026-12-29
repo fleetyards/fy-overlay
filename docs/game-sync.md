@@ -13,6 +13,7 @@ This file is the exact contract the overlay implements.
 | `src-tauri/src/telemetry.rs` | Finds `StarCitizen.exe` and tries the ports it listens on: first `grpc.client.server.port` from the channel's `user.cfg`, then 2942 (the 5.0 default), then the others. Sends the passphrase 5.0.205+ asks for (see below). It reads the game version from `<channel>/build_manifest.id`. `FY_OVERLAY_TELEMETRY=host:port` skips the process lookup. |
 | `src-tauri/src/inspector.rs`, `src/TelemetryDashboard.vue` | The telemetry inspector (tray → Telemetry inspector): every section live, the event log, the sync records, **Record** to JSON Lines. |
 | `src-tauri/src/dashboard.rs`, `src/Dashboard.vue` | The dashboard (tray → Dashboard): flight, ship, quantum travel, weapons, location and vitals. Nothing from it is uploaded. |
+| `src-tauri/src/contracts.rs`, `src/components/FleetContracts.vue` | The dashboard's fleet contracts: `GET /v1/fleets/my`, then each fleet's `/contracts`, every two minutes while the panel is there. Read only. |
 | `src/lib/board.ts`, `src/components/PanelBoard.vue` | The dashboard's layout and its edit mode. It is kept in the window's local storage. |
 | `src-tauri/src/holo.rs`, `src/components/ShipHolo.vue` | The hologram on the dashboard: finds the ship by its class name in the item data, loads its 3D model from `GET /v1/models/{slug}` and keeps the last 20 in the cache. |
 | `src-tauri/src/outfit.rs`, `src/components/BodyHolo.vue` | The armour on the player's hologram: follows what `Game.log` puts on and takes off, finds each piece by its class name (`scKey` in the item data, else the slug's ending, else the name an installed `global.ini` gives it) and loads its model from `GET /v1/equipment/{slug}`. |
@@ -77,10 +78,10 @@ The overlay is a first-party OAuth application on Fleetyards, defined in
 - **Redirect URI:** registered as `http://127.0.0.1/callback`. The overlay listens
   on a free port and sends `http://127.0.0.1:<port>/callback`; Fleetyards ignores
   the port of a loopback IP redirect (RFC 8252, 7.3).
-- **Scopes:** `public profile:read hangar:read hangar:write game:write game:wallet game:contract game:live game:enemies game:beacons`.
+- **Scopes:** `public profile:read hangar:read hangar:write game:write game:wallet game:contract game:live game:enemies game:beacons fleet:read`.
   Asking for a scope the application doesn't have is refused, so Fleetyards has to
   know a new scope before an overlay that asks for it is released. `hangar:write` is
-  for "Add as in-game ship", `game:live` for squads, `game:enemies` for the kill-on-sight list, `game:beacons` for beacons. Older logins lack some of them;
+  for "Add as in-game ship", `game:live` for squads, `game:enemies` for the kill-on-sight list, `game:beacons` for beacons, `fleet:read` for the fleet contracts on the dashboard. Older logins lack some of them;
   the sync page offers to update them, which is a second login without a
   disconnect, so the queue is kept.
 - **Endpoints used:** `GET /oauth/authorize`, `POST /oauth/token` (authorization_code, refresh_token), `POST /oauth/revoke`.

@@ -2,7 +2,7 @@
 
 Stands in for the parts of Fleetyards squads and beacons need, so they can be
 tested without a local Fleetyards: the login, `/v1/users/me`, the kill-on-sight list, the squad API and
-`SquadStatusChannel` (fleetyards/fleetyards#6816, #6819), beacons and `BeaconsChannel`. It keeps everything in
+`SquadStatusChannel` (fleetyards/fleetyards#6816, #6819), beacons and `BeaconsChannel`, and a fleet with contracts. It keeps everything in
 memory and has no game sync.
 
 ```sh

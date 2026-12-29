@@ -9,11 +9,13 @@ import { faCompress, faExpand, faHandPeace, faPlus, faSliders, faThumbtack, faTr
 import DashBar from "./components/DashBar.vue";
 import HealthRing from "./components/HealthRing.vue";
 import FaIcon from "./components/FaIcon.vue";
+import FleetContracts from "./components/FleetContracts.vue";
 import HeartTrace from "./components/HeartTrace.vue";
 import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
 import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
 import { FOOT_TILES, PANELS, PRESETS, TILES, VIEWS, defaultBoard, presetBoard, readBoard, type Board, type PanelId, type Preset } from "./lib/board";
+import { useContracts } from "./lib/contracts";
 import { level, pulseLevel, shieldLevel, shipLabel, worse } from "./lib/ship";
 import {
   connection,
@@ -110,6 +112,10 @@ function toggleTile(label: string) {
 }
 /** Whether the player wants to see this in the panel. */
 const on = (id: PanelId, item: string) => !board.value.cells.find((c) => c.id === id)?.off.includes(item);
+
+// The one panel that asks Fleetyards for something, so only while it is there.
+const { contracts, problem: contractsProblem, now: contractsAt } = useContracts(computed(() => !board.value.cells.find((c) => c.id === "fleet-contracts")?.hidden));
+const jobs = computed(() => (contracts.value?.fleets ?? []).filter((f) => (on("fleet-contracts", "Yours") && f.mine.length) || (on("fleet-contracts", "Open") && f.open.length)));
 
 const state = computed(() => connection(snap.value?.status));
 const hint = computed(() => connectionHint(snap.value?.status));
@@ -372,6 +378,7 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
   },
   location: { shown: !!actor.value },
   contract: { shown: !!contract.value, meta: contract.value?.giver_name },
+  "fleet-contracts": { shown: jobs.value.length > 0 || !!contractsProblem.value, meta: jobs.value.length === 1 ? jobs.value[0].name : null },
   performance: { shown: performance.value.length > 0 },
 }));
 
@@ -617,6 +624,9 @@ onUnmounted(() => {
               <div class="row"><span class="row__label">Time left</span><span class="row__value">{{ timeLeft }}</span></div>
             </div>
           </template>
+        </template>
+        <template #fleet-contracts>
+          <FleetContracts :fleets="jobs" :mine="on('fleet-contracts', 'Yours')" :open="on('fleet-contracts', 'Open')" :problem="contractsProblem" :now="contractsAt" />
         </template>
         <template #performance>
           <div class="list">

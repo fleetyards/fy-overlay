@@ -1,6 +1,7 @@
 mod auth;
 mod beacons;
 mod blueprints;
+mod contracts;
 mod dashboard;
 mod data;
 mod enemies;
@@ -188,6 +189,7 @@ pub fn run() {
             markers::markers_guide,
             markers::markers_code,
             markers::markers_import,
+            contracts::contracts_load,
             dashboard::dashboard_open,
             dashboard::dashboard_snapshot,
             dashboard::dashboard_screens,

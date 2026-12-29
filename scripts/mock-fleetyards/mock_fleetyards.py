@@ -250,6 +250,32 @@ async def delete_enemy(req):
 # --- Beacons ---------------------------------------------------------------
 # Everybody is in the mock fleet, and everybody's friend.
 
+# --- Fleet contracts ---
+
+def contract(i, title, kind, state="open", reward=None, rate=None, done=0, of=0, hours=None):
+    return {
+        "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"contract-{i}")), "title": title, "slug": f"job-{i}", "kind": kind, "state": state,
+        "rewardType": "fixed" if reward else "per_unit" if rate else "none", "reward": f"{reward or 0}.0", "rewardRate": rate and f"{rate}.0", "maxReward": f"{reward or (rate or 0) * of}.0",
+        "deadline": hours and iso(datetime.now(timezone.utc) + timedelta(hours=hours)), "crewCount": 1 if state == "in_progress" else 0, "crewLimit": None,
+        "progress": {"fraction": done / of if of else 0, "delivered": f"{done}.0", "requested": f"{of}.0", "unit": "scu" if of else None, "complete": False},
+    }
+
+
+async def my_fleets(req):
+    auth(req, "fleet:read")
+    # The second has no contracts, or not for this player.
+    return web.json_response([fleet, {"id": str(uuid.uuid4()), "name": "Closed Fleet", "slug": "closed"}])
+
+
+async def fleet_contracts(req):
+    auth(req, "fleet:read")
+    if req.match_info["slug"] != fleet["slug"]:
+        return web.json_response({"code": "forbidden", "message": "This feature is not available"}, status=403)
+    mine = [contract(1, "Haul medical supplies to Levski", "transport", "in_progress", reward=180000, done=96, of=320, hours=30)]
+    open_ = [contract(2, "Buy 800 SCU Titanium", "procurement", rate=950, of=800, hours=100), contract(3, "Clear the bunkers on Daymar", "mission", reward=60000)]
+    return web.json_response({"items": mine if req.query.get("mine") == "true" else open_, "meta": {}})
+
+
 BEACON_KINDS = ("medical", "combat", "refuel", "transport", "cargo", "mining", "other")
 BEACON_FIELDS = {"kind", "note", "reward", "helpersWanted", "squad", "friends", "fleetIds", "place", "position", "shard"}
 
@@ -557,7 +583,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8270)
     ap.add_argument("--player", default="MockPilot", help="who a browser login logs in as")
-    ap.add_argument("--scopes", default="public profile:read hangar:read game:write game:live game:enemies game:beacons", help="scopes of a bare refresh token")
+    ap.add_argument("--scopes", default="public profile:read hangar:read game:write game:live game:enemies game:beacons fleet:read", help="scopes of a bare refresh token")
     ap.add_argument("--bots", type=int, default=3)
     ap.add_argument("--token-ttl", type=int, default=7200, help="seconds an access token lasts")
     ap.add_argument("--event-in", type=float, metavar="MINUTES", help="a fleet event that starts then; negative for one already running")
@@ -579,7 +605,7 @@ if __name__ == "__main__":
         web.get("/v1/squads/{code}", show), web.post("/v1/squads/{code}/members", join),
         web.delete("/v1/squads/{code}/members/me", leave), web.get("/cable", cable),
         web.get("/v1/enemies", list_enemies), web.put("/v1/enemies/{name}", put_enemy), web.delete("/v1/enemies/{name}", delete_enemy), web.post("/test/{action}", test),
-        web.get("/v1/beacons", list_beacons), web.post("/v1/beacons", send_beacon), web.put("/v1/beacons/{id}/close", close_beacon),
+        web.get("/v1/fleets/my", my_fleets), web.get("/v1/fleets/{slug}/contracts", fleet_contracts), web.get("/v1/beacons", list_beacons), web.post("/v1/beacons", send_beacon), web.put("/v1/beacons/{id}/close", close_beacon),
         web.post("/v1/beacons/{id}/response", respond_to_beacon), web.delete("/v1/beacons/{id}/response", withdraw_from_beacon),
         web.delete("/v1/beacons/{id}/helpers/{user}", decline_helper),
     ])
