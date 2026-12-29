@@ -94,6 +94,30 @@ async function fill(screen: string | null) {
     /* then it lasts until the window closes */
   }
 }
+// A connected Xeneon Edge is offered until the player answers or has a layout or screen of their own.
+const OFFER = "fy-overlay.dashboard-edge-declined";
+const offer = ref<Preset | null>(null);
+async function offerEdge() {
+  try {
+    if ([LAYOUT, SCREEN, OFFER].some((key) => localStorage.getItem(key) !== null)) return;
+  } catch {
+    return; // The answer couldn't be kept either.
+  }
+  await loadScreens();
+  const shape = screens.value.find((s) => s.edge)?.edge;
+  offer.value = PRESETS.find((p) => p.shape === shape)?.id ?? null;
+}
+function declineEdge() {
+  offer.value = null;
+  try {
+    localStorage.setItem(OFFER, "1");
+  } catch {
+    /* then it asks again next time */
+  }
+}
+// Once they arrange it themselves, there is nothing left to offer.
+watch([board, fullScreen], () => (offer.value = null), { deep: true });
+
 /** The preset's layout, sized for a screen of its shape; full screen on one if there is one. */
 async function applyPreset(id: Preset) {
   const shape = PRESETS.find((p) => p.id === id)!.shape;
@@ -400,7 +424,7 @@ onMounted(async () => {
   if (saved) {
     await loadScreens();
     if (screens.value.some((s) => s.id === saved)) await fill(saved);
-  }
+  } else await offerEdge();
 });
 onUnmounted(() => {
   unlisten?.();
@@ -458,6 +482,13 @@ onUnmounted(() => {
           <button v-for="p in hidden" :key="p.id" class="chip" :title="`Show ${p.title}`" @click="showPanel(p.id)"><FaIcon :icon="faPlus" /> {{ p.title }}</button>
         </div>
       </section>
+
+      <section v-if="offer" class="offer" aria-label="Xeneon Edge">
+        <p>Xeneon Edge found. Use it for the dashboard? It fills that screen, with the panels laid out for it.</p>
+        <button class="btn btn--xs active" @click="applyPreset(offer)">Use it</button>
+        <button class="btn btn--xs" @click="declineEdge">No thanks</button>
+      </section>
+      <p v-if="screenError && !editing" class="warn" role="alert">{{ screenError }}</p>
 
       <div v-if="hint" class="notice" role="status"><FaIcon :icon="faTriangleExclamation" class="notice__icon" /> {{ hint }}</div>
       <p v-else-if="waiting && !editing" class="board__empty">{{ waiting }}</p>
@@ -727,6 +758,8 @@ button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 .status--neutral { color: var(--color-text); background: color-mix(in srgb, var(--color-gray-light) 18%, transparent); border-color: color-mix(in srgb, var(--color-gray-light) 40%, transparent); }
 
 /* base/Alert, warning */
+.offer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 21px; padding: 10px 14px; background: var(--color-field); border: 1px solid var(--color-edge); border-radius: 8px; }
+.offer p { flex: 1 1 260px; margin: 0; }
 .notice {
   position: relative;
   display: flex;

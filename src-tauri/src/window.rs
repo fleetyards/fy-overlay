@@ -5,7 +5,7 @@
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
-use crate::{hotkey, startup, vitals};
+use crate::{dashboard, hotkey, startup, vitals};
 
 pub const WINDOW: &str = "app";
 
@@ -63,6 +63,7 @@ pub struct Settings {
     hud_scale: f64,
     hud_squad: bool,
     hud_squad_scale: f64,
+    dashboard_with_game: bool,
 }
 
 fn settings(app: &AppHandle) -> Settings {
@@ -76,6 +77,7 @@ fn settings(app: &AppHandle) -> Settings {
         hud_scale: vitals::scale(vitals::Part::Vitals),
         hud_squad: vitals::squad_shown(),
         hud_squad_scale: vitals::scale(vitals::Part::Squad),
+        dashboard_with_game: dashboard::opens_with_game(),
     }
 }
 
@@ -123,6 +125,12 @@ pub fn app_set_hud_place(app: AppHandle, on: bool) -> Settings {
 pub fn app_set_hud_squad(app: AppHandle, on: bool) -> Settings {
     vitals::set_squad_shown(&app, on);
     settings(&app)
+}
+
+#[tauri::command(async)]
+pub fn app_set_dashboard_with_game(app: AppHandle, on: bool) -> Result<Settings, String> {
+    dashboard::set_opens_with_game(&app, on)?;
+    Ok(settings(&app))
 }
 
 /// Whether the desktop can show see-through windows; the overlays' corners are
