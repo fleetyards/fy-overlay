@@ -57,21 +57,17 @@ restart. Where you are, from the system down to the place, and where you're goin
 
 ## Vitals HUD (preview)
 
-<img src="docs/images/hud.png" alt="The HUD with four squad members, the ship's hull and shields, and the player's health and oxygen" width="280" align="right">
+<img src="docs/images/hud.png" alt="The vitals HUD: the ship's hull and shields, a big health bar and a slim one for oxygen" width="280" align="right">
 
-The HUD shows your health and oxygen, heart rate, body temperature, food and
-water, and your ship's hull and shields while you sit in one. Above that is a line
-for each squad member who shares their status. With more than 9 of them, it becomes a grid
-of small cells, up to 40, and names whoever is down above it. Blue bars mean all is well. Orange and
+The HUD shows your health first: it is the biggest value, with your oxygen as a slim line below it.
+Around them are your heart rate, body temperature, food and
+water, and your ship's hull and shields while you sit in one. Blue bars mean all is well. Orange and
 red mean something is wrong, also on the bars at the frame's top and bottom edge, and "Downed",
 "Under fire", missing air and radiation only appear when they apply.
 
 During a quantum jump it also names the destination and counts down to the arrival, unless you
 switch that off. **Where I am** adds the name of the place you're in. It is off at first, as others can read it
 on a stream. Neither switch changes what your squad sees.
-
-A squad's ship is followed by the time left in its quantum jump, or by the place it's in, once everybody on it
-shares the same one. The names only come from members who share where they are.
 
 Switch it on under **Vitals HUD** or in the tray. It shows while Star Citizen is
 running, in the bottom left corner until you choose **Move**, which also works
@@ -80,15 +76,32 @@ upper half of the screen it grows downwards. Clicks go through it.
 
 In game, the **move key** (Home, changeable under **Vitals HUD**) unlocks it without a mouse
 cursor: the arrow keys move it, Shift for bigger steps, and + and − or the mouse wheel size it
-from 60 to 200 %. Enter or the key again locks it and hands the keyboard back to the game. It reads the same telemetry as the game sync and needs no Fleetyards account.
+from 60 to 200 %. Tab switches to the squad list. Enter or the key again locks both and hands the keyboard back to the game.
+The HUD reads the same telemetry as the game sync and needs no Fleetyards account.
 
 The game has no event for being revived or hit: the HUD treats a clear rise in
 health while downed or dead as being back up, and shows "Under fire" until 5 seconds after the
 ship's hit light was last on.
 
-A large squad, with 24 and with 39 others:
+### Squad list
 
-<img src="docs/images/hud-raid.png" alt="The HUD with a grid of 24 squad members: one downed, one dead, one under fire and one without a signal" width="280"> <img src="docs/images/hud-raid-40.png" alt="The same HUD with 39 squad members" width="280">
+Your squad has a window of its own, with a tile for each member who shares their status, like raid frames. It looks the same for two
+members as for forty. **Move** unlocks it together with the vitals, and you place and size each by itself; until then it is beside the vitals.
+Pull a corner, or press Ctrl and an arrow key, to make room for more tiles beside and below each other; **+** and **−** size the text.
+When not all members fit, those who are down or dead come first, and the list says how many are left out.
+
+Each ship has a box with its crew, those who are in it or were in it last:
+
+- **The ship** is at the top of the box, with its hull and shields as those aboard report them, in orange or red when they're low, and a red frame while it is under fire.
+- **Health** fills a member's tile, blue at first, then orange and red, with the number beside the name.
+- **The place** they're in, or are jumping to with the time left, is below the name. It only shows for members who share it.
+- **Oxygen and pulse** are the small numbers at the bottom, orange or red when something is wrong.
+- **A frame** marks who is downed (orange) or dead (red), with the time since in place of the pulse.
+- A small server sign marks members on another server than yours.
+
+<img src="docs/images/hud-squad.png" alt="The squad list with 4 members, one of them downed" width="340"> <img src="docs/images/hud-squad-wide.png" alt="A bigger squad list with 39 members in four columns" width="640">
+
+The status only says which type of ship a member is in: two ships of the same type are one group, with the lower hull and shields of the two.
 
 ## Dashboard (preview)
 
