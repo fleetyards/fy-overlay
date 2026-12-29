@@ -136,6 +136,13 @@ export interface Injury {
   at: string;
 }
 
+/** A worn piece of armour, from the game's log: src-tauri/src/outfit.rs. */
+export interface OutfitPiece {
+  slot: "undersuit" | "torso" | "arms" | "legs" | "helmet" | "backpack";
+  /** The game's name for it, as in "kap_combat_light_core_02_03_01". */
+  className: string;
+}
+
 export interface DashboardSnapshot {
   status: TelemetryStatus;
   /** How long the running quantum jump was at its start. */
@@ -143,6 +150,7 @@ export interface DashboardSnapshot {
   sections: { vehicle?: { state?: Vehicle }; weapons?: Weapons; actor?: Actor; game?: Game };
   injuries: Injury[];
   missions: Mission[];
+  outfit: OutfitPiece[];
 }
 
 /** "QUANTUM_TRAVEL_STATE_TRAVELING" without its enum's prefix → "Traveling"; null when unspecified. */

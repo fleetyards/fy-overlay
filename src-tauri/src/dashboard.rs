@@ -37,6 +37,8 @@ pub struct Snapshot {
     injuries: Vec<crate::injuries::Injury>,
     /// The accepted contracts, see [`crate::missions`].
     missions: Vec<crate::missions::Mission>,
+    /// What the player wears, from the log too.
+    outfit: Vec<crate::outfit::Piece>,
 }
 
 #[derive(Default)]
@@ -47,6 +49,8 @@ struct State {
     /// Of the injuries and contracts in `snap`.
     injuries: u64,
     missions: u64,
+    /// Of the outfit in `snap`.
+    outfit: u64,
 }
 
 impl State {
@@ -60,6 +64,12 @@ impl State {
         if version != self.injuries {
             self.injuries = version;
             self.snap.injuries = list;
+            self.dirty = true;
+        }
+        let (version, outfit) = crate::injuries::worn();
+        if version != self.outfit {
+            self.outfit = version;
+            self.snap.outfit = outfit;
             self.dirty = true;
         }
     }

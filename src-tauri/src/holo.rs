@@ -1,11 +1,12 @@
 //! The 3D model and the pictures of the ship the player is in, from Fleetyards,
-//! and the body of the dressing room for the player on foot.
+//! and the body of the dressing room for the player on foot, with the armour on it.
 //!
 //! The item data knows which ship a class name belongs to. Its model is a few
 //! megabytes, so the last ones stay in the cache, and without a network the
 //! cached one is used.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
 
-use crate::{auth, data};
+use crate::{auth, blueprints, data};
 
 const KEEP: usize = 20;
 /// The largest one is about 13 MB.
@@ -264,6 +265,97 @@ pub async fn holo_body(app: AppHandle, key: String, file: String) -> Result<taur
     load_body(&dir, &key, &file).await.map(tauri::ipc::Response::new)
 }
 
+/// The names a translation's `global.ini` gives these class names, both in
+/// lowercase: `item_Name_kap_combat_light_core_02_03_01=Geist Armor Core Epoque II`.
+fn names(ini: impl BufRead, classes: &[String], found: &mut HashMap<String, String>) {
+    for line in ini.split(b'\n').map_while(Result::ok) {
+        let line = String::from_utf8_lossy(&line);
+        let Some((key, name)) = line.split_once('=') else { continue };
+        let key = key.trim_start_matches('\u{feff}').trim().to_lowercase();
+        let key = key.strip_suffix(",p").unwrap_or(&key);
+        let Some(class) = key.strip_prefix("item_name").map(|k| k.trim_start_matches('_')) else { continue };
+        if classes.iter().any(|c| c == class) {
+            found.insert(class.to_string(), blueprints::name_key(name));
+        }
+    }
+}
+
+/// The piece with this class name. Item data without class names for equipment
+/// still has it in the slug where a name isn't unique, and the name itself.
+fn find_piece<'a>(items: &'a [Item], class: &str, name: Option<&String>) -> Option<&'a str> {
+    let equipment = || items.iter().filter(|i| i.kind == "equipment");
+    let suffix = format!("-{}", class.replace('_', "-"));
+    let known = equipment().find(|i| i.sc_key.as_deref().is_some_and(|k| k.eq_ignore_ascii_case(class)));
+    if let Some(i) = known.or_else(|| equipment().find(|i| i.slug.ends_with(&suffix))) {
+        return Some(&i.slug);
+    }
+    let name = name?;
+    let mut named = equipment().filter(|i| blueprints::name_key(&i.name) == *name);
+    // Two of one name: either could be it.
+    named.next().filter(|_| named.next().is_none()).map(|i| i.slug.as_str())
+}
+
+/// The slug of each class name's piece, in their order; None for one Fleetyards doesn't know.
+#[tauri::command]
+pub async fn holo_outfit(app: AppHandle, class_names: Vec<String>) -> Result<Vec<Option<String>>, String> {
+    let classes: Vec<String> = class_names.iter().map(|c| c.to_lowercase()).collect();
+    let mut found = HashMap::new();
+    for file in crate::injuries::channel_dir().iter().flat_map(|c| blueprints::translation_files(c)) {
+        if let Ok(file) = std::fs::File::open(file) {
+            names(BufReader::new(file), &classes, &mut found);
+        }
+    }
+    let mut slugs = vec![None; classes.len()];
+    for channel in ["live", "ptu"] {
+        let loaded = data::load_data(app.clone(), channel.into()).await?;
+        let items: Items = serde_json::from_str(loaded.items_json()).map_err(|e| e.to_string())?;
+        for (slug, class) in slugs.iter_mut().zip(&classes).filter(|(slug, _)| slug.is_none()) {
+            *slug = find_piece(&items.items, class, found.get(class)).map(String::from);
+        }
+        if slugs.iter().all(Option::is_some) {
+            break;
+        }
+    }
+    Ok(slugs)
+}
+
+#[derive(Deserialize)]
+struct Equipment {
+    media: EquipmentMedia,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EquipmentMedia {
+    holo_rigged_male: Option<MediaFile>,
+}
+
+async fn load_piece(dir: &Path, slug: &str) -> Result<Vec<u8>, String> {
+    let prefix = format!("{slug}__male__");
+    let piece = match get(&format!("{}/equipment/{slug}", auth::api_base())).await {
+        Ok(res) => res.json::<Equipment>().await.map_err(|e| e.to_string()),
+        Err(e) => Err(e),
+    };
+    let piece = match piece {
+        Ok(p) => p,
+        Err(e) => return cached(dir, &prefix).and_then(|p| read(&p)).ok_or(e),
+    };
+    let file = piece.media.holo_rigged_male.ok_or("Fleetyards has no 3D model of this piece")?;
+    store(dir, &prefix, &file).await
+}
+
+/// A piece of armour, skinned to the bones of the male [`holo_body`].
+#[tauri::command]
+pub async fn holo_piece(app: AppHandle, slug: String) -> Result<tauri::ipc::Response, String> {
+    if !valid_slug(&slug) {
+        return Err("not a piece of armour".into());
+    }
+    // Apart from the ships, so a few outfits don't push those out.
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("armor");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    load_piece(&dir, &slug).await.map(tauri::ipc::Response::new)
+}
+
 #[tauri::command]
 pub async fn holo_views(slug: String, landed: bool) -> Result<BTreeMap<&'static str, String>, String> {
     if !valid_slug(&slug) {
@@ -295,6 +387,29 @@ mod tests {
         assert_eq!(slug("ANVL_Hornet"), None);
         assert_eq!(slug("ANVL"), None);
         assert_eq!(slug(""), None);
+    }
+
+    #[test]
+    fn finds_a_piece_by_class_slug_or_name() {
+        let piece = |key: Option<&str>, slug: &str, name: &str| Item { sc_key: key.map(Into::into), name: name.into(), ..item("equipment", "", slug) };
+        let items = [
+            item("model", "kap_core_01", "a-ship"),
+            piece(Some("KAP_Core_01"), "geist-core", "Geist Core"),
+            piece(None, "odyssey-suit-rsi-suit-01-01", "Odyssey Suit"),
+            piece(None, "lamont-undersuit", "Lamont Undersuit"),
+            piece(None, "twin-a", "Twin"),
+            piece(None, "twin-b", "Twin"),
+        ];
+        let ini = "\u{feff}item_Name_HDTC_suit_01=Lamont  Undersuit\r\nitem_Nametwin_01,P=Twin\r\nitem_Desc_hdtc_suit_01=Prose\r\nitem_Name_other=Other\r\n";
+        let mut found = HashMap::new();
+        names(ini.as_bytes(), &["hdtc_suit_01".into(), "twin_01".into()], &mut found);
+        assert_eq!(found.len(), 2);
+        let slug = |class: &str| find_piece(&items, class, found.get(class));
+        assert_eq!(slug("kap_core_01"), Some("geist-core"));
+        assert_eq!(slug("rsi_suit_01_01"), Some("odyssey-suit-rsi-suit-01-01"));
+        assert_eq!(slug("hdtc_suit_01"), Some("lamont-undersuit"));
+        assert_eq!(slug("twin_01"), None);
+        assert_eq!(slug("unknown_01"), None);
     }
 
     #[test]
