@@ -70,7 +70,7 @@ pub struct Beacon {
     position: Option<Spot>,
     shard: Option<String>,
     helpers_wanted: u32,
-    /// Everybody for the caller and the helpers, otherwise those the player knows.
+    /// Everybody for the caller, otherwise the player and those they know.
     helpers: Vec<User>,
     helper_count: u32,
     helping: bool,

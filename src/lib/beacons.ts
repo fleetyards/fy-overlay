@@ -33,7 +33,7 @@ export interface Beacon {
   place: Place | null;
   shard: string | null;
   helpersWanted: number;
-  /** Everybody for the caller and the helpers, otherwise those the player knows. */
+  /** Everybody for the caller, otherwise the player and those they know. */
   helpers: User[];
   helperCount: number;
   helping: boolean;
