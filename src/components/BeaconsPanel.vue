@@ -5,7 +5,7 @@ import { faLocationDot, faXmark } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
 import HotkeyRow from "./HotkeyRow.vue";
 import SettingRow from "./SettingRow.vue";
-import { KINDS, kindOf, money, names, placeName, useBeacons, type Beacon, type BeaconHere } from "../lib/beacons";
+import { KINDS, coming, kindOf, money, placeName, useBeacons, type Beacon, type BeaconHere } from "../lib/beacons";
 import { ago, useMarkers } from "../lib/markers";
 import { memberView, type SquadStatus } from "../lib/squad";
 
@@ -36,7 +36,7 @@ const left = (b: Beacon) => {
   return min > 1 ? `${min} min left` : "about to end";
 };
 const to = (b: Beacon) => [b.squad && "your squad", b.friends && (b.id === own.value?.id ? "your friends" : "a friend"), ...b.fleets.map((f) => f.name)].filter(Boolean).join(", ");
-const full = (b: Beacon) => b.helpers.length >= b.helpersWanted;
+const full = (b: Beacon) => b.helperCount >= b.helpersWanted;
 const elsewhere = (b: Beacon) => !!b.shard && !!here.value?.shard && b.shard !== here.value.shard;
 
 async function submit() {
@@ -150,7 +150,7 @@ const member = (b: Beacon) => {
             <span class="sub">
               <template v-if="placeName(b.place)"><FaIcon :icon="faLocationDot" /> {{ placeName(b.place) }} · </template>{{ to(b) }} · {{ left(b) }}<template v-if="member(b) && !member(b)!.quiet"> · {{ member(b)!.state.text }}</template><template v-if="elsewhere(b)"> · on another server</template>
             </span>
-            <span v-if="b.helpers.length" class="sub">On the way: {{ names(b.helpers) }}</span>
+            <span v-if="b.helperCount" class="sub">On the way: {{ coming(b) }}</span>
           </div>
           <button v-if="b.helping" class="btn btn--xs" :disabled="busy" @click="withdraw(b.id)">I can't come</button>
           <span v-else-if="b.declined" class="sub">Doesn't need you</span>

@@ -149,7 +149,7 @@ const beacons = computed(() =>
       return { ...b, system: systemOf(path), item: map.value && systemOf(path) === system.value ? locate(map.value, path) : null };
     }),
 );
-const open = (b: Beacon) => !b.helping && !b.declined && b.helpers.length < b.helpersWanted;
+const open = (b: Beacon) => !b.helping && !b.declined && b.helperCount < b.helpersWanted;
 
 const pins = computed<Pin[]>(() => {
   const list: Pin[] = [];

@@ -33,7 +33,9 @@ export interface Beacon {
   place: Place | null;
   shard: string | null;
   helpersWanted: number;
+  /** Everybody for the caller and the helpers, otherwise those the player knows. */
   helpers: User[];
+  helperCount: number;
   helping: boolean;
   declined: boolean;
   createdAt: string;
@@ -81,7 +83,13 @@ export function placeName(place: Place | null): string | null {
   return [...new Set(names.slice(-2).reverse())].join(" · ") || null;
 }
 
-export const names = (users: User[]) => users.map((u) => u.username).join(", ");
+/** "Bex, Rho", "Bex and 1 more", "2 players". */
+export function coming(b: Beacon): string {
+  const names = b.helpers.map((u) => u.username).join(", ");
+  const more = b.helperCount - b.helpers.length;
+  if (more < 1) return names;
+  return names ? `${names} and ${more} more` : `${more} ${more === 1 ? "player" : "players"}`;
+}
 
 export function useBeacons() {
   const status = ref<BeaconStatus | null>(null);

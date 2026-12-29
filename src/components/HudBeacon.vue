@@ -5,7 +5,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import FaIcon from "./FaIcon.vue";
-import { kindOf, money, names, placeName, useBeacons } from "../lib/beacons";
+import { coming, kindOf, money, placeName, useBeacons } from "../lib/beacons";
 import type { Hotkey, HotkeyChange } from "../lib/settings";
 
 const props = defineProps<{ now: number }>();
@@ -22,7 +22,7 @@ const fresh = (at: string, ms: number) => props.now - new Date(at).getTime() < m
 const alert = computed(() => {
   const s = status.value;
   if (!s?.alert || !fresh(s.alert.at, ALERT_MS)) return null;
-  return s.beacons.find((b) => b.id === s.alert!.id && !b.helping && !b.declined && b.helpers.length < b.helpersWanted) ?? null;
+  return s.beacons.find((b) => b.id === s.alert!.id && !b.helping && !b.declined && b.helperCount < b.helpersWanted) ?? null;
 });
 const own = computed(() => (status.value?.own && new Date(status.value.own.expiresAt).getTime() > props.now ? status.value.own : null));
 const notice = computed(() => (status.value?.notice && fresh(status.value.notice.at, NOTICE_MS) ? status.value.notice.text : null));
@@ -47,7 +47,7 @@ onUnmounted(() => unlisten?.());
     <p v-if="own" class="beacon__call">
       <FaIcon :icon="kindOf(own.kind).icon" class="beacon__icon" />
       <span class="beacon__title">Your beacon is out</span>
-      <span class="beacon__note" :class="{ dim: !own.helpers.length }">{{ own.helpers.length ? `On the way: ${names(own.helpers)}` : "Nobody is on the way yet" }}</span>
+      <span class="beacon__note" :class="{ dim: !own.helpers.length }">{{ own.helpers.length ? `On the way: ${coming(own)}` : "Nobody is on the way yet" }}</span>
     </p>
     <p v-if="notice" class="beacon__notice">{{ notice }}</p>
   </div>

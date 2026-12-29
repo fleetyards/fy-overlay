@@ -70,7 +70,9 @@ pub struct Beacon {
     position: Option<Spot>,
     shard: Option<String>,
     helpers_wanted: u32,
+    /// Everybody for the caller and the helpers, otherwise those the player knows.
     helpers: Vec<User>,
+    helper_count: u32,
     helping: bool,
     /// The caller sent the player away.
     declined: bool,
@@ -80,7 +82,7 @@ pub struct Beacon {
 
 impl Beacon {
     fn open(&self, now: DateTime<Utc>) -> bool {
-        self.expires_at > now && !self.helping && !self.declined && (self.helpers.len() as u32) < self.helpers_wanted
+        self.expires_at > now && !self.helping && !self.declined && self.helper_count < self.helpers_wanted
     }
 }
 
@@ -1011,6 +1013,7 @@ mod tests {
             shard: None,
             helpers_wanted: 1,
             helpers: Vec::new(),
+            helper_count: 0,
             helping: false,
             declined: false,
             created_at: Utc::now(),
@@ -1035,7 +1038,7 @@ mod tests {
             "squad":false,"fleets":[{"id":"f","name":"Fleet","slug":"fleet"}],
             "place":{"id":"Nyx1","displayName":"Nyx I","hierarchy":[{"id":"NyxSolarSystem","displayName":"Nyx System"},{"id":"Nyx1","displayName":"Nyx I"}]},
             "position":{"system":"nyx","body":"Nyx1","at":"2026-12-29T10:00:00Z","gameTime":32244422057991,"pos":[1.0,2.0,3.0]},
-            "shard":null,"helpersWanted":1,"helpers":[],"helping":true,"declined":false,
+            "shard":null,"helpersWanted":1,"helpers":[],"helperCount":0,"helping":true,"declined":false,
             "createdAt":"2026-12-29T10:00:00Z","expiresAt":"2026-12-29T11:00:00Z"}]}"#;
         let b: Board = serde_json::from_str(json).unwrap();
         let spot = b.beacons[0].position.as_ref().unwrap();
@@ -1061,7 +1064,7 @@ mod tests {
 
     #[test]
     fn muted_full_and_refused_beacons_are_no_news() {
-        let full = Beacon { helpers: vec![user("Bo")], ..beacon("a", "medical") };
+        let full = Beacon { helper_count: 1, ..beacon("a", "medical") };
         let declined = Beacon { declined: true, ..beacon("b", "medical") };
         assert_eq!(status().take(board(None, vec![beacon("c", "mining"), full, declined]), Utc::now()), []);
     }
@@ -1109,7 +1112,7 @@ mod tests {
         assert!(!s.advance(later(29)) && s.advance(later(30)));
         assert_eq!(s.answerable(later(32)).as_deref(), Some("c"));
         // Somebody else was faster: on to the next at once.
-        let full = Beacon { helpers: vec![user("Bo")], ..c };
+        let full = Beacon { helper_count: 1, ..c };
         s.take(board(None, vec![b, a, full]), later(32));
         assert_eq!((s.answerable(later(33)), s.answerable(later(34)).as_deref()), (None, Some("b")));
         assert!(s.advance(later(62)) && s.alert.is_none());
@@ -1117,7 +1120,7 @@ mod tests {
 
     #[test]
     fn a_full_beacon_that_opens_again_is_news() {
-        let full = Beacon { helpers: vec![user("Bo")], ..beacon("a", "medical") };
+        let full = Beacon { helper_count: 1, ..beacon("a", "medical") };
         let mut s = Status::new(Settings::default());
         assert_eq!(s.take(board(None, vec![full]), Utc::now()), []);
         assert!(matches!(&s.take(board(None, vec![beacon("a", "medical")]), Utc::now())[..], [News::Called(_)]));

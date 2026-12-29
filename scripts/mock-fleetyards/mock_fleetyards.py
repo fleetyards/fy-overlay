@@ -256,7 +256,7 @@ BEACON_FIELDS = {"kind", "note", "reward", "helpersWanted", "squad", "friends", 
 
 def beacon_json(b, uid):
     mine, helping = b["user"]["id"] == uid, any(h["id"] == uid for h in b["helpers"])
-    return {**{k: v for k, v in b.items() if k not in ("closed", "declined")}, "helping": helping, "declined": uid in b["declined"],
+    return {**{k: v for k, v in b.items() if k not in ("closed", "declined")}, "helperCount": len(b["helpers"]), "helping": helping, "declined": uid in b["declined"],
             "position": b["position"] if mine or helping else None}
 
 
