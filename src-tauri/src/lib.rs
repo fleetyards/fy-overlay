@@ -198,6 +198,9 @@ pub fn run() {
             vitals::vitals_from_top,
             vitals::vitals_scale,
             vitals::vitals_set_scale,
+            vitals::vitals_pull_start,
+            vitals::vitals_pull,
+            vitals::vitals_pull_end,
             vitals::vitals_nudge
         ])
         .setup(move |app| {
