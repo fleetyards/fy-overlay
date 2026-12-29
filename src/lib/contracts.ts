@@ -14,8 +14,6 @@ export interface Contract {
   rewardRate: string | null;
   maxReward: string;
   deadline: string | null;
-  crewCount: number;
-  crewLimit: number | null;
   progress: { fraction: number; delivered: string; requested: string; unit: string | null };
   url: string;
 }

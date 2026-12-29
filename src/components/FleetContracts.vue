@@ -44,9 +44,9 @@ const details = (c: Contract, mine: boolean) =>
 </template>
 
 <style scoped>
-.fleets { display: grid; gap: 16px; }
+.fleets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 h3 { margin: 0 0 8px; font-size: 0.875rem; font-weight: 600; color: var(--color-lifted); }
-ul { display: grid; gap: 4px; margin: 2px 0 0; padding: 0; list-style: none; }
+ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 2px 0 0; padding: 0; list-style: none; }
 ul + .row__label { margin-top: 12px; }
 .job { display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px; font: inherit; text-align: left; color: inherit; background: none; border: 0; border-radius: 6px; cursor: pointer; }
 .job:hover { background: rgb(122 130 136 / 0.12); }

@@ -44,8 +44,6 @@ struct Contract {
     reward_rate: Option<String>,
     max_reward: String,
     deadline: Option<DateTime<Utc>>,
-    crew_count: u32,
-    crew_limit: Option<u32>,
     progress: Progress,
     /// Its page on the website.
     #[serde(default)]
@@ -86,6 +84,8 @@ pub struct Contracts {
 enum Problem {
     Unlinked,
     NoScope,
+    /// The token has ended.
+    Refused,
     /// This fleet has no contracts, or doesn't let the player read them.
     Closed,
     Other(String),
@@ -100,27 +100,20 @@ async fn token(app: &AppHandle, fresh: bool) -> Result<String, Problem> {
     }
 }
 
-/// One call; repeated once with a fresh token after a 401.
-async fn get<T: serde::de::DeserializeOwned>(app: &AppHandle, path: &str) -> Result<T, Problem> {
-    let mut fresh = false;
-    loop {
-        let res = reqwest::Client::new()
-            .get(format!("{}/{path}", auth::api_base()))
-            .header("User-Agent", auth::user_agent())
-            .bearer_auth(token(app, fresh).await?)
-            .timeout(Duration::from_secs(15))
-            .send()
-            .await
-            .map_err(|e| Problem::Other(format!("Fleetyards is not reachable: {e}")))?;
-        return match res.status().as_u16() {
-            200..=299 => res.json().await.map_err(|e| Problem::Other(format!("unexpected answer from Fleetyards: {e}"))),
-            401 if !fresh => {
-                fresh = true;
-                continue;
-            }
-            403 | 404 => Err(Problem::Closed),
-            status => Err(Problem::Other(format!("Fleetyards: HTTP {status}"))),
-        };
+async fn get<T: serde::de::DeserializeOwned>(token: &str, path: &str) -> Result<T, Problem> {
+    let res = reqwest::Client::new()
+        .get(format!("{}/{path}", auth::api_base()))
+        .header("User-Agent", auth::user_agent())
+        .bearer_auth(token)
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|e| Problem::Other(format!("Fleetyards is not reachable: {e}")))?;
+    match res.status().as_u16() {
+        200..=299 => res.json().await.map_err(|e| Problem::Other(format!("unexpected answer from Fleetyards: {e}"))),
+        401 => Err(Problem::Refused),
+        403 | 404 => Err(Problem::Closed),
+        status => Err(Problem::Other(format!("Fleetyards: HTTP {status}"))),
     }
 }
 
@@ -134,9 +127,9 @@ fn mine(slug: &str) -> String {
     format!("fleets/{slug}/contracts?mine=true&inHand=true&perPage={IN_HAND}&q[stateIn][]=open&q[stateIn][]=in_progress&q[stateIn][]=fulfilled&q[stateIn][]=expired")
 }
 
-/// Twice as many: the player's own are taken out.
+/// Enough of them: the player's own are taken out.
 fn open(slug: &str) -> String {
-    format!("fleets/{slug}/contracts?perPage={}&q[stateIn][]=open", SHOWN * 2)
+    format!("fleets/{slug}/contracts?perPage={}&q[stateIn][]=open", IN_HAND + SHOWN)
 }
 
 /// What there is to do comes first, what only waits for others last.
@@ -161,8 +154,10 @@ fn sort(fleet: &Fleet, mut mine: List, open: List, site: &str) -> FleetContracts
     FleetContracts { slug: fleet.slug.clone(), name: fleet.name.clone(), mine, open }
 }
 
-async fn load(app: &AppHandle) -> Result<Contracts, Problem> {
-    let mut fleets: Vec<Fleet> = get(app, "fleets/my").await.map_err(|p| if let Problem::Closed = p { Problem::NoScope } else { p })?;
+async fn load(app: &AppHandle, fresh: bool) -> Result<Contracts, Problem> {
+    // One for all requests: each renewing it would end that of the others.
+    let token = &token(app, fresh).await?;
+    let mut fleets: Vec<Fleet> = get(token, "fleets/my").await.map_err(|p| if let Problem::Closed = p { Problem::NoScope } else { p })?;
     fleets.retain(|f| safe(&f.slug));
     fleets.truncate(MAX_FLEETS);
     let site = auth::site();
@@ -170,7 +165,7 @@ async fn load(app: &AppHandle) -> Result<Contracts, Problem> {
         let site = &site;
         async move {
             let (mine, open) = (mine(&f.slug), open(&f.slug));
-            let (mine, open) = tokio::try_join!(get::<List>(app, &mine), get::<List>(app, &open))?;
+            let (mine, open) = tokio::try_join!(get::<List>(token, &mine), get::<List>(token, &open))?;
             Ok(sort(f, mine, open, site))
         }
     }))
@@ -195,10 +190,15 @@ async fn load(app: &AppHandle) -> Result<Contracts, Problem> {
 #[tauri::command]
 pub async fn contracts_load(app: AppHandle) -> Result<Contracts, String> {
     let without = |access| Ok(Contracts { access, problem: None, failed: Vec::new(), fleets: Vec::new() });
-    match load(&app).await {
+    let found = match load(&app, false).await {
+        Err(Problem::Refused) => load(&app, true).await,
+        found => found,
+    };
+    match found {
         Ok(c) => Ok(c),
         Err(Problem::Unlinked) => without("unlinked"),
         Err(Problem::NoScope | Problem::Closed) => without("no-scope"),
+        Err(Problem::Refused) => Err("Fleetyards: HTTP 401".into()),
         Err(Problem::Other(m)) => Err(m),
     }
 }
@@ -213,7 +213,7 @@ mod tests {
             .map(|id| {
                 serde_json::json!({
                     "id": id, "title": "Buy 800 SCU Titanium", "slug": format!("job-{id}"), "kind": "procurement", "state": "open", "rewardType": "fixed",
-                    "reward": "120000.0", "rewardRate": null, "maxReward": "120000.0", "deadline": "2026-12-31T18:00:00Z", "crewCount": 0, "crewLimit": null,
+                    "reward": "120000.0", "rewardRate": null, "maxReward": "120000.0", "deadline": "2026-12-31T18:00:00Z",
                     "progress": { "fraction": 0.25, "delivered": "200.0", "requested": "800.0", "unit": "scu", "complete": false }, "personal": false
                 })
             })
