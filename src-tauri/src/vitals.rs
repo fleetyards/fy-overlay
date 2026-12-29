@@ -145,10 +145,15 @@ struct Settings {
     scale: Option<f64>,
 }
 
-/// Within the limits, in steps of 5 %.
-fn clamp_scale(scale: f64) -> f64 {
+/// Within the limits.
+fn limit_scale(scale: f64) -> f64 {
     let s = if scale.is_finite() { scale } else { 1.0 };
-    ((s * 20.0).round() / 20.0).clamp(MIN_SCALE, MAX_SCALE)
+    s.clamp(MIN_SCALE, MAX_SCALE)
+}
+
+/// Within the limits, in steps of 5 %, for the keys, buttons and wheel.
+fn step_scale(scale: f64) -> f64 {
+    (limit_scale(scale) * 20.0).round() / 20.0
 }
 
 #[derive(Default)]
@@ -178,6 +183,8 @@ struct State {
     /// Star Citizen is running: the HUD only shows then.
     game: bool,
     settings: Settings,
+    /// The corner of the unlocked HUD that is being pulled with the mouse.
+    pull: Option<Pull>,
     /// The page's content height in CSS pixels, as it last said.
     content: f64,
     /// The window that had the keyboard before the HUD hotkey took it.
@@ -301,6 +308,38 @@ impl Anchor {
     }
 }
 
+/// A corner being pulled to size the HUD; the opposite corner stays put.
+/// All in physical pixels, as they were when the pull began.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Pull {
+    /// The pulled corner is a left one, a top one.
+    left: bool,
+    top: bool,
+    cursor: (f64, f64),
+    /// The corner that stays put.
+    fixed: (i32, i32),
+    size: (f64, f64),
+    scale: f64,
+}
+
+impl Pull {
+    /// The scale that keeps the corner nearest to the cursor. The HUD keeps its
+    /// proportions, so only the way along its diagonal counts.
+    fn scale(&self, cursor: (f64, f64)) -> f64 {
+        let out = |by: f64, negative: bool| if negative { -by } else { by };
+        let dx = out(cursor.0 - self.cursor.0, self.left);
+        let dy = out(cursor.1 - self.cursor.1, self.top);
+        let (w, h) = self.size;
+        limit_scale(self.scale * (1.0 + (dx * w + dy * h) / (w * w + h * h)))
+    }
+
+    /// Where the HUD hangs from once it is `width` wide.
+    fn anchor(&self, width: i32) -> Anchor {
+        let x = if self.left { self.fixed.0 - width } else { self.fixed.0 };
+        Anchor { x, edge: self.fixed.1, from_top: !self.top }
+    }
+}
+
 /// Top and bottom of a monitor.
 fn span(m: &Monitor) -> (i32, i32) {
     (m.position().y, m.position().y + m.size().height as i32)
@@ -357,7 +396,8 @@ fn put(w: &WebviewWindow, x: i32, y: i32, width: i32, height: i32) -> Option<()>
 
 /// Dragged into the other half of the screen, the HUD turns around.
 pub fn moved(app: &AppHandle) {
-    if locked() {
+    // Not under the cursor while a corner is pulled; it catches up afterwards.
+    if locked() || with(|s| s.pull.is_some()).unwrap_or(false) {
         return;
     }
     let Some(w) = app.get_webview_window(WINDOW) else { return };
@@ -656,12 +696,12 @@ pub fn locked() -> bool {
 
 /// How much bigger than its own size the HUD is drawn.
 pub fn scale() -> f64 {
-    clamp_scale(with(|s| s.settings.scale).flatten().unwrap_or(1.0))
+    limit_scale(with(|s| s.settings.scale).flatten().unwrap_or(1.0))
 }
 
 /// Draws the HUD `scale` times its own size; remembered across starts.
 pub fn set_scale(app: &AppHandle, scale: f64) -> f64 {
-    let scale = clamp_scale(scale);
+    let scale = step_scale(scale);
     with(|s| s.settings.scale = Some(scale));
     save_settings();
     if let Some(w) = app.get_webview_window(WINDOW) {
@@ -758,7 +798,11 @@ pub fn set_place_shown(on: bool) {
 
 /// Unlocked, the HUD takes the mouse so it can be dragged; locked, clicks go to the game.
 pub fn set_locked(app: &AppHandle, locked: bool) {
-    let was_locked = with(|s| std::mem::replace(&mut s.locked, locked)).unwrap_or(true);
+    let was_locked = with(|s| {
+        s.pull = None;
+        std::mem::replace(&mut s.locked, locked)
+    })
+    .unwrap_or(true);
     if let Some(w) = app.get_webview_window(WINDOW) {
         let _ = w.set_ignore_cursor_events(locked);
         if locked && !was_locked {
@@ -818,6 +862,55 @@ pub fn vitals_set_scale(app: AppHandle, scale: f64) -> f64 {
     set_scale(&app, scale)
 }
 
+/// A corner of the unlocked HUD was grabbed with the mouse.
+#[tauri::command(async)]
+pub fn vitals_pull_start(app: AppHandle, left: bool, top: bool) {
+    if locked() {
+        return;
+    }
+    let Some(w) = app.get_webview_window(WINDOW) else { return };
+    let (Ok(p), Ok(size), Ok(cursor)) = (w.outer_position(), w.outer_size(), app.cursor_position()) else { return };
+    let (width, height) = (size.width as i32, size.height as i32);
+    let pull = Pull {
+        left,
+        top,
+        cursor: (cursor.x, cursor.y),
+        fixed: (if left { p.x + width } else { p.x }, if top { p.y + height } else { p.y }),
+        size: (width.max(1) as f64, height.max(1) as f64),
+        scale: scale(),
+    };
+    with(|s| s.pull = (!s.locked).then_some(pull));
+}
+
+/// Sizes the HUD to where the cursor is now. Asked of the system: the page's own
+/// mouse coordinates change with its zoom. Saved when the corner is let go.
+#[tauri::command(async)]
+pub fn vitals_pull(app: AppHandle) -> f64 {
+    let (Some(pull), Some(w)) = (with(|s| s.pull).flatten(), app.get_webview_window(WINDOW)) else { return scale() };
+    let (Ok(cursor), Ok(factor)) = (app.cursor_position(), w.scale_factor()) else { return scale() };
+    let scale = pull.scale((cursor.x, cursor.y));
+    let content = with(|s| {
+        s.settings.scale = Some(scale);
+        s.content
+    });
+    let _ = w.set_zoom(scale);
+    if let Some(content) = content {
+        place(&w, pull.anchor((WIDTH * factor * scale).round() as i32), content);
+    }
+    scale
+}
+
+/// The corner was let go.
+#[tauri::command(async)]
+pub fn vitals_pull_end(app: AppHandle) {
+    if with(|s| s.pull.take()).flatten().is_none() {
+        return;
+    }
+    save_settings();
+    moved(&app);
+    crate::window::changed(&app);
+}
+
 /// Moves the unlocked HUD by `dx`, `dy` CSS pixels, for the arrow keys.
 #[tauri::command]
 pub fn vitals_nudge(app: AppHandle, dx: f64, dy: f64) {
@@ -850,6 +943,26 @@ mod tests {
     }
 
     use Condition::{Dead, Downed, Ok as Up, Unknown};
+
+    #[test]
+    fn a_pulled_corner_follows_the_cursor() {
+        let pull = |left, top| Pull { left, top, cursor: (500.0, 500.0), fixed: (400, 300), size: (280.0, 200.0), scale: 1.0 };
+        // Along the diagonal, away from the corner that stays: bigger, whichever corner it is.
+        assert!((pull(false, false).scale((640.0, 600.0)) - 1.5).abs() < 1e-9);
+        assert!((pull(true, true).scale((360.0, 400.0)) - 1.5).abs() < 1e-9);
+        assert!((pull(false, true).scale((640.0, 400.0)) - 1.5).abs() < 1e-9);
+        assert!((pull(true, false).scale((570.0, 450.0)) - 0.75).abs() < 1e-9);
+        assert_eq!(pull(false, false).scale((500.0, 500.0)), 1.0);
+        assert_eq!(pull(false, false).scale((5000.0, 5000.0)), MAX_SCALE);
+        assert_eq!(pull(false, false).scale((-5000.0, -5000.0)), MIN_SCALE);
+    }
+
+    #[test]
+    fn the_corner_across_from_a_pulled_one_stays() {
+        let pull = |left, top| Pull { left, top, cursor: (0.0, 0.0), fixed: (400, 300), size: (280.0, 200.0), scale: 1.0 };
+        assert_eq!(pull(false, false).anchor(420), Anchor { x: 400, edge: 300, from_top: true });
+        assert_eq!(pull(true, true).anchor(420), Anchor { x: -20, edge: 300, from_top: false });
+    }
 
     #[test]
     fn names_only_real_servers() {
@@ -947,11 +1060,11 @@ mod tests {
 
     #[test]
     fn scales_in_steps_within_limits() {
-        assert_eq!(clamp_scale(1.0), 1.0);
-        assert_eq!(clamp_scale(1.13), 1.15);
-        assert_eq!(clamp_scale(0.1), MIN_SCALE);
-        assert_eq!(clamp_scale(9.0), MAX_SCALE);
-        assert_eq!(clamp_scale(f64::NAN), 1.0);
+        assert_eq!(step_scale(1.0), 1.0);
+        assert_eq!(step_scale(1.13), 1.15);
+        assert_eq!(step_scale(0.1), MIN_SCALE);
+        assert_eq!(step_scale(9.0), MAX_SCALE);
+        assert_eq!(step_scale(f64::NAN), 1.0);
     }
 
     #[test]

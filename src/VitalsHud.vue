@@ -2,7 +2,8 @@
 // The vitals HUD window (src-tauri/src/vitals.rs): the player's own health,
 // oxygen and condition, and the hull and shields of their ship. Click-through
 // while locked; the HUD hotkey or tray → "Move vitals HUD" unlocks it. Unlocked,
-// it can be dragged, or moved and sized from the keyboard without a cursor.
+// it can be dragged and pulled at its corners, or moved and sized from the
+// keyboard without a cursor.
 import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -130,6 +131,41 @@ const STEP = 0.05;
 const resizeBy = async (by: number) => (scale.value = await invoke<number>("vitals_set_scale", { scale: scale.value + by }));
 const resetSize = async () => (scale.value = await invoke<number>("vitals_set_scale", { scale: 1 }));
 
+// Pulled at a corner, the HUD follows the cursor; the opposite corner stays put.
+const CORNERS = [
+  { name: "tl", left: true, top: true },
+  { name: "tr", left: false, top: true },
+  { name: "bl", left: true, top: false },
+  { name: "br", left: false, top: false },
+];
+function pull(e: PointerEvent, { left, top }: (typeof CORNERS)[number]) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  // One step at a time: each takes the cursor from where it is by then.
+  let steps: Promise<unknown> = invoke("vitals_pull_start", { left, top });
+  let queued = false;
+  const follow = (m: PointerEvent) => {
+    // Locked by the hotkey meanwhile, the corner is gone and so is its release.
+    if (!m.buttons) return stop();
+    if (queued) return;
+    queued = true;
+    steps = steps.then(async () => {
+      queued = false;
+      scale.value = await invoke<number>("vitals_pull");
+    });
+  };
+  const stop = () => {
+    window.removeEventListener("pointermove", follow);
+    window.removeEventListener("pointerup", stop);
+    window.removeEventListener("pointercancel", stop);
+    steps.then(() => invoke("vitals_pull_end"));
+  };
+  window.addEventListener("pointermove", follow);
+  window.addEventListener("pointerup", stop);
+  window.addEventListener("pointercancel", stop);
+}
+
 // Unlocked by the hotkey, the HUD has the keyboard but no cursor in game.
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 function onKey(e: KeyboardEvent) {
@@ -160,7 +196,7 @@ const resize = new ResizeObserver(() => {
 });
 
 function drag(e: MouseEvent) {
-  if (!locked.value && e.button === 0 && !(e.target as HTMLElement).closest("button")) getCurrentWindow().startDragging();
+  if (!locked.value && e.button === 0 && !(e.target as HTMLElement).closest("button, .hud__corner")) getCurrentWindow().startDragging();
 }
 
 onMounted(async () => {
@@ -201,8 +237,11 @@ onUnmounted(() => {
         </span>
         <button class="hud__done caps" @click="invoke('vitals_lock')">Done</button>
       </div>
-      <p class="hud__keys">Drag or use the arrow keys · + and − size it · Enter when done</p>
+      <p class="hud__keys">Drag it, or pull a corner to size it. Keys: arrows, + and −, Enter when done</p>
     </div>
+    <template v-if="!locked">
+      <div v-for="c in CORNERS" :key="c.name" class="hud__corner" :class="`hud__corner--${c.name}`" title="Pull to size" @pointerdown="pull($event, c)" />
+    </template>
 
     <div class="plate" :class="trouble && `plate--${trouble}`">
       <HudEvent v-if="squad" :squad="squad" :now="now" />
@@ -271,7 +310,19 @@ onUnmounted(() => {
 .opaque .plate { border-radius: 0; }
 .hud p { margin: 0; }
 
-.hud__move { display: grid; gap: 4px; padding: 5px 6px 7px 14px; }
+.hud__move { display: grid; gap: 4px; padding: 7px 18px; }
+.hud__corner { position: absolute; z-index: 1; width: 18px; height: 18px; touch-action: none; }
+.hud__corner::after { content: ""; position: absolute; inset: -1px; border: 0 solid var(--hud-ink); }
+.hud__corner:hover::after { border-color: var(--hud-bar); }
+.hud__corner--tl { top: 0; left: 0; cursor: nwse-resize; }
+.hud__corner--tr { top: 0; right: 0; cursor: nesw-resize; }
+.hud__corner--bl { bottom: 0; left: 0; cursor: nesw-resize; }
+.hud__corner--br { right: 0; bottom: 0; cursor: nwse-resize; }
+.hud__corner--tl::after { border-width: 3px 0 0 3px; border-top-left-radius: 13px; }
+.hud__corner--tr::after { border-width: 3px 3px 0 0; border-top-right-radius: 13px; }
+.hud__corner--bl::after { border-width: 0 0 3px 3px; border-bottom-left-radius: 13px; }
+.hud__corner--br::after { border-width: 0 3px 3px 0; border-bottom-right-radius: 13px; }
+.opaque .hud__corner::after { border-radius: 0; }
 .hud__bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .hud__keys { font-size: 11px; line-height: 13px; color: var(--hud-dim); }
 .hud__size { display: flex; align-items: center; gap: 2px; }

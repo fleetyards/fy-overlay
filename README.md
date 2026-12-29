@@ -75,8 +75,8 @@ shares the same one. The names only come from members who share where they are.
 
 Switch it on under **Vitals HUD** or in the tray. It shows while Star Citizen is
 running, in the bottom left corner until you choose **Move**, which also works
-without the game. In the upper half of the screen it grows downwards. Clicks go
-through it.
+without the game: drag the HUD to its place, or pull a corner to size it. In the
+upper half of the screen it grows downwards. Clicks go through it.
 
 In game, the **move key** (Home, changeable under **Vitals HUD**) unlocks it without a mouse
 cursor: the arrow keys move it, Shift for bigger steps, and + and − or the mouse wheel size it
