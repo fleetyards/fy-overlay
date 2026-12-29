@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.1](https://github.com/fleetyards/fy-overlay/compare/v0.10.0...v0.10.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **dashboard:** the heartbeat trace no longer jumps when the pulse changes ([#76](https://github.com/fleetyards/fy-overlay/issues/76)) ([9bd191e](https://github.com/fleetyards/fy-overlay/commit/9bd191ebb72c6438ddccabacb6f485c642b7f81c))
+* **search:** open Fleetyards links and show useful ship stats ([#77](https://github.com/fleetyards/fy-overlay/issues/77)) ([4d19f46](https://github.com/fleetyards/fy-overlay/commit/4d19f4670c7a6d51eddde25541cdcce9ea2bc4ba))
+
 ## [0.10.0](https://github.com/fleetyards/fy-overlay/compare/v0.9.0...v0.10.0) (2026-12-28)
 
 
