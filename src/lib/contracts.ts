@@ -20,6 +20,7 @@ export interface Contract {
   url: string;
 }
 export interface FleetContracts {
+  slug: string;
   name: string;
   mine: Contract[];
   open: Contract[];
@@ -27,6 +28,8 @@ export interface FleetContracts {
 interface Contracts {
   access: "unlinked" | "no-scope" | "ready";
   problem: string | null;
+  /** The slugs of the fleets that couldn't be read. */
+  failed: string[];
   fleets: FleetContracts[];
 }
 
@@ -83,7 +86,9 @@ export function useContracts(wanted: Ref<boolean>) {
     try {
       const found = await invoke<Contracts>("contracts_load");
       if (mine !== asked) return;
-      contracts.value = found;
+      // A fleet that couldn't be read keeps what was there.
+      const before = (contracts.value?.fleets ?? []).filter((f) => found.failed.includes(f.slug));
+      contracts.value = { ...found, fleets: [...found.fleets, ...before].sort((a, b) => a.name.localeCompare(b.name)) };
       problem.value = found.problem;
     } catch (e) {
       // What was there stays, and says that it may be old.
@@ -92,7 +97,13 @@ export function useContracts(wanted: Ref<boolean>) {
   }
 
   const login = () => `${sync.value?.linked}:${sync.value?.outdatedLogin}:${sync.value?.account?.username}`;
-  watch([wanted, login], load);
+  watch(wanted, load);
+  // What one account sees is not for the next.
+  watch(login, () => {
+    contracts.value = null;
+    problem.value = null;
+    load();
+  });
   onMounted(() => {
     load();
     timer = window.setInterval(load, LOOK_EVERY);

@@ -15,6 +15,8 @@ use crate::{auth, sync};
 const SCOPES: [&str; 2] = ["fleet:read", "fleet"];
 /// How many a fleet gets on the panel, of its own and of the open ones each.
 const SHOWN: usize = 5;
+/// What the player has in hand is sorted here, so all of it is needed.
+const IN_HAND: usize = 50;
 const MAX_FLEETS: usize = 10;
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
@@ -63,6 +65,7 @@ struct Fleet {
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct FleetContracts {
+    slug: String,
     name: String,
     mine: Vec<Contract>,
     open: Vec<Contract>,
@@ -72,8 +75,9 @@ pub struct FleetContracts {
 pub struct Contracts {
     /// "unlinked", "no-scope" (connect the account again) or "ready".
     access: &'static str,
-    /// Some fleets couldn't be read; the others are there.
+    /// Why some fleets couldn't be read, and which; the others are there.
     problem: Option<String>,
+    failed: Vec<String>,
     /// Only those with contracts to show.
     fleets: Vec<FleetContracts>,
 }
@@ -127,7 +131,7 @@ fn safe(slug: &str) -> bool {
 
 /// What the player works on, also while a late delivery waits for an answer.
 fn mine(slug: &str) -> String {
-    format!("fleets/{slug}/contracts?mine=true&inHand=true&perPage={SHOWN}&q[stateIn][]=open&q[stateIn][]=in_progress&q[stateIn][]=fulfilled")
+    format!("fleets/{slug}/contracts?mine=true&inHand=true&perPage={IN_HAND}&q[stateIn][]=open&q[stateIn][]=in_progress&q[stateIn][]=fulfilled&q[stateIn][]=expired")
 }
 
 /// Twice as many: the player's own are taken out.
@@ -135,14 +139,26 @@ fn open(slug: &str) -> String {
     format!("fleets/{slug}/contracts?perPage={}&q[stateIn][]=open", SHOWN * 2)
 }
 
-fn sort(fleet: &Fleet, mine: List, open: List, site: &str) -> FleetContracts {
+/// What there is to do comes first, what only waits for others last.
+fn urgency(state: &str) -> u8 {
+    match state {
+        "in_progress" => 0,
+        "open" => 1,
+        "expired" => 2,
+        _ => 3,
+    }
+}
+
+fn sort(fleet: &Fleet, mut mine: List, open: List, site: &str) -> FleetContracts {
     let page = |mut c: Contract| {
         c.url = format!("{site}/fleets/{}/contracts/{}", fleet.slug, c.slug);
         c
     };
+    mine.items.sort_by_key(|c| urgency(&c.state));
+    let own: Vec<_> = mine.items.iter().map(|c| c.id.clone()).collect();
     let mine: Vec<_> = mine.items.into_iter().take(SHOWN).map(page).collect();
-    let open = open.items.into_iter().filter(|c| mine.iter().all(|m| m.id != c.id)).take(SHOWN).map(page).collect();
-    FleetContracts { name: fleet.name.clone(), mine, open }
+    let open = open.items.into_iter().filter(|c| !own.contains(&c.id)).take(SHOWN).map(page).collect();
+    FleetContracts { slug: fleet.slug.clone(), name: fleet.name.clone(), mine, open }
 }
 
 async fn load(app: &AppHandle) -> Result<Contracts, Problem> {
@@ -159,13 +175,16 @@ async fn load(app: &AppHandle) -> Result<Contracts, Problem> {
         }
     }))
     .await;
-    let mut out = Contracts { access: "ready", problem: None, fleets: Vec::new() };
-    for board in boards {
+    let mut out = Contracts { access: "ready", problem: None, failed: Vec::new(), fleets: Vec::new() };
+    for (fleet, board) in fleets.iter().zip(boards) {
         match board {
             Ok(b) if b.mine.is_empty() && b.open.is_empty() => {}
             Ok(b) => out.fleets.push(b),
             Err(Problem::Closed) => {}
-            Err(Problem::Other(m)) => out.problem = Some(m),
+            Err(Problem::Other(m)) => {
+                out.problem = Some(m);
+                out.failed.push(fleet.slug.clone());
+            }
             Err(p) => return Err(p),
         }
     }
@@ -175,7 +194,7 @@ async fn load(app: &AppHandle) -> Result<Contracts, Problem> {
 /// The dashboard asks while its panel is there.
 #[tauri::command]
 pub async fn contracts_load(app: AppHandle) -> Result<Contracts, String> {
-    let without = |access| Ok(Contracts { access, problem: None, fleets: Vec::new() });
+    let without = |access| Ok(Contracts { access, problem: None, failed: Vec::new(), fleets: Vec::new() });
     match load(&app).await {
         Ok(c) => Ok(c),
         Err(Problem::Unlinked) => without("unlinked"),
@@ -209,6 +228,19 @@ mod tests {
         let ids = |l: &[Contract]| l.iter().map(|c| c.id.clone()).collect::<Vec<_>>().join("");
         assert_eq!((ids(&board.mine), ids(&board.open)), ("a".into(), "bcdef".into()));
         assert_eq!(board.mine[0].url, "https://fleetyards.net/fleets/nova/contracts/job-a");
+    }
+
+    #[test]
+    fn work_in_progress_comes_before_what_waits_for_a_payout() {
+        let fleet = Fleet { name: "Nova".into(), slug: "nova".into() };
+        let mut mine = list(&["a", "b", "c", "d", "e", "f", "g"]);
+        for (c, state) in mine.items.iter_mut().zip(["fulfilled", "fulfilled", "fulfilled", "fulfilled", "fulfilled", "expired", "in_progress"]) {
+            c.state = state.into();
+        }
+        // "e" is the player's too, though there is no room for it.
+        let board = sort(&fleet, mine, list(&["e", "h"]), "");
+        let ids = |l: &[Contract]| l.iter().map(|c| c.id.clone()).collect::<Vec<_>>().join("");
+        assert_eq!((ids(&board.mine), ids(&board.open)), ("gfabc".into(), "h".into()));
     }
 
     #[test]

@@ -378,7 +378,7 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
   },
   location: { shown: !!actor.value },
   contract: { shown: !!contract.value, meta: contract.value?.giver_name },
-  "fleet-contracts": { shown: jobs.value.length > 0, meta: jobs.value.length === 1 ? jobs.value[0].name : null },
+  "fleet-contracts": { shown: jobs.value.length > 0 || !!contractsProblem.value, meta: jobs.value.length === 1 ? jobs.value[0].name : null },
   performance: { shown: performance.value.length > 0 },
 }));
 

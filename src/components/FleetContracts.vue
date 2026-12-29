@@ -20,7 +20,7 @@ const details = (c: Contract, mine: boolean) =>
 
 <template>
   <div class="fleets">
-    <section v-for="f in fleets.filter((f) => groups(f).length)" :key="f.name" :aria-label="f.name">
+    <section v-for="f in fleets.filter((f) => groups(f).length)" :key="f.slug" :aria-label="f.name">
       <h3 v-if="fleets.length > 1">{{ f.name }}</h3>
       <template v-for="g in groups(f)" :key="g.title">
         <div class="row__label">{{ g.title }}</div>
@@ -39,7 +39,7 @@ const details = (c: Contract, mine: boolean) =>
         </ul>
       </template>
     </section>
-    <p v-if="problem" class="sub" role="status">This may be out of date: {{ problem }}</p>
+    <p v-if="problem" class="sub" role="status">{{ fleets.length ? "This may be out of date" : "Couldn't load the contracts of your fleets" }}: {{ problem }}</p>
   </div>
 </template>
 
