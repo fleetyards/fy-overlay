@@ -192,7 +192,10 @@ coordinates the game puts on the clipboard. Text you had copied is put back afte
 Don't press it while you are writing in the chat: that message would be sent. On Linux, or without the key, type
 the command yourself after choosing **Save a marker**.
 
-The game doesn't tell the overlay when you move. While you are guided, press the key again to update the way.
+The game doesn't tell the overlay where you move. While you fly over a planet or moon, the overlay estimates it from your ship's heading, speed and
+climb, so the way and the arrow follow you; the HUD then says **Estimated**. The estimate gets worse the further you fly, most of all when you fly sideways
+or backwards: press the key again to correct it. In space, on foot, as a passenger and after a quantum jump there is no estimate, and the HUD says how
+old your position is. Markers and beacons only ever use the exact position.
 Markers follow the turning of planets and moons. On a fast one, expect a place to be off by up to a few hundred metres to the east or west.
 
 ### Your ship

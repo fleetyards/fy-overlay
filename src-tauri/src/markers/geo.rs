@@ -13,7 +13,7 @@ use super::{bodies::BODIES, Body};
 pub type Vec3 = [f64; 3];
 
 /// Up to this height over a body, a position turns with it.
-const GROUND: f64 = 100_000.0;
+pub const GROUND: f64 = 100_000.0;
 /// Closer than this, the player has arrived. The ground of a planet moves up to
 /// 700 m a second, so a clock 0.2 s off is 140 m on its own.
 const THERE: f64 = 150.0;
@@ -106,9 +106,8 @@ fn moved(spot: &Spot, when: &Spot) -> Vec3 {
     [b.center[0] + x * cos - y * sin, b.center[1] + x * sin + y * cos, b.center[2] + z]
 }
 
-/// The compass course from `a` to `b` around the centre they are relative to.
-/// `None` where every way is the same: at a pole, or on the spot.
-fn bearing(a: Vec3, b: Vec3) -> Option<f64> {
+/// Up, north and east at `a`, relative to the body's centre; `None` at a pole.
+fn compass(a: Vec3) -> Option<[Vec3; 3]> {
     let up = a.map(|v| v / length(a));
     let east = [-up[1], up[0], 0.0];
     let flat = length(east);
@@ -117,6 +116,27 @@ fn bearing(a: Vec3, b: Vec3) -> Option<f64> {
     }
     let east = east.map(|v| v / flat);
     let north = [-up[2] * east[1], up[2] * east[0], up[0] * east[1] - up[1] * east[0]];
+    Some([up, north, east])
+}
+
+/// Moves a spot over the ground: `run` metres on the compass course `heading`, and `rise` up.
+pub fn advance(spot: &mut Spot, heading: f64, run: f64, rise: f64) {
+    let Some(b) = spot.body.as_deref().and_then(body) else { return };
+    let from = sub(spot.pos, b.center);
+    let Some([up, north, east]) = compass(from) else { return };
+    let (east_part, north_part) = heading.to_radians().sin_cos();
+    let radius = length(from);
+    let (sin, cos) = (run / radius).sin_cos();
+    for i in 0..3 {
+        let ahead = north[i] * north_part + east[i] * east_part;
+        spot.pos[i] = b.center[i] + (up[i] * cos + ahead * sin) * (radius + rise);
+    }
+}
+
+/// The compass course from `a` to `b` around the centre they are relative to.
+/// `None` where every way is the same: at a pole, or on the spot.
+fn bearing(a: Vec3, b: Vec3) -> Option<f64> {
+    let [_, north, east] = compass(a)?;
     let (e, n) = (dot(b, east), dot(b, north));
     (e.hypot(n) > 1e-6).then(|| (e.atan2(n).to_degrees() + 360.0) % 360.0)
 }

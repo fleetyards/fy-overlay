@@ -112,8 +112,8 @@ async function addTheirs() {
       <div class="guide__text">
         <strong>{{ status.guide.name }}</strong>
         <span>
-          {{ step(way) }}<template v-if="way?.step === 'ground'"><template v-if="way.bearing !== null">, course {{ degrees(way.bearing) }}</template><template v-if="climb(way.up)">, {{ climb(way.up) }}</template></template>
-          <span class="sub since">{{ status.fix ? ` · you were located ${ago(status.fix.at, now)}` : " · press the marker key in game" }}</span>
+          {{ step(way, status.guide.estimated) }}<template v-if="way?.step === 'ground'"><template v-if="way.bearing !== null">, course {{ degrees(way.bearing) }}</template><template v-if="climb(way.up)">, {{ climb(way.up) }}</template></template>
+          <span class="sub since">{{ status.fix ? ` · ${status.guide.estimated ? 'estimated, ' : ''}you were located ${ago(status.fix.at, now)}` : " · press the marker key in game" }}</span>
         </span>
       </div>
       <button class="btn btn--xs" @click="guide(null)">Stop</button>
