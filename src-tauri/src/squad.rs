@@ -748,6 +748,7 @@ async fn follow(app: &AppHandle, code: &str, fresh: bool, live: &mut bool) -> En
                 dirty = true;
                 if gone {
                     wake_events();
+                    crate::beacons::wake();
                     let _ = ws.close(None).await;
                     return End::Changed;
                 }

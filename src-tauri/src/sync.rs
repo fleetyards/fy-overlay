@@ -549,7 +549,7 @@ impl Inner {
         self.save_queue();
         crate::squad::wake();
         crate::enemies::wake();
-        crate::beacons::wake();
+        crate::beacons::relogin();
     }
 
     fn http(&self) -> reqwest::Client {
@@ -1000,7 +1000,7 @@ pub async fn sync_connect(app: AppHandle, state: tauri::State<'_, SyncState>) ->
             s.blocked = s.upload_blocker();
             crate::squad::wake();
             crate::enemies::wake();
-            crate::beacons::wake();
+            crate::beacons::relogin();
             r
         }
         Err(e) => Err(e.to_string()),
