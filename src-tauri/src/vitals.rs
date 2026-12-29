@@ -5,11 +5,15 @@
 //! [`Vitals`] is kept compact and free of anything identifying beyond the ship,
 //! so the same structure can later be shared with a squad.
 //!
+//! The squad list is a second window of the same kind with a place and size of
+//! its own. The vitals are as big as their content; the squad list has a frame
+//! the player sizes, and shows as much as fits.
+//!
 //! Window settings (shown, position, size) live in `<config>/vitals.json`.
 //!
-//! The HUD hotkey unlocks it and gives it the keyboard, so it can be moved and
-//! sized in game without a mouse cursor (arrow keys, + and −); pressed again,
-//! it locks the HUD and gives the keyboard back to the game.
+//! The HUD hotkey unlocks both and gives them the keyboard, so they can be moved
+//! and sized in game without a mouse cursor (arrow keys, + and −, Tab for the
+//! other one); pressed again, it locks them and gives the keyboard back to the game.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -23,12 +27,23 @@ use crate::session::LocName;
 use crate::telemetry::{pb, TelemetryStatus};
 
 pub const WINDOW: &str = "vitals";
+pub const SQUAD_WINDOW: &str = "squad";
 const WIDTH: f64 = 280.0;
 /// Until the page says how tall its content is. Positions saved by 0.4 and
 /// older are the top of a window this tall, with the HUD at its bottom.
 const HEIGHT: f64 = 230.0;
 /// Gap to the screen edges in the default position.
 const MARGIN: f64 = 8.0;
+/// Between the vitals and the squad list, until that has a place of its own.
+const GAP: f64 = 12.0;
+/// The squad list's frame until the player sizes it; its height is a share of the screen's.
+const SQUAD_WIDTH: f64 = 340.0;
+const SQUAD_HEIGHT: f64 = 0.75;
+/// ... but no more than a squad of 40 needs.
+const SQUAD_ENOUGH: f64 = 1200.0;
+/// How far that frame can be sized, in CSS pixels before the scale.
+const SQUAD_WIDTHS: (f64, f64) = (180.0, 900.0);
+const SQUAD_HEIGHTS: (f64, f64) = (120.0, 2400.0);
 /// How far the HUD can be scaled down and up.
 const MIN_SCALE: f64 = 0.6;
 const MAX_SCALE: f64 = 2.0;
@@ -128,6 +143,56 @@ pub struct Own {
     pub shard: Option<String>,
 }
 
+/// One of the HUD's two windows.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Part {
+    Vitals,
+    Squad,
+}
+
+impl Part {
+    const ALL: [Part; 2] = [Part::Vitals, Part::Squad];
+
+    fn label(self) -> &'static str {
+        match self {
+            Part::Vitals => WINDOW,
+            Part::Squad => SQUAD_WINDOW,
+        }
+    }
+
+    pub fn of(label: &str) -> Option<Part> {
+        Part::ALL.into_iter().find(|p| p.label() == label)
+    }
+
+    fn window(self, app: &AppHandle) -> Option<WebviewWindow> {
+        app.get_webview_window(self.label())
+    }
+}
+
+/// Where the squad list is and how big; `None` until the player says.
+#[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(default)]
+struct SquadFrame {
+    x: Option<i32>,
+    /// The anchored edge.
+    edge: Option<i32>,
+    from_top: bool,
+    /// In CSS pixels, before the scale.
+    width: Option<f64>,
+    height: Option<f64>,
+    scale: Option<f64>,
+}
+
+/// How big one of the windows is, for its page.
+#[derive(Serialize, Clone, Copy, PartialEq, Debug)]
+pub struct Size {
+    scale: f64,
+    /// In CSS pixels, before the scale.
+    width: f64,
+    /// The most there is room for.
+    height: f64,
+}
+
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Settings {
     shown: bool,
@@ -143,6 +208,19 @@ struct Settings {
     /// 1 is the HUD's own size; `None` from before it could be scaled.
     #[serde(default)]
     scale: Option<f64>,
+    #[serde(default)]
+    hide_squad: bool,
+    #[serde(default)]
+    squad: SquadFrame,
+}
+
+impl Settings {
+    fn scale_of(&mut self, part: Part) -> &mut Option<f64> {
+        match part {
+            Part::Vitals => &mut self.scale,
+            Part::Squad => &mut self.squad.scale,
+        }
+    }
 }
 
 /// Within the limits.
@@ -154,6 +232,16 @@ fn limit_scale(scale: f64) -> f64 {
 /// Within the limits, in steps of 5 %, for the keys, buttons and wheel.
 fn step_scale(scale: f64) -> f64 {
     (limit_scale(scale) * 20.0).round() / 20.0
+}
+
+/// What is known about one of the windows while it is open.
+#[derive(Default)]
+struct Frame {
+    anchor: Option<Anchor>,
+    /// The corner of the unlocked window that is being pulled with the mouse.
+    pull: Option<Pull>,
+    /// The page's content height in CSS pixels, as it last said.
+    content: f64,
 }
 
 #[derive(Default)]
@@ -169,7 +257,7 @@ struct State {
     hull_max: f32,
     shield_max: f32,
     locked: bool,
-    anchor: Option<Anchor>,
+    frames: [Frame; 2],
     /// The innermost named place the player is in. Not part of [`Vitals`]:
     /// it only leaves this module for a squad the player shares it with.
     place: Option<LocName>,
@@ -182,11 +270,9 @@ struct State {
     shard: Option<String>,
     /// Star Citizen is running: the HUD only shows then.
     game: bool,
+    /// Others in the squad share a status: there is something to list.
+    mates: bool,
     settings: Settings,
-    /// The corner of the unlocked HUD that is being pulled with the mouse.
-    pull: Option<Pull>,
-    /// The page's content height in CSS pixels, as it last said.
-    content: f64,
     /// The window that had the keyboard before the HUD hotkey took it.
     #[cfg(windows)]
     gave_focus: Option<isize>,
@@ -203,6 +289,16 @@ pub(crate) fn place_label(hierarchy: &[pb::LocationName]) -> Option<String> {
 }
 
 impl State {
+    fn frame(&mut self, part: Part) -> &mut Frame {
+        &mut self.frames[part as usize]
+    }
+
+    /// Whether the window belongs on the screen.
+    fn wants(&self, part: Part) -> bool {
+        let on = self.settings.shown && (self.game || !self.locked);
+        on && (part == Part::Vitals || (!self.settings.hide_squad && (self.mates || !self.locked)))
+    }
+
     fn hud(&self) -> Hud {
         Hud {
             vitals: self.vitals.clone(),
@@ -306,6 +402,12 @@ impl Anchor {
         let y = if self.from_top { self.edge } else { self.edge - height };
         y.min(screen.1 - height).max(screen.0)
     }
+
+    /// How far it can grow before it meets the end of the screen.
+    fn room(&self, screen: (i32, i32)) -> i32 {
+        let room = if self.from_top { screen.1 - self.edge } else { self.edge - screen.0 };
+        room.min(screen.1 - screen.0).max(1)
+    }
 }
 
 /// A corner being pulled to size the HUD; the opposite corner stays put.
@@ -333,6 +435,14 @@ impl Pull {
         limit_scale(self.scale * (1.0 + (dx * w + dy * h) / (w * w + h * h)))
     }
 
+    /// The size that puts the corner under the cursor, for the squad list. In CSS
+    /// pixels, each of them `unit` physical ones.
+    fn frame(&self, cursor: (f64, f64), unit: f64) -> (f64, f64) {
+        let dx = (cursor.0 - self.cursor.0) * if self.left { -1.0 } else { 1.0 };
+        let dy = (cursor.1 - self.cursor.1) * if self.top { -1.0 } else { 1.0 };
+        (within((self.size.0 + dx) / unit, SQUAD_WIDTHS), within((self.size.1 + dy) / unit, SQUAD_HEIGHTS))
+    }
+
     /// Where the HUD hangs from once it is `width` wide.
     fn anchor(&self, width: i32) -> Anchor {
         let x = if self.left { self.fixed.0 - width } else { self.fixed.0 };
@@ -340,13 +450,17 @@ impl Pull {
     }
 }
 
+fn within(v: f64, (min, max): (f64, f64)) -> f64 {
+    v.clamp(min, max).round()
+}
+
 /// Top and bottom of a monitor.
 fn span(m: &Monitor) -> (i32, i32) {
     (m.position().y, m.position().y + m.size().height as i32)
 }
 
-fn from_top() -> bool {
-    with(|s| s.anchor.is_some_and(|a| a.from_top)).unwrap_or(false)
+fn from_top(part: Part) -> bool {
+    with(|s| s.frame(part).anchor.is_some_and(|a| a.from_top)).unwrap_or(false)
 }
 
 /// The anchor for where the window is right now.
@@ -356,27 +470,60 @@ fn current_anchor(w: &WebviewWindow, from_top: bool) -> Option<Anchor> {
     Some(Anchor { x: p.x, edge: if from_top { p.y } else { p.y + height }, from_top })
 }
 
+/// Where the window belongs. While it is being moved, it says so itself.
+fn anchor(app: &AppHandle, part: Part) -> Option<Anchor> {
+    let known = with(|s| s.frame(part).anchor).flatten();
+    let here = || part.window(app).and_then(|w| current_anchor(&w, from_top(part)));
+    if locked() { known } else { here().or(known) }.or_else(|| saved_anchor(app, part))
+}
+
+fn monitor(app: &AppHandle, anchor: Anchor) -> Option<Monitor> {
+    let inside = if anchor.from_top { anchor.edge } else { anchor.edge - 1 };
+    let at = app.monitor_from_point(anchor.x as f64, inside as f64).ok().flatten();
+    at.or_else(|| app.primary_monitor().ok().flatten())
+}
+
+/// How wide the window is, in CSS pixels before the scale.
+fn width(part: Part) -> f64 {
+    match part {
+        Part::Vitals => WIDTH,
+        Part::Squad => within(with(|s| s.settings.squad.width).flatten().unwrap_or(SQUAD_WIDTH), SQUAD_WIDTHS),
+    }
+}
+
+fn size(app: &AppHandle, part: Part) -> Size {
+    let scale = scale(part);
+    let chosen = with(|s| s.settings.squad.height).flatten().filter(|_| part == Part::Squad);
+    let height = anchor(app, part).and_then(|a| {
+        let m = monitor(app, a)?;
+        let px = m.scale_factor() * scale;
+        let height = within(chosen.unwrap_or((m.size().height as f64 * SQUAD_HEIGHT / px).min(SQUAD_ENOUGH)), SQUAD_HEIGHTS);
+        Some(height.min((a.room(span(&m)) as f64 / px).floor()))
+    });
+    Size { scale, width: width(part), height: height.or(chosen).unwrap_or(HEIGHT) }
+}
+
 /// Makes the window as tall as its content, `height` CSS pixels.
-fn fit(w: &WebviewWindow, height: f64) -> Option<()> {
-    with(|s| s.content = height);
-    // While it is being moved, the window itself says where it belongs.
-    let anchor = if locked() { with(|s| s.anchor)? } else { current_anchor(w, from_top()) }?;
-    place(w, anchor, height)
+fn fit(w: &WebviewWindow, part: Part, height: f64) -> Option<()> {
+    let pulled = with(|s| {
+        let f = s.frame(part);
+        f.content = height;
+        f.pull.is_some()
+    })?;
+    // The corner has it; this follows once it is let go.
+    if pulled {
+        return None;
+    }
+    place(w, part, anchor(w.app_handle(), part)?, height)
 }
 
 /// Puts the window at its anchor, `height` CSS pixels tall.
-fn place(w: &WebviewWindow, anchor: Anchor, height: f64) -> Option<()> {
-    let inside = if anchor.from_top { anchor.edge } else { anchor.edge - 1 };
-    let monitor = w
-        .monitor_from_point(anchor.x as f64, inside as f64)
-        .ok()
-        .flatten()
-        .or_else(|| w.current_monitor().ok().flatten())
-        .or_else(|| w.primary_monitor().ok().flatten())?;
-    let factor = monitor.scale_factor() * scale();
+fn place(w: &WebviewWindow, part: Part, anchor: Anchor, height: f64) -> Option<()> {
+    let monitor = monitor(w.app_handle(), anchor)?;
+    let factor = monitor.scale_factor() * scale(part);
     let px = |css: f64| (css * factor).round() as i32;
     let top = anchor.top(px(height), span(&monitor));
-    put(w, anchor.x, top, px(WIDTH), px(height))
+    put(w, anchor.x, top, px(width(part)), px(height))
 }
 
 /// Size and position in one step, or the HUD would jump for a moment.
@@ -394,13 +541,13 @@ fn put(w: &WebviewWindow, x: i32, y: i32, width: i32, height: i32) -> Option<()>
     Some(())
 }
 
-/// Dragged into the other half of the screen, the HUD turns around.
-pub fn moved(app: &AppHandle) {
+/// Dragged into the other half of the screen, the window turns around.
+pub fn moved(app: &AppHandle, part: Part) {
     // Not under the cursor while a corner is pulled; it catches up afterwards.
-    if locked() || with(|s| s.pull.is_some()).unwrap_or(false) {
+    if locked() || with(|s| s.frame(part).pull.is_some()).unwrap_or(false) {
         return;
     }
-    let Some(w) = app.get_webview_window(WINDOW) else { return };
+    let Some(w) = part.window(app) else { return };
     // Being put in its place before it opens is no dragging.
     if !w.is_visible().unwrap_or(false) {
         return;
@@ -408,10 +555,10 @@ pub fn moved(app: &AppHandle) {
     let (Ok(p), Ok(size), Ok(Some(m))) = (w.outer_position(), w.outer_size(), w.current_monitor()) else { return };
     let (top, bottom) = span(&m);
     let upper = p.y + size.height as i32 / 2 < (top + bottom) / 2;
-    if upper != from_top() {
+    if upper != from_top(part) {
         let anchor = current_anchor(&w, upper);
-        with(|s| s.anchor = anchor);
-        let _ = app.emit_to(WINDOW, "vitals-from-top", upper);
+        with(|s| s.frame(part).anchor = anchor);
+        let _ = app.emit_to(part.label(), "vitals-from-top", upper);
     }
 }
 
@@ -450,7 +597,12 @@ pub fn start(app: &AppHandle) {
         .unwrap_or_default();
     let _ = HUD.set(Window {
         app: app.clone(),
-        state: Mutex::new(State { locked: true, settings, content: HEIGHT, ..Default::default() }),
+        state: Mutex::new(State {
+            locked: true,
+            settings,
+            frames: Part::ALL.map(|_| Frame { content: HEIGHT, ..Default::default() }),
+            ..Default::default()
+        }),
     });
     tauri::async_runtime::spawn(async {
         // At most 5 updates a second: enough for a bar, cheap for the webview.
@@ -604,8 +756,21 @@ fn scale_at(app: &AppHandle, x: i32, y: i32) -> f64 {
     at.or_else(|| app.primary_monitor().ok().flatten()).map_or(1.0, |m| m.scale_factor())
 }
 
-fn saved_anchor(app: &AppHandle) -> Option<Anchor> {
+fn saved_anchor(app: &AppHandle, part: Part) -> Option<Anchor> {
     let settings = with(|s| s.settings.clone())?;
+    if part == Part::Squad {
+        let f = &settings.squad;
+        if let (Some(x), Some(edge)) = (f.x, f.edge) {
+            return Some(Anchor { x, edge, from_top: f.from_top });
+        }
+        // Default: beside the vitals, where neither gets in the other's way.
+        let vitals = with(|s| s.frame(Part::Vitals).anchor).flatten().or_else(|| saved_anchor(app, Part::Vitals))?;
+        let m = monitor(app, vitals)?;
+        let px = |css: f64| (css * m.scale_factor()).round() as i32;
+        let screen = (m.position().x, m.position().x + m.size().width as i32);
+        let widths = (px(WIDTH * scale(Part::Vitals)), px(width(Part::Squad) * scale(Part::Squad)));
+        return Some(Anchor { x: beside(vitals.x, widths, px(GAP), screen), ..vitals });
+    }
     if let (Some(x), Some(y)) = (settings.x, settings.y) {
         let offset = if settings.from_top { 0 } else { (HEIGHT * scale_at(app, x, y)).round() as i32 };
         return Some(Anchor { x, edge: y + offset, from_top: settings.from_top });
@@ -616,24 +781,43 @@ fn saved_anchor(app: &AppHandle) -> Option<Anchor> {
     Some(Anchor { x: m.position().x + margin, edge: span(&m).1 - margin, from_top: false })
 }
 
-fn save_anchor(app: &AppHandle, a: Anchor) {
-    let offset = if a.from_top { 0 } else { (HEIGHT * scale_at(app, a.x, a.edge - 1)).round() as i32 };
-    with(|s| {
-        s.anchor = Some(a);
-        s.settings.x = Some(a.x);
-        s.settings.y = Some(a.edge - offset);
-        s.settings.from_top = a.from_top;
-    });
-    save_settings();
+/// Where a second window goes next to one at `x`: right of it, or left if the
+/// screen ends there. `widths` are the first one's and the second one's.
+fn beside(x: i32, widths: (i32, i32), gap: i32, screen: (i32, i32)) -> i32 {
+    let right = x + widths.0 + gap;
+    if right + widths.1 <= screen.1 { right } else { (x - gap - widths.1).max(screen.0) }
 }
 
-fn open(app: &AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window(WINDOW) {
+fn keep_anchor(app: &AppHandle, part: Part, a: Anchor) {
+    let offset = if a.from_top { 0 } else { (HEIGHT * scale_at(app, a.x, a.edge - 1)).round() as i32 };
+    with(|s| {
+        s.frame(part).anchor = Some(a);
+        match part {
+            Part::Vitals => {
+                s.settings.x = Some(a.x);
+                s.settings.y = Some(a.edge - offset);
+                s.settings.from_top = a.from_top;
+            }
+            Part::Squad => {
+                s.settings.squad.x = Some(a.x);
+                s.settings.squad.edge = Some(a.edge);
+                s.settings.squad.from_top = a.from_top;
+            }
+        }
+    });
+}
+
+fn open(app: &AppHandle, part: Part) -> Result<(), String> {
+    if let Some(w) = part.window(app) {
         return w.show().map_err(|e| e.to_string());
     }
-    let w = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
-        .title("Fleetyards Overlay · Vitals")
-        .inner_size(WIDTH, HEIGHT)
+    let title = match part {
+        Part::Vitals => "Fleetyards Overlay · Vitals",
+        Part::Squad => "Fleetyards Overlay · Squad",
+    };
+    let w = WebviewWindowBuilder::new(app, part.label(), WebviewUrl::App("index.html".into()))
+        .title(title)
+        .inner_size(width(part), HEIGHT)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -647,11 +831,11 @@ fn open(app: &AppHandle) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     crate::linux::float(&w, locked());
     // Zoom scales everything on the page alike; the window is sized to match.
-    let _ = w.set_zoom(scale());
-    let anchor = saved_anchor(app);
-    with(|s| s.anchor = anchor);
+    let _ = w.set_zoom(scale(part));
+    let anchor = saved_anchor(app, part);
+    with(|s| s.frame(part).anchor = anchor);
     if let Some(anchor) = anchor {
-        place(&w, anchor, HEIGHT);
+        place(&w, part, anchor, HEIGHT);
     }
     // Locked: clicks pass through to the game.
     let locked = with(|s| s.locked).unwrap_or(true);
@@ -695,26 +879,28 @@ pub fn locked() -> bool {
     with(|s| s.locked).unwrap_or(true)
 }
 
-/// How much bigger than its own size the HUD is drawn.
-pub fn scale() -> f64 {
-    limit_scale(with(|s| s.settings.scale).flatten().unwrap_or(1.0))
+/// How much bigger than its own size the window's content is drawn.
+pub fn scale(part: Part) -> f64 {
+    limit_scale(with(|s| *s.settings.scale_of(part)).flatten().unwrap_or(1.0))
 }
 
-/// Draws the HUD `scale` times its own size; remembered across starts.
-pub fn set_scale(app: &AppHandle, scale: f64) -> f64 {
+/// Draws the content `scale` times its own size; remembered across starts.
+pub fn set_scale(app: &AppHandle, part: Part, scale: f64) -> Size {
     let scale = step_scale(scale);
-    with(|s| s.settings.scale = Some(scale));
+    // Before the size changes: the window tells where it is.
+    let anchor = anchor(app, part);
+    with(|s| *s.settings.scale_of(part) = Some(scale));
     save_settings();
-    if let Some(w) = app.get_webview_window(WINDOW) {
+    let size = size(app, part);
+    if let Some(w) = part.window(app) {
         let _ = w.set_zoom(scale);
-        let anchor = if locked() { with(|s| s.anchor).flatten() } else { current_anchor(&w, from_top()) };
-        if let (Some(anchor), Some(content)) = (anchor, with(|s| s.content)) {
-            place(&w, anchor, content);
+        if let (Some(anchor), Some(content)) = (anchor, with(|s| s.frame(part).content)) {
+            place(&w, part, anchor, content.min(size.height));
         }
     }
-    let _ = app.emit_to(WINDOW, "vitals-scale", scale);
+    let _ = app.emit_to(part.label(), "vitals-size", size);
     crate::window::changed(app);
-    scale
+    size
 }
 
 /// The HUD hotkey: unlocks the HUD and gives it the keyboard, or locks it again.
@@ -739,28 +925,48 @@ pub fn hotkey(app: &AppHandle) {
 }
 
 /// Back to the window the HUD hotkey took the keyboard from, the game.
-fn give_focus_back(w: &WebviewWindow) {
+fn give_focus_back(app: &AppHandle) {
     #[cfg(windows)]
     if let Some(before) = with(|s| s.gave_focus.take()).flatten() {
         use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
         // Only while the HUD still has it: the player may have gone elsewhere.
-        if crate::hotkey::is_foreground(w) {
+        if Part::ALL.iter().filter_map(|p| p.window(app)).any(|w| crate::hotkey::is_foreground(&w)) {
             unsafe { SetForegroundWindow(before as _) };
         }
     }
     #[cfg(not(windows))]
-    let _ = w;
+    let _ = app;
 }
 
 /// The HUD is on screen when it is switched on and the game is running, or
-/// while it is being moved. Creates a window, so not for the main thread.
+/// while it is being moved. Creates windows, so not for the main thread.
 fn sync_window(app: &AppHandle) {
-    if with(|s| s.settings.shown && (s.game || !s.locked)).unwrap_or(false) {
-        let _ = open(app);
-    } else if let Some(w) = app.get_webview_window(WINDOW) {
-        let _ = w.hide();
+    for part in Part::ALL {
+        if with(|s| s.wants(part)).unwrap_or(false) {
+            let _ = open(app, part);
+        } else if let Some(w) = part.window(app) {
+            let _ = w.hide();
+        }
     }
     crate::update_tray_vitals(app);
+}
+
+/// From the squad: whether others in it share a status.
+pub fn squad_mates(app: &AppHandle, mates: bool) {
+    if with(|s| std::mem::replace(&mut s.mates, mates) != mates) == Some(true) {
+        let app = app.clone();
+        std::thread::spawn(move || sync_window(&app));
+    }
+}
+
+pub fn squad_shown() -> bool {
+    with(|s| !s.settings.hide_squad).unwrap_or(true)
+}
+
+pub fn set_squad_shown(app: &AppHandle, on: bool) {
+    with(|s| s.settings.hide_squad = !on);
+    save_settings();
+    sync_window(app);
 }
 
 /// Switches the HUD on or off; remembered across starts.
@@ -800,27 +1006,34 @@ pub fn set_place_shown(on: bool) {
 /// Unlocked, the HUD takes the mouse so it can be dragged; locked, clicks go to the game.
 pub fn set_locked(app: &AppHandle, locked: bool) {
     let was_locked = with(|s| {
-        s.pull = None;
+        s.frames.iter_mut().for_each(|f| f.pull = None);
         std::mem::replace(&mut s.locked, locked)
     })
     .unwrap_or(true);
-    if let Some(w) = app.get_webview_window(WINDOW) {
+    for part in Part::ALL {
+        let Some(w) = part.window(app) else { continue };
         let _ = w.set_ignore_cursor_events(locked);
-        if locked && !was_locked {
-            if let Some(anchor) = current_anchor(&w, from_top()) {
-                save_anchor(app, anchor);
+        // Hidden, it wasn't moved.
+        if locked && !was_locked && w.is_visible().unwrap_or(false) {
+            if let Some(anchor) = current_anchor(&w, from_top(part)) {
+                keep_anchor(app, part, anchor);
             }
-            give_focus_back(&w);
         }
         #[cfg(target_os = "linux")]
         if locked != was_locked {
             crate::linux::float(&w, locked);
-            if let (Some(anchor), Ok(size), Ok(scale)) = (with(|s| s.anchor).flatten(), w.outer_size(), w.scale_factor()) {
-                place(&w, anchor, size.height as f64 / scale);
+            if let Some((Some(anchor), content)) = with(|s| (s.frame(part).anchor, s.frame(part).content)) {
+                place(&w, part, anchor, content);
             }
         }
     }
-    let _ = app.emit_to(WINDOW, "vitals-locked", locked);
+    if locked && !was_locked {
+        save_settings();
+        give_focus_back(app);
+    }
+    for part in Part::ALL {
+        let _ = app.emit_to(part.label(), "vitals-locked", locked);
+    }
     sync_window(app);
 }
 
@@ -834,18 +1047,18 @@ pub fn vitals_locked() -> bool {
     locked()
 }
 
-/// The HUD's content is `height` CSS pixels tall now.
+/// The content of the calling window is `height` CSS pixels tall now.
 #[tauri::command]
-pub fn vitals_fit(app: AppHandle, height: f64) {
-    if let Some(w) = app.get_webview_window(WINDOW) {
-        fit(&w, height.clamp(1.0, 1200.0));
+pub fn vitals_fit(window: WebviewWindow, height: f64) {
+    if let Some(part) = Part::of(window.label()) {
+        fit(&window, part, height.clamp(1.0, SQUAD_HEIGHTS.1));
     }
 }
 
-/// Whether the HUD hangs from its top edge and grows downwards.
+/// Whether the calling window hangs from its top edge and grows downwards.
 #[tauri::command]
-pub fn vitals_from_top() -> bool {
-    from_top()
+pub fn vitals_from_top(window: WebviewWindow) -> bool {
+    Part::of(window.label()).is_some_and(from_top)
 }
 
 #[tauri::command(async)]
@@ -853,24 +1066,23 @@ pub fn vitals_lock(app: AppHandle) {
     set_locked(&app, true);
 }
 
-#[tauri::command]
-pub fn vitals_scale() -> f64 {
-    scale()
+/// How big the calling window is.
+#[tauri::command(async)]
+pub fn vitals_size(app: AppHandle, window: WebviewWindow) -> Size {
+    size(&app, Part::of(window.label()).unwrap_or(Part::Vitals))
 }
 
+/// `squad`: the squad list instead of the vitals.
 #[tauri::command(async)]
-pub fn vitals_set_scale(app: AppHandle, scale: f64) -> f64 {
-    set_scale(&app, scale)
+pub fn vitals_set_scale(app: AppHandle, squad: bool, scale: f64) -> Size {
+    set_scale(&app, if squad { Part::Squad } else { Part::Vitals }, scale)
 }
 
-/// A corner of the unlocked HUD was grabbed with the mouse.
+/// A corner of the unlocked window was grabbed with the mouse.
 #[tauri::command(async)]
-pub fn vitals_pull_start(app: AppHandle, left: bool, top: bool) {
-    if locked() {
-        return;
-    }
-    let Some(w) = app.get_webview_window(WINDOW) else { return };
-    let (Ok(p), Ok(size), Ok(cursor)) = (w.outer_position(), w.outer_size(), app.cursor_position()) else { return };
+pub fn vitals_pull_start(app: AppHandle, window: WebviewWindow, left: bool, top: bool) {
+    let Some(part) = Part::of(window.label()).filter(|_| !locked()) else { return };
+    let (Ok(p), Ok(size), Ok(cursor)) = (window.outer_position(), window.outer_size(), app.cursor_position()) else { return };
     let (width, height) = (size.width as i32, size.height as i32);
     let pull = Pull {
         left,
@@ -878,50 +1090,93 @@ pub fn vitals_pull_start(app: AppHandle, left: bool, top: bool) {
         cursor: (cursor.x, cursor.y),
         fixed: (if left { p.x + width } else { p.x }, if top { p.y + height } else { p.y }),
         size: (width.max(1) as f64, height.max(1) as f64),
-        scale: scale(),
+        scale: scale(part),
     };
-    with(|s| s.pull = (!s.locked).then_some(pull));
+    with(|s| s.frame(part).pull = (!s.locked).then_some(pull));
 }
 
-/// Sizes the HUD to where the cursor is now. Asked of the system: the page's own
+/// Sizes the calling window to where the cursor is now: the vitals grow as a
+/// whole, the squad list gets more room. Asked of the system: the page's own
 /// mouse coordinates change with its zoom. Saved when the corner is let go.
 #[tauri::command(async)]
-pub fn vitals_pull(app: AppHandle) -> f64 {
-    let (Some(pull), Some(w)) = (with(|s| s.pull).flatten(), app.get_webview_window(WINDOW)) else { return scale() };
-    let (Ok(cursor), Ok(factor)) = (app.cursor_position(), w.scale_factor()) else { return scale() };
-    let scale = pull.scale((cursor.x, cursor.y));
-    let content = with(|s| {
-        s.settings.scale = Some(scale);
-        s.content
-    });
-    let _ = w.set_zoom(scale);
-    if let Some(content) = content {
-        place(&w, pull.anchor((WIDTH * factor * scale).round() as i32), content);
+pub fn vitals_pull(app: AppHandle, window: WebviewWindow) -> Size {
+    let part = Part::of(window.label()).unwrap_or(Part::Vitals);
+    let Some(pull) = with(|s| s.frame(part).pull).flatten() else { return size(&app, part) };
+    let (Ok(cursor), Ok(factor)) = (app.cursor_position(), window.scale_factor()) else { return size(&app, part) };
+    let cursor = (cursor.x, cursor.y);
+    let unit = factor * scale(part);
+    let content = with(|s| match part {
+        Part::Vitals => {
+            s.settings.scale = Some(pull.scale(cursor));
+            s.frame(part).content
+        }
+        Part::Squad => {
+            let (width, height) = pull.frame(cursor, unit);
+            s.settings.squad.width = Some(width);
+            s.settings.squad.height = Some(height);
+            s.frame(part).content = height;
+            height
+        }
+    })
+    .unwrap_or(HEIGHT);
+    let scale = scale(part);
+    if part == Part::Vitals {
+        let _ = window.set_zoom(scale);
     }
-    scale
+    let width = width(part);
+    place(&window, part, pull.anchor((width * factor * scale).round() as i32), content);
+    Size { scale, width, height: content }
 }
 
 /// The corner was let go.
 #[tauri::command(async)]
-pub fn vitals_pull_end(app: AppHandle) {
-    if with(|s| s.pull.take()).flatten().is_none() {
+pub fn vitals_pull_end(app: AppHandle, window: WebviewWindow) {
+    let Some(part) = Part::of(window.label()) else { return };
+    if with(|s| s.frame(part).pull.take()).flatten().is_none() {
         return;
     }
     save_settings();
-    moved(&app);
+    moved(&app, part);
+    if let Some(content) = with(|s| s.frame(part).content) {
+        fit(&window, part, content);
+    }
     crate::window::changed(&app);
 }
 
-/// Moves the unlocked HUD by `dx`, `dy` CSS pixels, for the arrow keys.
+/// Gives the squad list `dx`, `dy` CSS pixels more room, for the keyboard.
+#[tauri::command(async)]
+pub fn vitals_widen(app: AppHandle, dx: f64, dy: f64) {
+    let part = Part::Squad;
+    let (Some(w), Some(anchor)) = (part.window(&app).filter(|_| !locked()), anchor(&app, part)) else { return };
+    let now = size(&app, part);
+    with(|s| {
+        s.settings.squad.width = Some(within(now.width + dx, SQUAD_WIDTHS));
+        s.settings.squad.height = Some(within(now.height + dy, SQUAD_HEIGHTS));
+    });
+    let size = size(&app, part);
+    place(&w, part, anchor, size.height);
+    let _ = app.emit_to(part.label(), "vitals-size", size);
+}
+
+/// Hands the keyboard from the calling window to the other one.
+#[tauri::command(async)]
+pub fn vitals_other(app: AppHandle, window: WebviewWindow) {
+    let other = if window.label() == WINDOW { Part::Squad } else { Part::Vitals };
+    if let Some(w) = other.window(&app).filter(|w| !locked() && w.is_visible().unwrap_or(false)) {
+        crate::hotkey::take_focus(&w);
+        let _ = w.set_focus();
+    }
+}
+
+/// Moves the calling window by `dx`, `dy` CSS pixels, for the arrow keys.
 #[tauri::command]
-pub fn vitals_nudge(app: AppHandle, dx: f64, dy: f64) {
-    if locked() {
+pub fn vitals_nudge(window: WebviewWindow, dx: f64, dy: f64) {
+    if locked() || Part::of(window.label()).is_none() {
         return;
     }
-    let Some(w) = app.get_webview_window(WINDOW) else { return };
-    let (Ok(p), Ok(factor)) = (w.outer_position(), w.scale_factor()) else { return };
+    let (Ok(p), Ok(factor)) = (window.outer_position(), window.scale_factor()) else { return };
     let step = |css: f64| (css.clamp(-500.0, 500.0) * factor).round() as i32;
-    let _ = w.set_position(tauri::PhysicalPosition::new(p.x + step(dx), p.y + step(dy)));
+    let _ = window.set_position(tauri::PhysicalPosition::new(p.x + step(dx), p.y + step(dy)));
 }
 
 #[cfg(test)]
@@ -963,6 +1218,43 @@ mod tests {
         let pull = |left, top| Pull { left, top, cursor: (0.0, 0.0), fixed: (400, 300), size: (280.0, 200.0), scale: 1.0 };
         assert_eq!(pull(false, false).anchor(420), Anchor { x: 400, edge: 300, from_top: true });
         assert_eq!(pull(true, true).anchor(420), Anchor { x: -20, edge: 300, from_top: false });
+    }
+
+    #[test]
+    fn a_pulled_squad_list_gets_more_room() {
+        let pull = |left, top| Pull { left, top, cursor: (500.0, 500.0), fixed: (0, 0), size: (600.0, 800.0), scale: 1.0 };
+        assert_eq!(pull(false, false).frame((600.0, 460.0), 2.0), (350.0, 380.0));
+        assert_eq!(pull(true, true).frame((600.0, 460.0), 2.0), (250.0, 420.0));
+        assert_eq!(pull(false, false).frame((-9000.0, 9000.0), 1.0), (SQUAD_WIDTHS.0, SQUAD_HEIGHTS.1));
+    }
+
+    #[test]
+    fn the_squad_list_starts_beside_the_vitals() {
+        assert_eq!(beside(8, (280, 340), 12, (0, 1920)), 300);
+        assert_eq!(beside(1600, (280, 340), 12, (0, 1920)), 1248);
+        assert_eq!(beside(100, (280, 340), 12, (0, 600)), 0);
+    }
+
+    #[test]
+    fn the_squad_list_ends_with_the_screen() {
+        let from = |edge, from_top| Anchor { x: 0, edge, from_top }.room((0, 1440));
+        assert_eq!((from(1000, false), from(400, true)), (1000, 1040));
+        assert_eq!((from(1500, false), from(-20, true)), (1440, 1440));
+    }
+
+    #[test]
+    fn the_squad_list_shows_with_mates_or_to_be_moved() {
+        let old: Settings = serde_json::from_str(r#"{"shown":true,"x":1,"y":2}"#).unwrap();
+        let mut s = State { settings: old, locked: true, game: true, ..Default::default() };
+        assert_eq!((s.wants(Part::Vitals), s.wants(Part::Squad)), (true, false));
+        s.mates = true;
+        assert!(s.wants(Part::Squad));
+        s.game = false;
+        assert!(!s.wants(Part::Squad));
+        (s.mates, s.locked) = (false, false);
+        assert!(s.wants(Part::Squad));
+        s.settings.hide_squad = true;
+        assert_eq!((s.wants(Part::Vitals), s.wants(Part::Squad)), (true, false));
     }
 
     #[test]

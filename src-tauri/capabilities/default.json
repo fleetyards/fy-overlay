@@ -8,7 +8,8 @@
     "telemetry",
     "dashboard",
     "map",
-    "vitals"
+    "vitals",
+    "squad"
   ],
   "permissions": [
     "core:default",
