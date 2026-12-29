@@ -109,9 +109,9 @@ the You panel lists those injuries with their treatment tier. The game notes inj
 `Game.log` but not their treatment, so they stay until you die or start the game again. The
 location shows its path and whether it is an armistice zone.
 
-**Contracts** lists all contracts you have accepted in the game: the tracked one with its objectives and the time left,
-then the others with what to do next, and those you finished since the game started. For each it shows the reputation it gives and
-the blueprints it can give, from the mission catalogue on Fleetyards; a click opens its page there. What a contract pays isn't shown:
+**Contracts** lists all contracts you have accepted in the game: the tracked one with its progress and the time left,
+then the others with what to do next, and the last ones you finished since the game started. On the right stand the reputation a contract
+gives and the blueprints it can give (point at them for the details), from the mission catalogue on Fleetyards; a click opens its page there. What a contract pays isn't shown:
 the game works that out itself and tells neither its log nor its telemetry.
 
 ![The dashboard with the contracts accepted in the game](docs/images/dashboard-missions.png)
