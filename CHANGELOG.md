@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0](https://github.com/fleetyards/fy-overlay/compare/v0.10.1...v0.11.0) (2026-12-29)
+
+
+### Features
+
+* **hud:** size the vitals HUD by pulling a corner ([#79](https://github.com/fleetyards/fy-overlay/issues/79)) ([d26a5ab](https://github.com/fleetyards/fy-overlay/commit/d26a5abebaa2c6b782638bbfb79223c0fc9c4346))
+
+
+### Bug Fixes
+
+* **search:** only offer PTU while the PTU is open ([#80](https://github.com/fleetyards/fy-overlay/issues/80)) ([74c9145](https://github.com/fleetyards/fy-overlay/commit/74c9145a0ab2d854350dba3328dec8ad8cc1d558))
+
 ## [0.10.1](https://github.com/fleetyards/fy-overlay/compare/v0.10.0...v0.10.1) (2026-12-29)
 
 
