@@ -58,6 +58,11 @@ export async function loadDataset(channel: Channel): Promise<Dataset> {
   };
 }
 
+/** Whether the PTU is open: its build is newer than LIVE's. */
+export function ptuAvailable(): Promise<boolean> {
+  return invoke<boolean>("ptu_available");
+}
+
 export function dataSource(): Promise<string> {
   return invoke<string>("data_source");
 }
