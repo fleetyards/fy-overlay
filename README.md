@@ -156,7 +156,7 @@ Xeneon Edge (2560×720), wide or tall, and fill it if it's connected. With an Ed
 offers this by itself until you answer or arrange it yourself. Wide, the hologram or the
 body stands on the left at the screen's full height with the rest beside it; tall, it is on top
 with the rest in two columns under it. The holograms hold still until dragged; **Turn by
-itself** in their options makes them turn.
+itself** in their options makes them turn. On a touch screen, two fingers zoom them, and the map too.
 
 ## Quick search
 

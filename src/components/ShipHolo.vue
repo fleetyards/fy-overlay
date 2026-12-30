@@ -28,6 +28,7 @@ import {
   type BufferGeometry,
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { pinchZoom } from "../lib/pinch";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import dracoJs from "three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url";
@@ -71,7 +72,6 @@ function start(el: HTMLCanvasElement) {
 
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
   const controls = new OrbitControls(camera, el);
-  controls.enableZoom = false;
   controls.enablePan = false;
   controls.enableDamping = true;
   controls.autoRotateSpeed = 1.2;
@@ -82,6 +82,7 @@ function start(el: HTMLCanvasElement) {
     controls.update();
   };
   look();
+  const unpinch = pinchZoom(controls, el);
   const unwatchView = watch(() => props.view, look);
 
   const color = new Color(paint.value[props.hull]);
@@ -224,6 +225,7 @@ function start(el: HTMLCanvasElement) {
     resize.disconnect();
     seen.disconnect();
     clear();
+    unpinch();
     controls.dispose();
     draco.dispose();
     shield.geometry.dispose();

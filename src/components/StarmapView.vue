@@ -329,7 +329,7 @@ function drawPins(ctx: CanvasRenderingContext2D, project: (p: Vec3) => { x: numb
   }
 }
 
-// ---- The mouse and the keyboard ---------------------------------------------
+// ---- The mouse, touch and the keyboard --------------------------------------
 
 function pick(x: number, y: number) {
   const pin = hits.find((h) => h.pin && Math.abs(h.x - x) <= h.r && Math.abs(h.y - y) <= 11);
@@ -339,10 +339,26 @@ function pick(x: number, y: number) {
   return close.sort((a, b) => Number(a.item!.role !== "place") - Number(b.item!.role !== "place") || Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
 }
 
-let drag: { x: number; y: number; moved: boolean } | null = null;
+/** The fingers on the map, or the mouse while it is pressed. */
+const pointers = new Map<number, { x: number; y: number }>();
+/** Where the finger is, or the middle between two and how far they are apart. */
+function grip() {
+  const [a, b] = [...pointers.values()];
+  return b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, apart: Math.hypot(a.x - b.x, a.y - b.y) } : { ...a, apart: 0 };
+}
+let drag: { x: number; y: number; apart: number; moved: boolean } | null = null;
 function down(e: PointerEvent) {
-  drag = { x: e.clientX, y: e.clientY, moved: false };
+  // A third finger does nothing.
+  if (pointers.size > 1) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  // Two fingers never pick something.
+  drag = { ...grip(), moved: pointers.size > 1 };
   canvas.value!.setPointerCapture(e.pointerId);
+}
+/** The finger that is left goes on from where it is. */
+function lift(e: PointerEvent) {
+  if (!pointers.delete(e.pointerId)) return;
+  drag = pointers.size ? { ...grip(), moved: true } : null;
 }
 function turn(dx: number, dy: number) {
   flight = null;
@@ -353,16 +369,20 @@ function turn(dx: number, dy: number) {
 function move(e: PointerEvent) {
   hover = { x: e.offsetX, y: e.offsetY };
   if (drag) {
-    const [dx, dy] = [e.clientX - drag.x, e.clientY - drag.y];
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const now = grip();
+    const [dx, dy] = [now.x - drag.x, now.y - drag.y];
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
-    drag = { x: e.clientX, y: e.clientY, moved: true };
+    if (drag.apart > 0 && now.apart > 0) zoom(drag.apart / now.apart);
+    drag = { ...now, moved: true };
     turn(dx, dy);
   } else canvas.value!.style.cursor = pick(e.offsetX, e.offsetY) ? "pointer" : "grab";
   redraw();
 }
 function release(e: PointerEvent) {
-  const click = drag && !drag.moved;
-  drag = null;
+  const click = drag && !drag.moved && pointers.has(e.pointerId);
+  lift(e);
   if (!click) return;
   const hit = pick(e.offsetX, e.offsetY);
   if (hit?.pin) emit("pin", hit.pin);
@@ -441,7 +461,7 @@ onUnmounted(() => {
     @pointerdown="down"
     @pointermove="move"
     @pointerup="release"
-    @pointercancel="drag = null"
+    @pointercancel="lift"
     @pointerleave="(hover = null), redraw()"
     @dblclick="dblclick"
     @wheel.prevent="wheel"
