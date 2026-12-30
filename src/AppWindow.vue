@@ -4,7 +4,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { faArrowsRotate, faCircleDown, faGamepad, faGear, faHeartPulse, faMagnifyingGlass, faPalette, faTowerBroadcast } from "@fortawesome/free-solid-svg-icons";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { faArrowsRotate, faCircleDown, faCompress, faExpand, faGamepad, faGear, faHeartPulse, faMagnifyingGlass, faPalette, faTowerBroadcast } from "@fortawesome/free-solid-svg-icons";
 import Dashboard from "./Dashboard.vue";
 import MapWindow from "./MapWindow.vue";
 import TelemetryDashboard from "./TelemetryDashboard.vue";
@@ -92,6 +93,19 @@ const waiting = computed<Partial<Record<Page, string>>>(() => {
 
 const settingsWaiting = computed(() => SETTINGS.map((p) => waiting.value[p.id] && `${p.title}: ${waiting.value[p.id]}`).filter(Boolean).join(", "));
 
+// The whole window, tabs included. The dashboard's own window has one that remembers its screen.
+const fullScreen = ref(false);
+async function toggleFullScreen() {
+  const w = getCurrentWindow();
+  await w.setFullscreen(!(await w.isFullscreen()));
+  fullScreen.value = await w.isFullscreen();
+}
+function onKey(e: KeyboardEvent) {
+  if (e.key !== "F11" || e.repeat) return;
+  e.preventDefault();
+  void toggleFullScreen();
+}
+
 async function setStartup(on: boolean) {
   error.value = null;
   try {
@@ -103,13 +117,19 @@ async function setStartup(on: boolean) {
 
 onMounted(async () => {
   document.documentElement.classList.add("app-window");
+  window.addEventListener("keydown", onKey);
+  // The desktop can change it too.
+  unlisten.push(await getCurrentWindow().onResized(async () => (fullScreen.value = await getCurrentWindow().isFullscreen())));
   unlisten.push(await listen<string>("open-page", (e) => (page.value = known(e.payload))));
   unlisten.push(await listen<AppSettings>("settings", (e) => (settings.value = e.payload)));
   unlisten.push(await listen<string[]>("popouts", (e) => (popouts.value = e.payload)));
   popouts.value = await invoke<string[]>("popouts");
   settings.value = await invoke<AppSettings>("app_settings");
 });
-onUnmounted(() => unlisten.forEach((u) => u()));
+onUnmounted(() => {
+  window.removeEventListener("keydown", onKey);
+  unlisten.forEach((u) => u());
+});
 </script>
 
 <template>
@@ -123,6 +143,9 @@ onUnmounted(() => unlisten.forEach((u) => u()));
       <button class="tab tab--settings" :class="{ on: inSettings }" :aria-current="inSettings || undefined" @click="inSettings || (page = setting)">
         <DuotoneGlyph :glyph="CONTROLLER_GLYPH" class="tab__icon" /> Settings
         <span v-if="settingsWaiting" class="dot" role="img" :aria-label="settingsWaiting" :title="settingsWaiting" />
+      </button>
+      <button class="tab tab--full" :aria-pressed="fullScreen" aria-label="Full screen" :title="fullScreen ? 'Leave full screen (F11)' : 'Full screen (F11)'" @click="toggleFullScreen">
+        <FaIcon :icon="fullScreen ? faCompress : faExpand" />
       </button>
     </nav>
 
