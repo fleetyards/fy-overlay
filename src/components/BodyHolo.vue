@@ -31,6 +31,7 @@ import {
   type SkinnedMesh,
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { pinchZoom } from "../lib/pinch";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import dracoJs from "three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url";
@@ -222,6 +223,7 @@ function start(el: HTMLCanvasElement) {
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
   const controls = new OrbitControls(camera, el);
   controls.enableZoom = false;
+  let unpinch = () => {};
   controls.enablePan = false;
   controls.enableDamping = true;
   controls.minPolarAngle = Math.PI * 0.3;
@@ -346,6 +348,7 @@ function start(el: HTMLCanvasElement) {
       // The body faces -Z, and +X is its right.
       camera.position.set(size.y * 1.2, size.y * 1.55, -size.y * 2.2);
       controls.update();
+      unpinch = pinchZoom(controls, el);
       figure = { model, bones, skin };
       // Shown in its armour at once, or without when that can't be loaded.
       return dress().then(() => {
@@ -409,6 +412,7 @@ function start(el: HTMLCanvasElement) {
     resize.disconnect();
     seen.disconnect();
     mixer?.stopAllAction();
+    unpinch();
     controls.dispose();
     // The geometry of the body and the armour stays with the cached copies, for the next time.
     for (const d of disposables) d.dispose();
