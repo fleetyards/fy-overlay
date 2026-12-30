@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.15.0](https://github.com/fleetyards/fy-overlay/compare/v0.14.0...v0.15.0) (2026-12-30)
+
+
+### Features
+
+* finger-sized tabs and buttons on a Xeneon Edge ([#106](https://github.com/fleetyards/fy-overlay/issues/106)) ([480c682](https://github.com/fleetyards/fy-overlay/commit/480c6820b473ebd6ccf0a3a71ed9651ed6b53a1e))
+* full screen for the main window ([#104](https://github.com/fleetyards/fy-overlay/issues/104)) ([82f02e4](https://github.com/fleetyards/fy-overlay/commit/82f02e4956589774689bf7d686245bb9a5befe20))
+* show example data and the in-game places while customizing the dashboard ([#102](https://github.com/fleetyards/fy-overlay/issues/102)) ([10659c4](https://github.com/fleetyards/fy-overlay/commit/10659c4f76e030812f9c2553c28c0d5a04074443))
+
+
+### Bug Fixes
+
+* zoom the map and the holograms with two fingers ([#105](https://github.com/fleetyards/fy-overlay/issues/105)) ([4309e1d](https://github.com/fleetyards/fy-overlay/commit/4309e1d456aaa1bde20d84f8932ae5e69760b09d))
+
 ## [0.14.0](https://github.com/fleetyards/fy-overlay/compare/v0.13.0...v0.14.0) (2026-12-30)
 
 
