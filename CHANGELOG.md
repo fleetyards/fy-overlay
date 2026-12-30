@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.13.0](https://github.com/fleetyards/fy-overlay/compare/v0.12.0...v0.13.0) (2026-12-30)
+
+
+### Features
+
+* give the marker keys defaults, End and Delete ([#99](https://github.com/fleetyards/fy-overlay/issues/99)) ([8ca52fb](https://github.com/fleetyards/fy-overlay/commit/8ca52fbd5a08f65d4310267f0cee28b0dbbc940a))
+
+
+### Bug Fixes
+
+* say the game is loading instead of telemetry being off ([#97](https://github.com/fleetyards/fy-overlay/issues/97)) ([a1b8f5d](https://github.com/fleetyards/fy-overlay/commit/a1b8f5d0ba2997c4eb26e09da10d7e8083289f7c))
+
 ## [0.12.0](https://github.com/fleetyards/fy-overlay/compare/v0.11.0...v0.12.0) (2026-12-30)
 
 
