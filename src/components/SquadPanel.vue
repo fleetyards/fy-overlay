@@ -90,108 +90,112 @@ onUnmounted(() => {
 
 <template>
   <section v-if="status" class="squad">
-    <div v-if="status.access === 'unlinked'" class="squad__block">
-      <p class="sub">Connect your Fleetyards account to create a squad or join one.</p>
-      <button class="btn btn--xs" @click="emit('openSync')">Open Fleetyards sync</button>
-    </div>
-    <div v-else-if="status.access === 'no-scope'" class="squad__block">
-      <p class="sub">Squads need a new permission. Update it on the Fleetyards sync page; your browser opens once to confirm.</p>
-      <button class="btn btn--xs" @click="emit('openSync')">Open Fleetyards sync</button>
-    </div>
-    <p v-else-if="status.access === 'unavailable'" class="squad__block sub">Fleetyards doesn't offer squads yet.</p>
+    <div class="squad__main">
+      <div v-if="status.access === 'unlinked'" class="squad__block">
+        <p class="sub">Connect your Fleetyards account to create a squad or join one.</p>
+        <button class="btn btn--xs" @click="emit('openSync')">Open Fleetyards sync</button>
+      </div>
+      <div v-else-if="status.access === 'no-scope'" class="squad__block">
+        <p class="sub">Squads need a new permission. Update it on the Fleetyards sync page; your browser opens once to confirm.</p>
+        <button class="btn btn--xs" @click="emit('openSync')">Open Fleetyards sync</button>
+      </div>
+      <p v-else-if="status.access === 'unavailable'" class="squad__block sub">Fleetyards doesn't offer squads yet.</p>
 
-    <template v-else-if="status.squad">
-      <div class="squad__block squad__head">
-        <div class="squad__id">
-          <div class="label" :title="status.squad.event?.title">{{ status.squad.event ? `Join code · ${status.squad.event.title}` : "Join code" }}</div>
-          <div class="squad__code">{{ status.squad.code }}</div>
+      <template v-else-if="status.squad">
+        <div class="squad__block squad__head">
+          <div class="squad__id">
+            <div class="label" :title="status.squad.event?.title">{{ status.squad.event ? `Join code · ${status.squad.event.title}` : "Join code" }}</div>
+            <div class="squad__code">{{ status.squad.code }}</div>
+          </div>
+          <button class="btn btn--xs squad__copy" @click="copy"><FaIcon :icon="copied ? faCheck : faCopy" /> {{ copied ? "Copied" : "Copy" }}</button>
+          <span class="squad__spacer" />
+          <span class="pill" :class="`pill--${link.tone}`">{{ link.text }}</span>
+          <button class="btn btn--xs" :disabled="busy" @click="call('squad_leave')"><FaIcon :icon="faRightFromBracket" /> Leave</button>
         </div>
-        <button class="btn btn--xs squad__copy" @click="copy"><FaIcon :icon="copied ? faCheck : faCopy" /> {{ copied ? "Copied" : "Copy" }}</button>
-        <span class="squad__spacer" />
-        <span class="pill" :class="`pill--${link.tone}`">{{ link.text }}</span>
-        <button class="btn btn--xs" :disabled="busy" @click="call('squad_leave')"><FaIcon :icon="faRightFromBracket" /> Leave</button>
-      </div>
-      <p v-if="status.problem" class="warn">{{ status.problem }}</p>
+        <p v-if="status.problem" class="warn">{{ status.problem }}</p>
 
-      <table class="members">
-        <thead>
-          <tr class="label">
-            <th class="name">{{ rows.length }} member{{ rows.length === 1 ? "" : "s" }}</th>
-            <th>State</th>
-            <th class="num">Health</th>
-            <th>Ship</th>
-            <th class="num">Hull</th>
-            <th class="num">Shields</th>
-            <th>Server</th>
-          </tr>
-        </thead>
-        <tbody v-for="g in groups" :key="g.key">
-          <tr class="ship">
-            <th colspan="7" scope="rowgroup">
-              {{ g.label }}
-              <span v-if="g.key" class="sub">{{ g.aboard }} of {{ g.members.length }} aboard</span>
-            </th>
-          </tr>
-          <tr v-for="m in g.members" :key="m.id" :class="{ quiet: m.quiet }">
-            <td class="name" :title="m.name">{{ m.name }}<span v-if="m.me" class="sub"> (you)</span>
-              <div v-if="m.jump" class="where"><span class="where__name">{{ m.jump.to ? `To ${m.jump.to}` : "Quantum travel" }}</span><span>{{ m.jump.left }}</span></div>
-              <div v-else-if="m.place" class="where" :title="m.placePath ?? undefined"><span class="where__name">{{ m.place }}</span></div>
-            </td>
-            <td><span class="pill" :class="`pill--${m.state.tone}`">{{ m.state.text }}</span></td>
-            <td class="num">{{ percent(m.health) }}</td>
-            <td v-if="m.underFire" class="fire"><FaIcon :icon="faBurst" /> Under fire</td>
-            <td v-else>{{ !m.shared ? "–" : m.onFoot ? "On foot" : "Aboard" }}</td>
-            <td class="num">{{ percent(m.hull) }}</td>
-            <td class="num">{{ percent(m.shields) }}</td>
-            <td>
-              <span v-if="!m.me && m.sameServer" class="server server--same">Yours</span>
-              <span v-else-if="!m.me && m.sameServer === false" class="server server--other">Another</span>
-              <span v-else class="sub">–</span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+        <table class="members">
+          <thead>
+            <tr class="label">
+              <th class="name">{{ rows.length }} member{{ rows.length === 1 ? "" : "s" }}</th>
+              <th>State</th>
+              <th class="num">Health</th>
+              <th>Ship</th>
+              <th class="num">Hull</th>
+              <th class="num">Shields</th>
+              <th>Server</th>
+            </tr>
+          </thead>
+          <tbody v-for="g in groups" :key="g.key">
+            <tr class="ship">
+              <th colspan="7" scope="rowgroup">
+                {{ g.label }}
+                <span v-if="g.key" class="sub">{{ g.aboard }} of {{ g.members.length }} aboard</span>
+              </th>
+            </tr>
+            <tr v-for="m in g.members" :key="m.id" :class="{ quiet: m.quiet }">
+              <td class="name" :title="m.name">{{ m.name }}<span v-if="m.me" class="sub"> (you)</span>
+                <div v-if="m.jump" class="where"><span class="where__name">{{ m.jump.to ? `To ${m.jump.to}` : "Quantum travel" }}</span><span>{{ m.jump.left }}</span></div>
+                <div v-else-if="m.place" class="where" :title="m.placePath ?? undefined"><span class="where__name">{{ m.place }}</span></div>
+              </td>
+              <td><span class="pill" :class="`pill--${m.state.tone}`">{{ m.state.text }}</span></td>
+              <td class="num">{{ percent(m.health) }}</td>
+              <td v-if="m.underFire" class="fire"><FaIcon :icon="faBurst" /> Under fire</td>
+              <td v-else>{{ !m.shared ? "–" : m.onFoot ? "On foot" : "Aboard" }}</td>
+              <td class="num">{{ percent(m.hull) }}</td>
+              <td class="num">{{ percent(m.shields) }}</td>
+              <td>
+                <span v-if="!m.me && m.sameServer" class="server server--same">Yours</span>
+                <span v-else-if="!m.me && m.sameServer === false" class="server server--other">Another</span>
+                <span v-else class="sub">–</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </template>
 
-      <SettingRow title="Share my live status with this squad" :hint="shareHint" :on="status.sharing" :disabled="busy" @change="call('squad_set_sharing', { on: $event })" />
-      <SettingRow
-        title="Include where I am and where I'm going"
-        :hint="place.hint"
-        :on="place.on"
-        :disabled="busy"
-        @change="call('squad_set_location', { on: $event })"
+      <template v-else>
+        <p class="squad__block sub">
+          In a squad, the others see your live status while you play: condition, health, oxygen, pulse, ship, your server and the time left in a quantum jump<template
+            v-if="status.shareLocation"
+            >, and where you are and are going</template
+          >. You can switch that off at any time.
+        </p>
+        <div class="squad__block">
+          <div class="label">Join a squad</div>
+          <form class="join" @submit.prevent="join">
+            <input v-model="code" class="join__input" maxlength="9" placeholder="Code" aria-label="Squad code" autocomplete="off" spellcheck="false" />
+            <button class="btn btn--xs" type="submit" :disabled="busy || !code.trim()"><FaIcon :icon="faRightToBracket" /> Join</button>
+          </form>
+        </div>
+        <div class="squad__block">
+          <div class="label">Or start one</div>
+          <p class="sub">You get a code to pass on to the others.</p>
+          <button class="btn btn--xs" :disabled="busy" @click="call('squad_create')"><FaIcon :icon="faPlus" /> Create squad</button>
+        </div>
+        <p v-if="status.problem" class="warn">{{ status.problem }}</p>
+      </template>
+    </div>
+
+    <div v-if="status.access === 'ready'" class="squad__side">
+      <template v-if="status.squad">
+        <SettingRow title="Share my live status with this squad" :hint="shareHint" :on="status.sharing" :disabled="busy" @change="call('squad_set_sharing', { on: $event })" />
+        <SettingRow
+          title="Include where I am and where I'm going"
+          :hint="place.hint"
+          :on="place.on"
+          :disabled="busy"
+          @change="call('squad_set_location', { on: $event })"
+        />
+      </template>
+      <SquadEvents
+        :status="status"
+        :now="now"
+        :busy="busy"
+        @join="call('squad_join_event', { id: $event })"
+        @auto="call('squad_set_join_events', { on: $event })"
       />
-    </template>
-
-    <template v-else>
-      <p class="squad__block sub">
-        In a squad, the others see your live status while you play: condition, health, oxygen, pulse, ship, your server and the time left in a quantum jump<template
-          v-if="status.shareLocation"
-          >, and where you are and are going</template
-        >. You can switch that off at any time.
-      </p>
-      <div class="squad__block">
-        <div class="label">Join a squad</div>
-        <form class="join" @submit.prevent="join">
-          <input v-model="code" class="join__input" maxlength="9" placeholder="Code" aria-label="Squad code" autocomplete="off" spellcheck="false" />
-          <button class="btn btn--xs" type="submit" :disabled="busy || !code.trim()"><FaIcon :icon="faRightToBracket" /> Join</button>
-        </form>
-      </div>
-      <div class="squad__block">
-        <div class="label">Or start one</div>
-        <p class="sub">You get a code to pass on to the others.</p>
-        <button class="btn btn--xs" :disabled="busy" @click="call('squad_create')"><FaIcon :icon="faPlus" /> Create squad</button>
-      </div>
-      <p v-if="status.problem" class="warn">{{ status.problem }}</p>
-    </template>
-
-    <SquadEvents
-      v-if="status.access === 'ready'"
-      :status="status"
-      :now="now"
-      :busy="busy"
-      @join="call('squad_join_event', { id: $event })"
-      @auto="call('squad_set_join_events', { on: $event })"
-    />
+    </div>
 
     <p v-if="error" class="warn" role="alert">{{ error }}</p>
   </section>
@@ -204,6 +208,11 @@ onUnmounted(() => {
   min-width: 0;
 }
 .squad p { margin: 0; }
+/* Side by side where there is room. */
+@media (min-width: 1200px) {
+  .squad { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 30%); column-gap: 48px; align-items: start; }
+  .squad__side > .events:first-child { padding-top: 0; border-top: 0; }
+}
 .squad__block {
   display: grid;
   gap: 6px;
@@ -264,6 +273,10 @@ onUnmounted(() => {
 .members th:nth-child(5) { width: 58px; }
 .members th:nth-child(6) { width: 78px; }
 .members th:nth-child(7) { width: 80px; }
+@media (min-width: 1200px) {
+  .members th:nth-child(n + 2) { width: 11%; }
+  .members th:nth-child(2) { width: 14%; }
+}
 .server { font-weight: 600; }
 .server--same { color: var(--color-success-text); }
 .server--other { color: var(--color-warning-text); }

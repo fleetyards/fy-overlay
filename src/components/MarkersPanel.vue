@@ -67,99 +67,111 @@ async function addTheirs() {
 <template>
   <section class="markers">
     <p class="intro">Save where you are in game, and let the vitals HUD guide you back. The game only gives your exact position when asked with its chat command /showlocation.</p>
-    <HotkeyRow
-      action="mark"
-      title="Marker key"
-      :hint="
-        status?.types
-          ? 'In game: opens the chat, sends /showlocation for you and saves a marker. While the HUD guides you to one, it updates the way instead. Don\'t press it while you write in the chat: the message would be sent.'
-          : 'In game: then type /showlocation into the chat to save a marker, or to update the way while the HUD guides you to one.'
-      "
-    />
-    <HotkeyRow
-      action="ship"
-      title="Ship marker key"
-      :hint="
-        status?.types
-          ? 'In game: marks where your ship is, the same way. Each ship you fly has one marker, and the key moves it. You get a reminder when you leave the pilot seat.'
-          : 'In game: then type /showlocation into the chat to mark where your ship is. Each ship you fly has one marker, and the key moves it. You get a reminder when you leave the pilot seat.'
-      "
-    />
-    <SettingRow
-      v-if="status?.types"
-      title="Update the ship marker by itself"
-      hint="When you leave the pilot seat of a ship that has a marker, the overlay sends /showlocation without a key press and moves the marker there. Don't write in the chat at that moment: the message would be sent."
-      :on="status.autoShip"
-      @change="autoShip"
-    />
-    <SettingRow title="Without the key" hint="Choose Save a marker, then type /showlocation into the game's chat within 2 minutes">
-      <button v-if="status?.state === 'waiting'" class="btn btn--xs active" @click="stopWaiting">Waiting for the game… Cancel</button>
-      <template v-else>
-        <button class="btn btn--xs" :disabled="status?.state === 'typing'" @click="wait(true)">Save a marker</button>
-        <button v-if="status?.guide" class="btn btn--xs" :disabled="status?.state === 'typing'" @click="wait(false)">Update the way</button>
-      </template>
-    </SettingRow>
-    <SettingRow title="Marker from somebody else" hint="Paste the code they gave you">
-      <form class="code" @submit.prevent="addTheirs">
-        <input v-model="theirs" class="text" placeholder="FYM1-…" aria-label="Marker code" spellcheck="false" autocomplete="off" />
-        <button class="btn btn--xs" type="submit" :disabled="!theirs.trim()"><FaIcon :icon="faPlus" /> Add</button>
-      </form>
-    </SettingRow>
-    <p v-if="error || status?.problem" class="warn" role="alert">{{ error ?? status?.problem }}</p>
+    <div class="columns">
+      <div>
+        <HotkeyRow
+          action="mark"
+          title="Marker key"
+          :hint="
+            status?.types
+              ? 'In game: opens the chat, sends /showlocation for you and saves a marker. While the HUD guides you to one, it updates the way instead. Don\'t press it while you write in the chat: the message would be sent.'
+              : 'In game: then type /showlocation into the chat to save a marker, or to update the way while the HUD guides you to one.'
+          "
+        />
+        <HotkeyRow
+          action="ship"
+          title="Ship marker key"
+          :hint="
+            status?.types
+              ? 'In game: marks where your ship is, the same way. Each ship you fly has one marker, and the key moves it. You get a reminder when you leave the pilot seat.'
+              : 'In game: then type /showlocation into the chat to mark where your ship is. Each ship you fly has one marker, and the key moves it. You get a reminder when you leave the pilot seat.'
+          "
+        />
+        <SettingRow
+          v-if="status?.types"
+          title="Update the ship marker by itself"
+          hint="When you leave the pilot seat of a ship that has a marker, the overlay sends /showlocation without a key press and moves the marker there. Don't write in the chat at that moment: the message would be sent."
+          :on="status.autoShip"
+          @change="autoShip"
+        />
+        <SettingRow title="Without the key" hint="Choose Save a marker, then type /showlocation into the game's chat within 2 minutes">
+          <button v-if="status?.state === 'waiting'" class="btn btn--xs active" @click="stopWaiting">Waiting for the game… Cancel</button>
+          <template v-else>
+            <button class="btn btn--xs" :disabled="status?.state === 'typing'" @click="wait(true)">Save a marker</button>
+            <button v-if="status?.guide" class="btn btn--xs" :disabled="status?.state === 'typing'" @click="wait(false)">Update the way</button>
+          </template>
+        </SettingRow>
+        <SettingRow title="Marker from somebody else" hint="Paste the code they gave you">
+          <form class="code" @submit.prevent="addTheirs">
+            <input v-model="theirs" class="text" placeholder="FYM1-…" aria-label="Marker code" spellcheck="false" autocomplete="off" />
+            <button class="btn btn--xs" type="submit" :disabled="!theirs.trim()"><FaIcon :icon="faPlus" /> Add</button>
+          </form>
+        </SettingRow>
+        <p v-if="error || status?.problem" class="warn" role="alert">{{ error ?? status?.problem }}</p>
 
-    <div v-if="status?.guide" class="guide" role="status">
-      <FaIcon :icon="faLocationArrow" class="guide__icon" />
-      <div class="guide__text">
-        <strong>{{ status.guide.name }}</strong>
-        <span>
-          {{ step(way, status.guide.estimated) }}<template v-if="way?.step === 'ground'"><template v-if="way.bearing !== null">, course {{ degrees(way.bearing) }}</template><template v-if="climb(way.up)">, {{ climb(way.up) }}</template></template>
-          <span class="sub since">{{ status.fix ? ` · ${status.guide.estimated ? 'estimated, ' : ''}you were located ${ago(status.fix.at, now)}` : " · press the marker key in game" }}</span>
-        </span>
       </div>
-      <button class="btn btn--xs" @click="guide(null)">Stop</button>
-    </div>
 
-    <template v-if="markers.length">
-      <div class="head">
-        <span class="label">{{ markers.length }} {{ markers.length === 1 ? "marker" : "markers" }}</span>
-        <button class="btn btn--xs head__map" @click="invoke('app_open', { page: 'map' })">Open the map</button>
-        <input v-model="filter" class="text head__filter" placeholder="Filter" aria-label="Filter markers" spellcheck="false" autocomplete="off" />
-      </div>
-      <ul>
-        <li v-for="m in shown" :key="m.id" :class="{ on: status?.guiding === m.id }">
-          <label class="kind" :title="kindOf(m.kind).title">
-            <FaIcon :icon="kindOf(m.kind).icon" />
-            <select :value="m.kind" :aria-label="`Kind of ${m.name}`" @change="change(m, 'kind', $event)">
-              <option v-for="(k, id) in KINDS" :key="id" :value="id">{{ k.title }}</option>
-            </select>
-          </label>
-          <div class="what">
-            <div class="what__edit">
-              <input class="text quiet name" :value="typed(m, 'name')" aria-label="Name" maxlength="60" autocomplete="off" @input="type(m, 'name', $event)" @blur="draft = null" @change="change(m, 'name', $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
-              <input class="text quiet note" :value="typed(m, 'note')" :aria-label="`Note on ${m.name}`" placeholder="Add a note" maxlength="200" autocomplete="off" @input="type(m, 'note', $event)" @blur="draft = null" @change="change(m, 'note', $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
-            </div>
-            <span class="sub where">{{ where(m) }}</span>
+      <div class="places">
+        <div v-if="status?.guide" class="guide" role="status">
+          <FaIcon :icon="faLocationArrow" class="guide__icon" />
+          <div class="guide__text">
+            <strong>{{ status.guide.name }}</strong>
+            <span>
+              {{ step(way, status.guide.estimated) }}<template v-if="way?.step === 'ground'"><template v-if="way.bearing !== null">, course {{ degrees(way.bearing) }}</template><template v-if="climb(way.up)">, {{ climb(way.up) }}</template></template>
+              <span class="sub since">{{ status.fix ? ` · ${status.guide.estimated ? 'estimated, ' : ''}you were located ${ago(status.fix.at, now)}` : " · press the marker key in game" }}</span>
+            </span>
           </div>
-          <button class="btn btn--xs go" :class="{ active: status?.guiding === m.id }" @click="guide(status?.guiding === m.id ? null : m.id)">
-            {{ status?.guiding === m.id ? "Stop" : "Guide me" }}
-          </button>
-          <button class="btn btn--xs" :title="copied === m.id ? 'Copied' : 'Copy a code to share. Anyone with it can find this place.'" :aria-label="copied === m.id ? 'Copied' : `Copy a code for ${m.name}`" @click="share(m)">
-            <FaIcon :icon="copied === m.id ? faCheck : faShareNodes" />
-          </button>
-          <button class="btn btn--xs remove" :title="`Remove ${m.name}`" :aria-label="removing === m.id ? `Confirm removing ${m.name}` : `Remove ${m.name}`" @click="confirmRemove(m)" @blur="removing = null">
-            <template v-if="removing === m.id">Remove?</template>
-            <FaIcon v-else :icon="faTrash" />
-          </button>
-        </li>
-      </ul>
-      <p v-if="!shown.length" class="sub">No marker matches.</p>
-    </template>
-    <p v-else class="sub none">No markers yet.</p>
+          <button class="btn btn--xs" @click="guide(null)">Stop</button>
+        </div>
+
+        <template v-if="markers.length">
+          <div class="head">
+            <span class="label">{{ markers.length }} {{ markers.length === 1 ? "marker" : "markers" }}</span>
+            <button class="btn btn--xs head__map" @click="invoke('app_open', { page: 'map' })">Open the map</button>
+            <input v-model="filter" class="text head__filter" placeholder="Filter" aria-label="Filter markers" spellcheck="false" autocomplete="off" />
+          </div>
+          <ul>
+            <li v-for="m in shown" :key="m.id" :class="{ on: status?.guiding === m.id }">
+              <label class="kind" :title="kindOf(m.kind).title">
+                <FaIcon :icon="kindOf(m.kind).icon" />
+                <select :value="m.kind" :aria-label="`Kind of ${m.name}`" @change="change(m, 'kind', $event)">
+                  <option v-for="(k, id) in KINDS" :key="id" :value="id">{{ k.title }}</option>
+                </select>
+              </label>
+              <div class="what">
+                <div class="what__edit">
+                  <input class="text quiet name" :value="typed(m, 'name')" aria-label="Name" maxlength="60" autocomplete="off" @input="type(m, 'name', $event)" @blur="draft = null" @change="change(m, 'name', $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+                  <input class="text quiet note" :value="typed(m, 'note')" :aria-label="`Note on ${m.name}`" placeholder="Add a note" maxlength="200" autocomplete="off" @input="type(m, 'note', $event)" @blur="draft = null" @change="change(m, 'note', $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+                </div>
+                <span class="sub where">{{ where(m) }}</span>
+              </div>
+              <button class="btn btn--xs go" :class="{ active: status?.guiding === m.id }" @click="guide(status?.guiding === m.id ? null : m.id)">
+                {{ status?.guiding === m.id ? "Stop" : "Guide me" }}
+              </button>
+              <button class="btn btn--xs" :title="copied === m.id ? 'Copied' : 'Copy a code to share. Anyone with it can find this place.'" :aria-label="copied === m.id ? 'Copied' : `Copy a code for ${m.name}`" @click="share(m)">
+                <FaIcon :icon="copied === m.id ? faCheck : faShareNodes" />
+              </button>
+              <button class="btn btn--xs remove" :title="`Remove ${m.name}`" :aria-label="removing === m.id ? `Confirm removing ${m.name}` : `Remove ${m.name}`" @click="confirmRemove(m)" @blur="removing = null">
+                <template v-if="removing === m.id">Remove?</template>
+                <FaIcon v-else :icon="faTrash" />
+              </button>
+            </li>
+          </ul>
+          <p v-if="!shown.length" class="sub">No marker matches.</p>
+        </template>
+        <p v-else class="sub none">No markers yet.</p>
+      </div>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .markers { min-width: 0; }
+/* Side by side where there is room. */
+@media (min-width: 1200px) {
+  .columns { display: grid; grid-template-columns: minmax(480px, 32%) minmax(0, 1fr); gap: 48px; align-items: start; }
+  .places > :first-child { margin-top: 0; }
+}
 .code { display: flex; gap: 8px; }
 .code .text { width: 200px; }
 .warn { margin: 12px 0 0; }
@@ -173,6 +185,7 @@ async function addTheirs() {
 .head__filter { width: 220px; }
 .none { margin-top: 18px; }
 ul { margin: 0; padding: 0; list-style: none; }
+@media (min-width: 1200px) { ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 640px), 1fr)); column-gap: 40px; } }
 li { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 6px 0; border-top: 1px solid var(--color-edge-faint); }
 .kind { position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; color: var(--color-gray-light); border-radius: 7px; }
 .kind:hover { background: color-mix(in srgb, var(--color-gray-light) 12%, transparent); }
