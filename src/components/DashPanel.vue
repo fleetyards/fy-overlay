@@ -10,7 +10,8 @@ defineProps<{ title: string; meta?: string | null; flush?: boolean; bare?: boole
       <span v-if="$slots.tools" class="dpanel__tools"><slot name="tools" /></span>
       <span v-if="meta" class="dpanel__meta" :title="meta">{{ meta }}</span>
     </h2>
-    <div class="dpanel__body" :class="{ 'dpanel__body--flush': flush }"><slot /></div>
+    <!-- With tools it is being customized, and only shows an example. -->
+    <div class="dpanel__body" :inert="!!$slots.tools" :class="{ 'dpanel__body--flush': flush }"><slot /></div>
   </section>
 </template>
 

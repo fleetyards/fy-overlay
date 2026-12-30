@@ -18,6 +18,7 @@ import logo from "./assets/logo.png";
 import { FOOT_TILES, PANELS, PRESETS, TILES, VIEWS, defaultBoard, presetBoard, readBoard, type Board, type PanelId, type Preset } from "./lib/board";
 import { useContracts } from "./lib/contracts";
 import { popOut, useLive } from "./lib/live";
+import { SCENES, sampleFleets, sampleSnapshot, type Scene } from "./lib/sample";
 import { level, pulseLevel, shieldLevel, shipLabel, worse } from "./lib/ship";
 import {
   connection,
@@ -62,9 +63,13 @@ watch(
   { deep: true },
 );
 const editing = ref(false);
+/** What the example data is of while customizing: the panels stand where they do in game. */
+const scene = ref<Scene>("ship");
 let before = "";
 function edit() {
   before = JSON.stringify(board.value);
+  scene.value = snap.value?.sections.actor && !snap.value.sections.vehicle?.state ? "foot" : "ship";
+  now.value = Date.now();
   editing.value = true;
   void loadScreens();
 }
@@ -147,7 +152,8 @@ async function applyPreset(id: Preset) {
   } else if (edge && fullScreen.value !== edge.id) await fill(edge.id);
 }
 
-const hidden = computed(() => PANELS.filter((p) => board.value.cells.some((c) => c.id === p.id && c.hidden)));
+/** The ones of the other scene are offered there: here, they wouldn't show up. */
+const hidden = computed(() => PANELS.filter((p) => (panels.value[p.id].shown || panels.value[p.id].missing) && board.value.cells.some((c) => c.id === p.id && c.hidden)));
 function showPanel(id: PanelId) {
   board.value.cells = board.value.cells.map((c) => (c.id === id ? { ...c, hidden: false } : c));
 }
@@ -160,14 +166,20 @@ const on = (id: PanelId, item: string) => !board.value.cells.find((c) => c.id ==
 
 // The one panel that asks Fleetyards for something, so only while it is there.
 const { contracts, problem: contractsProblem, now: contractsAt } = useContracts(computed(() => !board.value.cells.find((c) => c.id === "fleet-contracts")?.hidden));
-const jobs = computed(() => (contracts.value?.fleets ?? []).filter((f) => (on("fleet-contracts", "Yours") && f.mine.length) || (on("fleet-contracts", "Open") && f.open.length)));
+const jobs = computed(() => (editing.value ? sampleFleets() : (contracts.value?.fleets ?? [])).filter((f) => (on("fleet-contracts", "Yours") && f.mine.length) || (on("fleet-contracts", "Open") && f.open.length)));
 
-const state = computed(() => connection(snap.value?.status));
+const ownShip = computed(() => snap.value?.sections.vehicle?.state?.class_name);
+const ownOutfit = computed(() => JSON.stringify(snap.value?.outfit ?? []));
+const sample = computed(() => (editing.value ? sampleSnapshot(scene.value, { ship: ownShip.value, outfit: JSON.parse(ownOutfit.value) }) : null));
+/** The game's data, or the example while customizing. */
+const shownData = computed(() => sample.value ?? snap.value);
+
+const state = computed(() => (sample.value ? { label: "Example data", tone: "neutral" } : connection(snap.value?.status)));
 const hint = computed(() => connectionHint(snap.value?.status));
-const vehicle = computed(() => snap.value?.sections.vehicle?.state);
-const actor = computed(() => snap.value?.sections.actor);
-const weapons = computed(() => snap.value?.sections.weapons);
-const debug = computed(() => snap.value?.sections.game?.debug);
+const vehicle = computed(() => shownData.value?.sections.vehicle?.state);
+const actor = computed(() => shownData.value?.sections.actor);
+const weapons = computed(() => shownData.value?.sections.weapons);
+const debug = computed(() => shownData.value?.sections.game?.debug);
 
 interface KnownShip { slug: string; name: string; image: string | null }
 const ship = shallowRef<KnownShip | null>(null);
@@ -301,7 +313,7 @@ const quantum = computed(() => {
 
 /** The running jump: 0–1 of the way, by distance if the game sends it, else by time. */
 const jump = computed(() => {
-  const start = snap.value?.jump;
+  const start = shownData.value?.jump;
   const q = vehicle.value?.quantum_travel;
   if (!start || !q || q.state !== "QUANTUM_TRAVEL_STATE_TRAVELING") return null;
   const left =
@@ -334,14 +346,14 @@ const vitals = computed(() => {
 /** On foot, outside, in air that can't be breathed: the suit's oxygen is all there is. */
 const noAir = computed(() => onFoot.value && on("you", "Oxygen") && !!actor.value?.environment && !actor.value.environment.breathable_atmosphere);
 const contract = computed(() => actor.value?.state?.tracked_contract?.details);
-const accepted = computed(() => (snap.value?.missions ?? []).filter((m) => m.state === "active").length);
-const contractsShown = computed(() => !!contract.value || (on("contract", "Other contracts") && accepted.value > 0) || (on("contract", "Finished") && (snap.value?.missions ?? []).some((m) => m.state !== "active")));
+const accepted = computed(() => (shownData.value?.missions ?? []).filter((m) => m.state === "active").length);
+const contractsShown = computed(() => !!contract.value || (on("contract", "Other contracts") && accepted.value > 0) || (on("contract", "Finished") && (shownData.value?.missions ?? []).some((m) => m.state !== "active")));
 
 /** A clock for the contract's time left, only while there is one. */
 const now = ref(Date.now());
 let clock: ReturnType<typeof setInterval> | undefined;
 watch(
-  () => !!contract.value?.ends_at_unix_ms || !!snap.value?.injuries?.length,
+  () => !!contract.value?.ends_at_unix_ms || !!shownData.value?.injuries?.length,
   (ticking) => {
     clearInterval(clock);
     if (ticking) clock = setInterval(() => (now.value = Date.now()), 1000);
@@ -363,7 +375,7 @@ const PART_NAMES: Record<BodyPart, string> = {
 /** Worst first; "3 min ago" from the clock below. */
 const injuries = computed(() => {
   const order = { severe: 0, moderate: 1, minor: 2 };
-  return [...(snap.value?.injuries ?? [])]
+  return [...(shownData.value?.injuries ?? [])]
     .sort((a, b) => order[a.severity] - order[b.severity])
     .map((i) => {
       const min = Math.max(0, Math.floor((now.value - new Date(i.at).getTime()) / 60_000));
@@ -404,8 +416,8 @@ const performance = computed(() => {
 const performanceShown = computed(() => performance.value.filter((r) => on("performance", r.label)));
 
 const panels = computed<Record<PanelId, PanelState>>(() => ({
-  ...(Object.fromEntries(VIEWS.map((v) => [v.id, { shown: !!vehicle.value && !!views.value[v.view], meta: ship.value?.name }])) as Record<(typeof VIEWS)[number]["id"], PanelState>),
-  holo: { shown: !!vehicle.value && !!ship.value, meta: ship.value?.name },
+  ...(Object.fromEntries(VIEWS.map((v) => [v.id, { shown: !!vehicle.value && !!views.value[v.view], missing: editing.value && !!vehicle.value, meta: ship.value?.name }])) as Record<(typeof VIEWS)[number]["id"], PanelState>),
+  holo: { shown: !!vehicle.value && !!ship.value, missing: editing.value && !!vehicle.value, meta: ship.value?.name },
   ship: { shown: !!vehicle.value, meta: condition.value },
   power: { shown: systems.value.length > 0 },
   weapons: { shown: !!(vehicle.value && (weapons.value?.weapons.length || weapons.value?.countermeasures.length)), meta: weapons.value?.preset_name },
@@ -421,7 +433,7 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
   },
   location: { shown: !!actor.value },
   contract: { shown: contractsShown.value, meta: accepted.value > 1 ? `${accepted.value} accepted` : contract.value?.giver_name },
-  "fleet-contracts": { shown: jobs.value.length > 0 || !!contractsProblem.value, meta: jobs.value.length === 1 ? jobs.value[0].name : null },
+  "fleet-contracts": { shown: jobs.value.length > 0 || (!editing.value && !!contractsProblem.value), missing: editing.value, meta: jobs.value.length === 1 ? jobs.value[0].name : null },
   performance: { shown: performance.value.length > 0 },
 }));
 
@@ -475,42 +487,14 @@ onUnmounted(() => clearInterval(clock));
     </header>
 
     <component :is="page ? 'div' : 'main'" class="board__body" data-scroll>
-      <section v-if="editing" class="edit" aria-label="Customize the dashboard">
-        <div class="edit__line">
-          <p class="edit__help">Drag a panel to move it, pull its corner to size it. In a narrow window, only the height can change.</p>
-          <button class="btn btn--xs" @click="board = defaultBoard()">Reset</button>
-          <button class="btn btn--xs" @click="cancelEdit">Cancel</button>
-          <button class="btn btn--xs active" @click="editing = false">Done</button>
-        </div>
-        <div v-for="line in [{ label: 'In a ship', tiles: TILES }, { label: 'On foot', tiles: FOOT_TILES }]" :key="line.label" class="edit__line">
-          <span class="row__label">{{ line.label }}</span>
-          <button v-for="t in line.tiles" :key="t" class="chip" :class="board.tilesOff.includes(t) ? 'chip--off' : 'chip--on'" :aria-pressed="!board.tilesOff.includes(t)" @click="toggleTile(t)">{{ t }}</button>
-        </div>
-        <div class="edit__line">
-          <span class="row__label">Presets</span>
-          <button v-for="p in PRESETS" :key="p.id" class="chip" @click="applyPreset(p.id)">{{ p.title }}</button>
-          <span class="edit__help">Lays the panels out for the CORSAIR Xeneon Edge, and fills it if it's connected.</span>
-        </div>
-        <div v-if="!page && (screens.length > 1 || fullScreen)" class="edit__line">
-          <span class="row__label">Screen</span>
-          <button class="chip" :class="fullScreen ? 'chip--off' : 'chip--on'" :aria-pressed="!fullScreen" @click="fill(null)">Window</button>
-          <button v-for="(s, i) in screens" :key="s.id" class="chip" :class="fullScreen === s.id ? 'chip--on' : 'chip--off'" :aria-pressed="fullScreen === s.id" @click="fill(s.id)">{{ screenName(s, i) }}</button>
-        </div>
-        <p v-if="screenError" class="edit__help warn" role="alert">{{ screenError }}</p>
-        <div v-if="hidden.length" class="edit__line">
-          <span class="row__label">Hidden</span>
-          <button v-for="p in hidden" :key="p.id" class="chip" :title="`Show ${p.title}`" @click="showPanel(p.id)"><FaIcon :icon="faPlus" /> {{ p.title }}</button>
-        </div>
-      </section>
-
-      <section v-if="offer" class="offer" aria-label="Xeneon Edge">
+      <section v-if="offer && !editing" class="offer" aria-label="Xeneon Edge">
         <p>Xeneon Edge found. Use it for the dashboard? It fills that screen, with the panels laid out for it.</p>
         <button class="btn btn--xs active" @click="applyPreset(offer)">Use it</button>
         <button class="btn btn--xs" @click="declineEdge">No thanks</button>
       </section>
       <p v-if="screenError && !editing" class="warn" role="alert">{{ screenError }}</p>
 
-      <div v-if="hint" class="notice" role="status"><FaIcon :icon="faTriangleExclamation" class="notice__icon" /> {{ hint }}</div>
+      <div v-if="hint && !editing" class="notice" role="status"><FaIcon :icon="faTriangleExclamation" class="notice__icon" /> {{ hint }}</div>
       <p v-else-if="waiting && !editing" class="board__empty">{{ waiting }}</p>
 
       <div v-if="tiles.length" class="hero" :style="{ '--tiles': tiles.length, '--tiles-narrow': Math.min(3, tiles.length) }">
@@ -557,7 +541,7 @@ onUnmounted(() => clearInterval(clock));
           </template>
         </template>
         <template #body>
-          <div v-if="actor" class="stage stage--body"><BodyHolo :spin="spins('body')" :health="level(share(actor.vitals?.health))" :dead="dead" :injuries="snap?.injuries ?? []" :outfit="snap?.outfit ?? []" /></div>
+          <div v-if="actor" class="stage stage--body"><BodyHolo :spin="spins('body')" :health="level(share(actor.vitals?.health))" :dead="dead" :injuries="shownData?.injuries ?? []" :outfit="shownData?.outfit ?? []" /></div>
         </template>
         <template v-for="v in VIEWS" :key="v.id" #[v.id]>
           <img class="picture" :src="views[v.view]" :alt="`${ship?.name}, ${v.title.toLowerCase()}`" draggable="false" />
@@ -659,10 +643,10 @@ onUnmounted(() => clearInterval(clock));
           </div>
         </template>
         <template #contract>
-          <GameContracts :missions="snap?.missions ?? []" :tracked="contract" :time-left="timeLeft" :on="(item) => on('contract', item)" />
+          <GameContracts :missions="shownData?.missions ?? []" :tracked="contract" :time-left="timeLeft" :on="(item) => on('contract', item)" />
         </template>
         <template #fleet-contracts>
-          <FleetContracts :fleets="jobs" :mine="on('fleet-contracts', 'Yours')" :open="on('fleet-contracts', 'Open')" :problem="contractsProblem" :now="contractsAt" />
+          <FleetContracts :fleets="jobs" :mine="on('fleet-contracts', 'Yours')" :open="on('fleet-contracts', 'Open')" :problem="editing ? null : contractsProblem" :now="editing ? now : contractsAt" />
         </template>
         <template #performance>
           <div class="list">
@@ -671,6 +655,37 @@ onUnmounted(() => clearInterval(clock));
         </template>
       </PanelBoard>
     </component>
+
+    <!-- Under the panels, so it doesn't push them away from their place. -->
+    <section v-if="editing" class="edit" aria-label="Customize the dashboard">
+      <div class="edit__line">
+        <span class="row__label">Example</span>
+        <button v-for="s in SCENES" :key="s.id" class="chip" :class="scene === s.id ? 'chip--on' : 'chip--off'" :aria-pressed="scene === s.id" @click="scene = s.id">{{ s.title }}</button>
+        <p class="edit__help">The panels stand as they do in game. Both share one layout: check the other after a change. Drag a panel to move it, pull its corner to size it. In a narrow window, only the height can change.</p>
+        <button class="btn btn--xs" @click="board = defaultBoard()">Reset</button>
+        <button class="btn btn--xs" @click="cancelEdit">Cancel</button>
+        <button class="btn btn--xs active" @click="editing = false">Done</button>
+      </div>
+      <div class="edit__line">
+        <span class="row__label">Top row</span>
+        <button v-for="t in scene === 'ship' ? TILES : FOOT_TILES" :key="t" class="chip" :class="board.tilesOff.includes(t) ? 'chip--off' : 'chip--on'" :aria-pressed="!board.tilesOff.includes(t)" @click="toggleTile(t)">{{ t }}</button>
+      </div>
+      <div class="edit__line">
+        <span class="row__label">Presets</span>
+        <button v-for="p in PRESETS" :key="p.id" class="chip" @click="applyPreset(p.id)">{{ p.title }}</button>
+        <span class="edit__help">Lays the panels out for the CORSAIR Xeneon Edge, and fills it if it's connected.</span>
+      </div>
+      <div v-if="!page && (screens.length > 1 || fullScreen)" class="edit__line">
+        <span class="row__label">Screen</span>
+        <button class="chip" :class="fullScreen ? 'chip--off' : 'chip--on'" :aria-pressed="!fullScreen" @click="fill(null)">Window</button>
+        <button v-for="(s, i) in screens" :key="s.id" class="chip" :class="fullScreen === s.id ? 'chip--on' : 'chip--off'" :aria-pressed="fullScreen === s.id" @click="fill(s.id)">{{ screenName(s, i) }}</button>
+      </div>
+      <p v-if="screenError" class="edit__help warn" role="alert">{{ screenError }}</p>
+      <div v-if="hidden.length" class="edit__line">
+        <span class="row__label">Hidden</span>
+        <button v-for="p in hidden" :key="p.id" class="chip" :title="`Show ${p.title}`" @click="showPanel(p.id)"><FaIcon :icon="faPlus" /> {{ p.title }}</button>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -698,14 +713,14 @@ html.dashboard #app {
 .board__head h1 { flex: none; margin: 0; font-family: var(--display); font-size: 1.125rem; letter-spacing: 0.08em; white-space: nowrap; color: var(--color-strong); }
 .board__place { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-dim); }
 .board__spacer { flex: 1; }
-.board__body { container-type: inline-size; display: block; flex: 1; padding: 9px 21px 21px; overflow-y: auto; border-top: 0; }
+.board__body { container-type: inline-size; display: block; flex: 1; min-height: 0; padding: 9px 13px 21px 21px; overflow-y: auto; scrollbar-gutter: stable; border-top: 0; }
 .board--jump .tile { background: color-mix(in srgb, var(--color-gray-black) 70%, transparent); }
 .board__empty { padding: 60px 0; text-align: center; color: var(--color-text-dim); }
 
 .hero { grid-template-columns: repeat(var(--tiles), 1fr); margin-bottom: 21px; }
 @container (max-width: 858px) { .hero { grid-template-columns: repeat(var(--tiles-narrow), 1fr); } }
 
-.edit { display: grid; gap: 10px; margin-bottom: 21px; padding: 14px 16px; background: var(--color-surface); border: 1px solid color-mix(in srgb, var(--color-primary) 50%, transparent); border-radius: 12px; }
+.edit { position: relative; display: grid; flex: none; gap: 8px; max-height: 45%; padding: 12px 21px; overflow-y: auto; background: var(--color-surface); border-top: 1px solid color-mix(in srgb, var(--color-primary) 50%, transparent); }
 .edit__line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .edit__line .row__label { min-width: 72px; }
 .edit__help { flex: 1; min-width: 220px; font-size: 0.8125rem; color: var(--color-text-dim); }

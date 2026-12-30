@@ -14,6 +14,8 @@ export const TILES = ["Speed", "Altitude", "Vertical", "Heading", "G-force", "Mo
 /** The metrics in their place while the player is out of a ship. */
 export const FOOT_TILES = ["Pulse", "Body", "Outside", "Gravity", "Radiation", "Stance"];
 
+/** Pictures of the ship come from Fleetyards. */
+const PICTURE = "Shows up while you're in a ship that Fleetyards has a picture of.";
 const SHIP = "Shows up while you're in a ship.";
 const GAME = "Shows up while you're in game.";
 
@@ -29,9 +31,9 @@ export const VIEWS = [
 ] as const;
 export type View = (typeof VIEWS)[number]["view"];
 
-/** `items` can be switched off one by one; `empty` stands in while there is nothing to show. */
+/** `items` can be switched off one by one; `empty` says when there is something to show. */
 export const PANELS = [
-  { id: "holo", title: "Hologram", x: 0, items: [], empty: SHIP },
+  { id: "holo", title: "Hologram", x: 0, items: [], empty: PICTURE },
   { id: "body", title: "Body", x: 0, items: [], empty: "Shows up while you're out of a ship." },
   { id: "ship", title: "Ship", x: 0, items: ["Hull", "Shields", "Shield sides", "Warnings", "Gear", "Doors", "Lights"], empty: SHIP },
   { id: "power", title: "Power", x: 0, items: [], empty: SHIP },
@@ -44,7 +46,7 @@ export const PANELS = [
   { id: "contract", title: "Contracts", x: 8, items: ["Current objective", "Objectives", "Time left", "Rewards", "Other contracts", "Finished"], empty: "Shows up once you accept a contract in the game." },
   { id: "fleet-contracts", title: "Fleet contracts", x: 8, items: ["Yours", "Open"], empty: "Shows up while your fleets on Fleetyards have contracts. Needs a connected account with up-to-date permissions." },
   { id: "performance", title: "Performance", x: 4, items: ["FPS", "Frame time", "Server FPS", "Ping", "Packet loss", "Video memory"], empty: GAME },
-  ...VIEWS.map((v) => ({ ...v, items: [], empty: SHIP })),
+  ...VIEWS.map((v) => ({ ...v, items: [], empty: PICTURE })),
 ] as const satisfies readonly { id: string; title: string; x: number; items: readonly string[]; empty: string }[];
 
 export type PanelId = (typeof PANELS)[number]["id"];
@@ -214,12 +216,12 @@ export function place(cells: Cell[], height: (c: Cell) => number): Map<PanelId, 
 
 const meet = (a: { x: number; w: number }, b: { x: number; w: number }) => a.x < b.x + b.w && b.x < a.x + a.w;
 
-/** Puts a cell where it was dropped: before the first one in its way whose middle is below `top`. */
-export function drop(cells: Cell[], id: PanelId, x: number, top: number, height: (c: Cell) => number): Cell[] {
+/** Puts a cell where it was dropped: before the first one in its way whose middle is below `top`. Only the ones on the board can be in its way. */
+export function drop(cells: Cell[], id: PanelId, x: number, top: number, height: (c: Cell) => number, onBoard: (c: Cell) => boolean): Cell[] {
   const old = cells.find((c) => c.id === id)!;
   const moved = { ...old, x: clamp(x, 0, COLUMNS - old.w) };
   const others = cells.filter((c) => c.id !== id);
-  const shown = others.filter((c) => !c.hidden);
+  const shown = others.filter(onBoard);
   const boxes = place(shown, height);
   const inWay = shown.filter((c) => meet(c, moved));
   const next = inWay.find((c) => {
@@ -232,10 +234,10 @@ export function drop(cells: Cell[], id: PanelId, x: number, top: number, height:
 }
 
 /** One step up or down, past the next cell in its way. */
-export function shift(cells: Cell[], id: PanelId, by: -1 | 1): Cell[] {
+export function shift(cells: Cell[], id: PanelId, by: -1 | 1, onBoard: (c: Cell) => boolean): Cell[] {
   const from = cells.findIndex((c) => c.id === id);
   let to = from + by;
-  while (cells[to] && (cells[to].hidden || !meet(cells[to], cells[from]))) to += by;
+  while (cells[to] && (!onBoard(cells[to]) || !meet(cells[to], cells[from]))) to += by;
   if (!cells[to]) return cells;
   const next = [...cells];
   next.splice(to, 0, ...next.splice(from, 1));

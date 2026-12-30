@@ -115,7 +115,12 @@ The status only says which type of ship a member is in: two ships of the same ty
 The first tab of the overlay's window: a hologram and pictures of the ship you're in, speed, altitude and heading, hull, shields and warning lights, fuel, quantum travel,
 weapons, your vitals, location and contract, and how the game runs. The arrow button moves it to a window of its own for a second screen, where the pin
 keeps it on top; **Bring it back here** on the page, or closing that window, moves it back. It reads the same telemetry as the HUD, needs no Fleetyards account except for the fleet contracts, and nothing on it is uploaded; for a contract you accept, it looks up on Fleetyards what it can bring, without your account. Move, size and hide its
-panels, and choose what each one shows, with the sliders button.
+panels, and choose what each one shows, with the sliders button. While you do, the panels are filled with example data and stand where they do in game, so you can
+arrange them without it running. Switch between **In a ship** and **On foot** to see both: they share one layout.
+
+![Customizing the dashboard with example data in a ship](docs/images/dashboard-customize.png)
+
+![The same layout on foot](docs/images/dashboard-customize-foot.png)
 
 ![The Dash tab while the dashboard is in a window of its own](docs/images/dashboard-moved.png)
 
