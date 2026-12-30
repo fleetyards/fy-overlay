@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The dashboard's panels, laid out by src/lib/board.ts. While editing, they are
 // dragged by their heading and sized by their corner, or both with arrow keys.
-import { computed, onMounted, onUnmounted, reactive, ref, useTemplateRef } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref, useTemplateRef, watch } from "vue";
 import { faEyeSlash, faListCheck, faSquare, faUpDownLeftRight } from "@fortawesome/free-solid-svg-icons";
 import DashPanel from "./DashPanel.vue";
 import FaIcon from "./FaIcon.vue";
@@ -11,6 +11,8 @@ export interface PanelState {
   shown: boolean;
   /** Not shown right now, but its column stays. */
   keep?: boolean;
+  /** Belongs here, but there is nothing to show: says so instead. */
+  missing?: boolean;
   meta?: string | null;
 }
 
@@ -25,13 +27,16 @@ const options = ref<PanelId | null>(null);
 const wide = computed(() => sizeOf(width.value) === "wide");
 const heightOf = (c: Cell) => c.h ?? heights.get(c.id) ?? 0;
 
+/** A panel is being moved or sized, for which the unused columns come back. */
+const arranging = ref(false);
+watch(() => props.editing, () => (arranging.value = false));
+
+const visible = (id: PanelId) => props.panels[id].shown || !!props.panels[id].missing;
+const onBoard = (c: Cell) => !c.hidden && (visible(c.id) || !!props.panels[c.id].keep);
+const fitted = computed(() => fit(cells.value.filter(onBoard), width.value));
 const layout = computed(() => {
-  if (props.editing) {
-    const shown = fit(cells.value.filter((c) => !c.hidden), width.value);
-    return { columns: COLUMNS, shown };
-  }
-  const { cells: squeezed, columns } = squeeze(fit(cells.value.filter((c) => !c.hidden && (props.panels[c.id].shown || props.panels[c.id].keep)), width.value));
-  return { columns, shown: squeezed.filter((c) => props.panels[c.id].shown) };
+  const { cells: placed, columns } = arranging.value ? { cells: fitted.value, columns: COLUMNS } : squeeze(fitted.value);
+  return { columns, shown: placed.filter((c) => visible(c.id)) };
 });
 const boxes = computed(() => place(layout.value.shown, heightOf));
 const column = computed(() => (width.value + GAP) / layout.value.columns);
@@ -40,7 +45,8 @@ const total = computed(() => Math.max(0, ...[...boxes.value.values()].map((b) =>
 /** In the order of PANELS: a cell that changes places must not lose its element. */
 const shown = computed(() =>
   PANELS.flatMap((panel) => {
-    const cell = layout.value.shown.find((c) => c.id === panel.id);
+    // With its own columns, not the squeezed ones: the tools change the saved layout.
+    const cell = fitted.value.find((c) => c.id === panel.id);
     const box = boxes.value.get(panel.id);
     return cell && box ? [{ panel, cell, box, state: props.panels[panel.id] }] : [];
   }),
@@ -58,9 +64,15 @@ function toggleItem(cell: Cell, item: string) {
   change(cell.id, { off: cell.off.includes(item) ? cell.off.filter((i) => i !== item) : [...cell.off, item] });
 }
 
-/** Calls `move` until the pointer is up. */
-function follow(move: (e: PointerEvent) => void, end: () => void) {
+/** Calls `move` from the first real movement until the pointer is up. */
+function follow(from: PointerEvent, take: (e: PointerEvent) => void, end: () => void) {
+  const move = (e: PointerEvent) => {
+    if (!arranging.value && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) < 4) return;
+    arranging.value = true;
+    take(e);
+  };
   const stop = () => {
+    arranging.value = false;
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", stop);
     window.removeEventListener("pointercancel", stop);
@@ -86,16 +98,18 @@ function startDrag(e: PointerEvent, id: PanelId) {
   if (!props.editing || !wide.value || e.button !== 0 || !target.closest(".dpanel__head")) return;
   if (target.closest("button:not(.cell__move)")) return;
   const cell = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  const grip = { x: e.clientX - cell.left, y: e.clientY - cell.top };
+  // Across as a share: its width changes if unused columns come back.
+  const grip = { x: (e.clientX - cell.left) / cell.width, y: e.clientY - cell.top };
   follow(
+    e,
     (m) => {
       options.value = null;
       scrollAlong(m);
       const area = root.value!.getBoundingClientRect();
-      const left = m.clientX - grip.x - area.left;
+      const left = m.clientX - grip.x * (boxes.value.get(id)!.w * column.value - GAP) - area.left;
       const top = m.clientY - grip.y - area.top;
       dragged.value = { id, left, top };
-      cells.value = drop(cells.value, id, Math.round(left / column.value), top, heightOf);
+      cells.value = drop(cells.value, id, Math.round(left / column.value), top, heightOf, onBoard);
     },
     () => (dragged.value = null),
   );
@@ -108,6 +122,7 @@ function startSize(e: PointerEvent, cell: Cell) {
   sizing.value = cell.id;
   const from = { x: e.clientX, y: e.clientY, w: cell.w, h: heightOf(cell) };
   follow(
+    e,
     (m) => {
       const h = Math.max(MIN_HEIGHT, Math.round(from.h + m.clientY - from.y));
       // A sideways pull leaves the height to the content.
@@ -129,14 +144,16 @@ function moveKey(e: KeyboardEvent, cell: Cell) {
   const by = ARROWS[e.key];
   if (!by) return;
   e.preventDefault();
+  arranging.value = true;
   if (by[0]) change(cell.id, { x: Math.min(COLUMNS - cell.w, Math.max(0, cell.x + by[0])) });
-  else cells.value = shift(cells.value, cell.id, by[1] as -1 | 1);
+  else cells.value = shift(cells.value, cell.id, by[1] as -1 | 1, onBoard);
 }
 
 function sizeKey(e: KeyboardEvent, cell: Cell) {
   const by = ARROWS[e.key];
   if (!by) return;
   e.preventDefault();
+  arranging.value = true;
   size(cell, cell.w + by[0], by[1] ? Math.max(MIN_HEIGHT, heightOf(cell) + by[1] * GAP) : cell.h);
 }
 
@@ -177,7 +194,7 @@ onUnmounted(() => watcher.disconnect());
       >
         <DashPanel :title="panel.title" :meta="editing ? null : state.meta" :flush="isPicture(panel.id) && state.shown" :bare="cell.bare && (state.shown || editing)">
           <template v-if="editing" #tools>
-            <button v-if="wide" class="btn btn--xs btn--bare cell__move" :aria-label="`Move ${panel.title} with the arrow keys`" title="Drag to move" @keydown="moveKey($event, cell)">
+            <button v-if="wide" class="btn btn--xs btn--bare cell__move" :aria-label="`Move ${panel.title} with the arrow keys`" title="Drag to move" @keydown="moveKey($event, cell)" @blur="arranging = false">
               <FaIcon :icon="faUpDownLeftRight" />
             </button>
             <button v-if="isPicture(panel.id)" class="btn btn--xs btn--bare" :class="{ active: !cell.bare }" :aria-pressed="!cell.bare" :aria-label="`Panel around ${panel.title}`" title="With or without the panel" @click="change(panel.id, { bare: !cell.bare })">
@@ -189,9 +206,10 @@ onUnmounted(() => watcher.disconnect());
             <button class="btn btn--xs btn--bare" :aria-label="`Hide ${panel.title}`" title="Hide" @click="change(panel.id, { hidden: true })"><FaIcon :icon="faEyeSlash" /></button>
           </template>
           <slot v-if="state.shown" :name="panel.id" />
-          <p v-else class="cell__empty">{{ panel.empty }}</p>
+          <p v-else class="cell__empty" :class="{ 'cell__empty--picture': isPicture(panel.id) }">{{ panel.empty }}</p>
         </DashPanel>
         <div v-if="editing && options === panel.id" class="cell__options" role="group" :aria-label="`What ${panel.title} shows`">
+          <p class="cell__when">{{ panel.empty }}</p>
           <template v-if="panel.id === 'holo'">
             <label v-for="v in [{ view: null, title: 'Default view' }, ...VIEWS]" :key="v.title"><input type="radio" name="holo-view" :checked="cell.view === v.view" @change="change(panel.id, { view: v.view })" /> {{ v.title }}</label>
           </template>
@@ -206,6 +224,7 @@ onUnmounted(() => watcher.disconnect());
           @pointerdown="startSize($event, cell)"
           @dblclick="change(panel.id, { h: null })"
           @keydown="sizeKey($event, cell)"
+          @blur="arranging = false"
         />
       </div>
     </template>
@@ -229,6 +248,8 @@ onUnmounted(() => watcher.disconnect());
 .cells--editing .cell--dragged :deep(.dpanel__head) { cursor: grabbing; }
 .cell__move { cursor: inherit; }
 .cell__empty { margin: 0; font-size: 0.8125rem; color: var(--color-text-dim); }
+.cell__empty--picture { min-height: 208px; }
+.cell__when { margin: 0; color: var(--color-text-dim); }
 .cell__options {
   position: absolute;
   top: 52px;
