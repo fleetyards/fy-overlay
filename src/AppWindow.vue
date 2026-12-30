@@ -29,13 +29,14 @@ import { LINUX, type AppSettings } from "./lib/settings";
 import { useSync } from "./lib/sync";
 import { useUpdate } from "./lib/update";
 
+// `short` is what the tab says; the page and the tooltip have the full name.
 const TABS = [
-  { id: "dashboard", title: "Dashboard", icon: faGauge },
-  { id: "map", title: "Map", icon: faMap },
-  { id: "squad", title: "Squad", icon: faUserGroup },
-  { id: "beacons", title: "Beacons", icon: faBullhorn },
-  { id: "markers", title: "Markers", icon: faLocationDot },
-  { id: "enemies", title: "Kill on sight", icon: faCrosshairs },
+  { id: "dashboard", title: "Dashboard", short: "Dash", icon: faGauge },
+  { id: "map", title: "Map", short: "Map", icon: faMap },
+  { id: "squad", title: "Squad", short: "Squad", icon: faUserGroup },
+  { id: "beacons", title: "Beacons", short: "Beacons", icon: faBullhorn },
+  { id: "markers", title: "Markers", short: "Markers", icon: faLocationDot },
+  { id: "enemies", title: "Kill on sight", short: "KOS", icon: faCrosshairs },
 ] as const;
 const SETTINGS = [
   { id: "sync", title: "Fleetyards sync", icon: faArrowsRotate },
@@ -113,8 +114,8 @@ onUnmounted(() => unlisten.forEach((u) => u()));
   <div class="app" :class="{ 'app--settings': inSettings }">
     <nav class="tabs" aria-label="Pages">
       <div class="tabs__brand"><img :src="logo" alt="Fleetyards Overlay" /></div>
-      <button v-for="p in TABS" :key="p.id" class="tab" :class="{ on: page === p.id }" :aria-current="page === p.id ? 'page' : undefined" @click="page = p.id">
-        <FaIcon :icon="p.icon" class="tab__icon" /> {{ p.title }}
+      <button v-for="p in TABS" :key="p.id" class="tab" :class="{ on: page === p.id }" :aria-current="page === p.id ? 'page' : undefined" :title="p.title" @click="page = p.id">
+        <FaIcon :icon="p.icon" class="tab__icon" /> {{ p.short }}
         <span v-if="waiting[p.id]" class="dot" role="img" :aria-label="waiting[p.id]" :title="waiting[p.id]" />
       </button>
       <button class="tab tab--settings" :class="{ on: inSettings }" :aria-current="inSettings || undefined" @click="inSettings || (page = setting)">

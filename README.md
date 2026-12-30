@@ -241,7 +241,7 @@ The places come from Fleetyards and need no account. They are kept on your compu
 
 ## Kill on sight
 
-Keep a list of players you want to recognise again, each with a note. Add them on the **Kill on sight**
+Keep a list of players you want to recognise again, each with a note. Add them on the **KOS**
 page, or in game: press **Insert**, type the name and press **Shift+Enter**. If you search for a player
 who is already on the list, the quick search says so and shows your note. The game doesn't tell the
 overlay who attacks you, so you type the names yourself.
