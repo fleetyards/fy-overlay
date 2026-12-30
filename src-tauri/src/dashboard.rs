@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, WebviewWindow};
 
-use crate::{inspector, popout};
+use crate::{inspector, popout, window};
 use crate::telemetry::{pb, TelemetryStatus};
 
 pub const WINDOW: &str = "dashboard";
@@ -197,6 +197,11 @@ pub fn status(status: &TelemetryStatus) {
     // A thread, as creating a window waits for the main one.
     std::thread::spawn(move || {
         if app.get_webview_window(WINDOW).is_none() {
+            // The main window knows whether this one would cover it, see AppWindow.vue.
+            if window::in_use(&app) {
+                let _ = app.emit_to(window::WINDOW, "dashboard-with-game", ());
+                return;
+            }
             // The game keeps the focus.
             if let Err(e) = popout::create(&app, WINDOW, false) {
                 eprintln!("[dashboard] {e}");
@@ -244,6 +249,8 @@ pub struct Screen {
     /// CSS pixels to physical ones.
     scale: f64,
     primary: bool,
+    /// The window that asks is on it.
+    here: bool,
     /// The shape of a CORSAIR Xeneon Edge: "wide" or "tall".
     edge: Option<&'static str>,
 }
@@ -265,13 +272,14 @@ fn screen_id(m: &Monitor, index: usize) -> String {
 pub fn dashboard_screens(window: WebviewWindow) -> Result<Vec<Screen>, String> {
     let w = window;
     let primary = w.primary_monitor().ok().flatten().map(|m| *m.position());
+    let here = w.current_monitor().ok().flatten().map(|m| *m.position());
     let monitors = w.available_monitors().map_err(|e| e.to_string())?;
     Ok(monitors
         .iter()
         .enumerate()
         .map(|(i, m)| {
             let size = m.size();
-            Screen { id: screen_id(m, i), width: size.width, height: size.height, scale: m.scale_factor(), primary: primary.as_ref() == Some(m.position()), edge: edge(size.width, size.height) }
+            Screen { id: screen_id(m, i), width: size.width, height: size.height, scale: m.scale_factor(), primary: primary.as_ref() == Some(m.position()), here: here.as_ref() == Some(m.position()), edge: edge(size.width, size.height) }
         })
         .collect())
 }

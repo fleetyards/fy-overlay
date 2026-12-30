@@ -81,10 +81,10 @@ pub fn popouts(app: AppHandle) -> Vec<&'static str> {
 
 /// Async on purpose, see [`create`].
 #[tauri::command(async)]
-pub fn popout_open(app: AppHandle, page: String) -> Result<(), String> {
+pub fn popout_open(app: AppHandle, page: String, focused: bool) -> Result<(), String> {
     match window(&app, &page) {
         Some(w) => focus(&w),
-        None => create(&app, &page, true),
+        None => create(&app, &page, focused),
     }
 }
 

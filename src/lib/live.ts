@@ -30,5 +30,5 @@ export function useLive<T>(page: LivePage, event: string, snapshot: string): Sha
   return value;
 }
 
-export const popOut = (page: LivePage) => invoke("popout_open", { page });
+export const popOut = (page: LivePage, focused = true) => invoke("popout_open", { page, focused });
 export const popIn = (page: LivePage) => invoke("popout_close", { page });

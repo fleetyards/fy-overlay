@@ -151,7 +151,7 @@ The expand button next to **Settings**, or **F11**, makes the overlay's window f
 In its own window, the expand button fills the screen the dashboard is on, and **Screen** in the customize bar
 picks another; it opens there again next time. **Open the dashboard with the game**, under
 **Game connection**, opens that window whenever Star Citizen starts, without taking the focus from the
-game; it is off by default. **Presets** lay the panels out for a CORSAIR
+game; if the overlay's window is already open on that screen, it shows its Dash tab instead. It is off by default. **Presets** lay the panels out for a CORSAIR
 Xeneon Edge (2560×720), wide or tall, and fill it if it's connected. With an Edge connected, the dashboard
 offers this by itself until you answer or arrange it yourself. Wide, the hologram or the
 body stands on the left at the screen's full height with the rest beside it; tall, it is on top
