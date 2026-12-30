@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.12.0](https://github.com/fleetyards/fy-overlay/compare/v0.11.0...v0.12.0) (2026-12-30)
+
+
+### Features
+
+* call your squad, fleets and friends for help with beacons ([8849f38](https://github.com/fleetyards/fy-overlay/commit/8849f389c68c54d30d2cd700788b81033d4c1cae))
+* **dashboard:** offer the Xeneon Edge and open with the game ([#91](https://github.com/fleetyards/fy-overlay/issues/91)) ([b6988e2](https://github.com/fleetyards/fy-overlay/commit/b6988e23f9d8038f9f43431df2ec6f7e4f24b99a))
+* **dashboard:** show the armour the player wears on the hologram ([#89](https://github.com/fleetyards/fy-overlay/issues/89)) ([b300277](https://github.com/fleetyards/fy-overlay/commit/b30027741eab69c1a22d17efac04057959321955))
+* **hud:** give the squad list its own window and put health first ([#83](https://github.com/fleetyards/fy-overlay/issues/83)) ([1ce683a](https://github.com/fleetyards/fy-overlay/commit/1ce683a255e7f87f278e23be3d8f2dd77a4211e1))
+* keep the way to a marker up to date while flying ([#93](https://github.com/fleetyards/fy-overlay/issues/93)) ([df10b9a](https://github.com/fleetyards/fy-overlay/commit/df10b9a68349992e54e49fa839b25fc1cdfaf7d7))
+* list the accepted contracts on the dashboard ([#87](https://github.com/fleetyards/fy-overlay/issues/87)) ([4cb26d4](https://github.com/fleetyards/fy-overlay/commit/4cb26d40cd021b2e75be4b0d8d46ee97a09cfce1))
+* mark where you left your ship ([#92](https://github.com/fleetyards/fy-overlay/issues/92)) ([4db7073](https://github.com/fleetyards/fy-overlay/commit/4db7073fcbb10d08b1d004326ccbc81c4a22ff1a))
+* save places as markers and find them on a map ([8849f38](https://github.com/fleetyards/fy-overlay/commit/8849f389c68c54d30d2cd700788b81033d4c1cae))
+* shapes and colours for the overlay ([#90](https://github.com/fleetyards/fy-overlay/issues/90)) ([cc62090](https://github.com/fleetyards/fy-overlay/commit/cc620909eb3d55436f1c33738481f79114212145))
+* show fleet contracts on the dashboard ([#85](https://github.com/fleetyards/fy-overlay/issues/85)) ([bf7142d](https://github.com/fleetyards/fy-overlay/commit/bf7142dd8e02f22dad578658f5be80bc765b993a))
+
 ## [0.11.0](https://github.com/fleetyards/fy-overlay/compare/v0.10.1...v0.11.0) (2026-12-29)
 
 
