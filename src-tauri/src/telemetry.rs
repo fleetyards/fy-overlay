@@ -29,7 +29,7 @@ type Client = pb::game_telemetry_service_client::GameTelemetryServiceClient<Chan
 #[derive(Serialize, Clone, Default, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TelemetryStatus {
-    /// "no-game", "not-enabled", "passphrase", "connected" or "error".
+    /// "no-game", "starting", "not-enabled", "passphrase", "connected" or "error".
     pub state: String,
     pub detail: Option<String>,
     pub port: Option<u16>,
@@ -47,6 +47,19 @@ pub enum Event {
     Player(String),
     /// The running game's `StarCitizen.exe`.
     Game(PathBuf),
+}
+
+/// How long the game may take to offer its telemetry. It only does so partway
+/// through loading, so until then a missing service doesn't mean it's off.
+const LOADING: Duration = Duration::from_secs(120);
+
+/// The state while the game runs without a telemetry service, and when to look
+/// again. `age` is how long the game has been running, if known.
+fn without_service(age: Option<Duration>) -> (&'static str, Duration) {
+    match age {
+        Some(age) if age < LOADING => ("starting", Duration::from_secs(3)),
+        _ => ("not-enabled", Duration::from_secs(15)),
+    }
 }
 
 /// Runs for the app's lifetime.
@@ -108,9 +121,12 @@ pub async fn run(tx: mpsc::Sender<Event>) {
             }
             Found::Nothing => {
                 // A fixed endpoint that's gone stands for a closed game.
-                let state = if fixed.is_some() { "no-game" } else { "not-enabled" };
+                let (state, retry) = match &fixed {
+                    Some(_) => ("no-game", Duration::from_secs(15)),
+                    None => without_service(sys::process_age(game.pid)),
+                };
                 status(TelemetryStatus { state: state.into(), ..base }, &tx);
-                wait(Duration::from_secs(15)).await;
+                wait(retry).await;
                 continue;
             }
         };
@@ -349,4 +365,21 @@ pub fn game_running() -> bool {
 #[cfg(target_os = "linux")]
 pub fn game_pid() -> Option<u32> {
     sys::find_game().map(|g| g.pid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_loading_game_is_not_telemetry_off() {
+        assert_eq!(without_service(Some(Duration::from_secs(5))).0, "starting");
+        assert_eq!(without_service(Some(LOADING)).0, "not-enabled");
+        assert_eq!(without_service(None).0, "not-enabled");
+    }
+
+    #[test]
+    fn knows_how_long_a_process_runs() {
+        assert!(sys::process_age(std::process::id()).unwrap() < Duration::from_secs(3600));
+    }
 }

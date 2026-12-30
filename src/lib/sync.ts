@@ -58,6 +58,8 @@ export function useSync() {
     switch (t.state) {
       case "connected":
         return { ok: true, problem: false, text: `Reading telemetry${build ? ` · ${build}` : ""}${t.ship ? ` · flying ${t.ship}` : ""}` };
+      case "starting":
+        return { ok: false, problem: false, text: `${running} and still loading.` };
       case "not-enabled":
         return { ok: false, problem: true, text: `${running}, but telemetry is off.` };
       case "passphrase":

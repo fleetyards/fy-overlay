@@ -8,6 +8,7 @@ use std::fs;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const EXE: &str = "StarCitizen.exe";
 
@@ -35,6 +36,16 @@ fn game_path(cmdline: &[u8]) -> Option<String> {
 pub fn find_game() -> Option<Game> {
     let (pid, path) = pids().find_map(|pid| Some((pid, game_path(&fs::read(proc(pid, "cmdline")).ok()?)?)))?;
     Some(Game { pid, exe: host_path(pid, &path).or_else(|| mapped(pid)).unwrap_or_default() })
+}
+
+/// How long the process has been running.
+pub fn process_age(pid: u32) -> Option<Duration> {
+    let stat = fs::read_to_string(proc(pid, "stat")).ok()?;
+    // The name before the last bracket may have spaces; the start time is field 22,
+    // in ticks since boot. The kernel reports 100 of them per second.
+    let ticks: f64 = stat.rsplit_once(')')?.1.split_whitespace().nth(19)?.parse().ok()?;
+    let uptime: f64 = fs::read_to_string("/proc/uptime").ok()?.split_whitespace().next()?.parse().ok()?;
+    Some(Duration::from_secs_f64((uptime - ticks / 100.0).max(0.0)))
 }
 
 fn env(pid: u32, name: &str) -> Option<String> {

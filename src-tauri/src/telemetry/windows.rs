@@ -2,7 +2,8 @@
 
 use super::Game;
 use std::path::{Path, PathBuf};
-use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+use std::time::{Duration, SystemTime};
+use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCP6TABLE_OWNER_PID, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
 };
@@ -10,7 +11,7 @@ use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
-use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
 
 /// A file of the game; Windows ignores case by itself.
 pub fn resolve(root: &Path, file: &str) -> PathBuf {
@@ -53,6 +54,24 @@ fn image_path(pid: u32) -> Option<PathBuf> {
         CloseHandle(h);
         ok.then(|| PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])))
     }
+}
+
+/// How long the process has been running.
+pub fn process_age(pid: u32) -> Option<Duration> {
+    let started = unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut t: [FILETIME; 4] = std::mem::zeroed();
+        let [created, exited, kernel, user] = &mut t;
+        let ok = GetProcessTimes(h, created, exited, kernel, user) != 0;
+        CloseHandle(h);
+        ok.then(|| (u64::from(t[0].dwHighDateTime) << 32) | u64::from(t[0].dwLowDateTime))?
+    };
+    // In 100 ns since 1601, which is this long before the Unix epoch.
+    let since_1601 = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).ok()? + Duration::from_secs(11_644_473_600);
+    Some(since_1601.saturating_sub(Duration::from_micros(started / 10)))
 }
 
 fn table(af: u16) -> Vec<u8> {
