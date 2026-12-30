@@ -1,19 +1,21 @@
 <script setup lang="ts">
-// The map window: a system's places from Fleetyards with the player, the squad
+// The map, a page of the main window or a window of its own: a system's places from Fleetyards with the player, the squad
 // and the markers on it. The game only names where somebody is, so a pin
-// stands at that place, not at the exact spot.
+// stands at that place, not at the exact spot. It keeps the default look.
 import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { faCircleUser, faExpand, faLocationCrosshairs, faLocationDot, faThumbtack, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { faArrowUpRightFromSquare, faCircleUser, faExpand, faLocationCrosshairs, faLocationDot, faThumbtack, faUsers } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./components/FaIcon.vue";
 import StarmapView, { type Line, type Pin } from "./components/StarmapView.vue";
 import logo from "./assets/logo.png";
 import { kindOf as beaconKind, placeName, useBeacons, type Beacon } from "./lib/beacons";
+import { popOut, useEvent, useLive } from "./lib/live";
 import { distance, kindOf, useMarkers, type Marker } from "./lib/markers";
 import { memberView, type SquadStatus } from "./lib/squad";
 import { along, buildStarmap, findPlace, gap, kindTitle, locate, SYSTEMS, systemOf, type ApiPlace, type Here, type Item, type Starmap, type Vec3 } from "./lib/starmap";
+
+const props = defineProps<{ /** In the main window. */ page?: boolean }>();
 
 const GREEN = "#5cb85c";
 const BLUE = "#92bce0";
@@ -24,7 +26,8 @@ const system = ref(localStorage.getItem("map-system") ?? "stanton");
 if (!SYSTEMS.some((s) => s.id === system.value)) system.value = "stanton";
 const map = shallowRef<Starmap | null>(null);
 const problem = ref<string | null>(null);
-const here = shallowRef<Here>({ connected: false, path: [], jump: null });
+const live = useLive<Here>("map", "map-here", "map_here");
+const here = computed<Here>(() => live.value ?? { connected: false, path: [], jump: null });
 const squad = shallowRef<SquadStatus | null>(null);
 const { status: marks, markers, error, guide } = useMarkers();
 const { status: beaconStatus, error: beaconError, busy, respond } = useBeacons();
@@ -221,28 +224,34 @@ async function toggleTop() {
   await getCurrentWindow().setAlwaysOnTop(onTop.value);
 }
 
-const unlisten: UnlistenFn[] = [];
+const moveError = ref<string | null>(null);
+async function moveOut() {
+  moveError.value = null;
+  try {
+    await popOut("map");
+  } catch (e) {
+    moveError.value = String(e);
+  }
+}
+
+useEvent<SquadStatus>("squad-status", (s) => (squad.value = s));
 const clock = window.setInterval(() => (now.value = Date.now()), 2000);
 onMounted(async () => {
-  document.documentElement.classList.add("map-window");
+  if (!props.page) document.documentElement.classList.add("map-window");
   window.addEventListener("keydown", key);
   load();
-  unlisten.push(await listen<Here>("map-here", (e) => (here.value = e.payload)));
-  unlisten.push(await listen<SquadStatus>("squad-status", (e) => (squad.value = e.payload)));
-  here.value = await invoke<Here>("map_here");
   squad.value = await invoke<SquadStatus>("squad_status");
 });
 onUnmounted(() => {
   clearInterval(clock);
   window.removeEventListener("keydown", key);
-  unlisten.forEach((u) => u());
 });
 </script>
 
 <template>
-  <div class="map">
+  <div class="map" data-colour="fleetyards" data-lettering="standard">
     <header class="map__head">
-      <img :src="logo" alt="" />
+      <img v-if="!page" :src="logo" alt="" />
       <h1>Map</h1>
       <div class="map__systems" role="group" aria-label="System">
         <button v-for="s in SYSTEMS" :key="s.id" class="btn btn--xs" :class="{ active: system === s.id }" :aria-pressed="system === s.id" @click="show(s.id)">{{ s.name }}</button>
@@ -250,10 +259,11 @@ onUnmounted(() => {
       <span class="map__where" role="status"><i :class="{ on: here.connected }" />{{ where }}</span>
       <button class="btn btn--xs" :class="{ active: follow }" :aria-pressed="follow" title="Keep the map on you" @click="follow = !follow"><FaIcon :icon="faLocationCrosshairs" /> Follow me</button>
       <button class="btn btn--xs" title="Show the whole system" aria-label="Show the whole system" @click="(follow = false), view?.flyHome()"><FaIcon :icon="faExpand" /></button>
-      <button class="btn btn--xs" :class="{ active: onTop }" :aria-pressed="onTop" title="Always on top" aria-label="Always on top" @click="toggleTop"><FaIcon :icon="faThumbtack" /></button>
+      <button v-if="page" class="btn btn--xs" title="Open in a window of its own, for a second screen" aria-label="Open in a window of its own" @click="moveOut"><FaIcon :icon="faArrowUpRightFromSquare" /></button>
+      <button v-else class="btn btn--xs" :class="{ active: onTop }" :aria-pressed="onTop" title="Always on top" aria-label="Always on top" @click="toggleTop"><FaIcon :icon="faThumbtack" /></button>
     </header>
 
-    <main class="map__body">
+    <component :is="page ? 'div' : 'main'" class="map__body">
       <StarmapView v-if="map" ref="view" :map="map" :pins="pins" :lines="lines" :selected="selected?.id ?? null" :name="systemName" :covered="260" @select="selected = $event" @pin="goToPin" />
       <p v-else class="map__note">
         <template v-if="problem">{{ problem }} <button class="btn btn--xs" @click="load">Try again</button></template>
@@ -261,6 +271,7 @@ onUnmounted(() => {
       </p>
 
       <aside class="side">
+        <p v-if="moveError" class="card warn" role="alert">{{ moveError }}</p>
         <form class="find" role="search" @submit.prevent="found[0] && go(found[0])">
           <input v-model="query" class="text" placeholder="Find a place" aria-label="Find a place" spellcheck="false" autocomplete="off" />
           <ul v-if="query.trim().length > 1">
@@ -310,7 +321,7 @@ onUnmounted(() => {
           <p v-if="error" class="warn" role="alert">{{ error }}</p>
         </section>
       </aside>
-    </main>
+    </component>
   </div>
 </template>
 
@@ -318,7 +329,7 @@ onUnmounted(() => {
 .map-window body { background: #0c0e11; }
 </style>
 <style scoped>
-.map { display: flex; flex-direction: column; height: 100%; background: radial-gradient(ellipse at 50% 45%, #171c22, #0a0c0f 75%); }
+.map { display: flex; flex-direction: column; height: 100%; color: var(--color-text); background: radial-gradient(ellipse at 50% 45%, #171c22, #0a0c0f 75%); }
 .map__head { display: flex; align-items: center; gap: 10px; padding: 9px 14px; background: var(--color-gray-black); border-bottom: 1px solid var(--color-edge-faint); }
 .map__head img { width: 26px; height: 26px; }
 .map__head h1 { margin: 0; font-family: var(--display); font-size: 1rem; font-weight: 600; color: var(--color-lifted); }
@@ -326,7 +337,7 @@ onUnmounted(() => {
 .map__where { flex: 1; min-width: 0; overflow: hidden; font-size: 0.8125rem; text-overflow: ellipsis; white-space: nowrap; }
 .map__where i { display: inline-block; width: 8px; height: 8px; margin: 0 7px 0 4px; background: var(--color-gray); border-radius: 50%; }
 .map__where i.on { background: var(--color-success); }
-.map__body { position: relative; flex: 1; min-height: 0; }
+.map__body { position: relative; display: flex; flex: 1; min-height: 0; border-top: 0; }
 .map__note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0; font-size: 0.875rem; color: var(--color-text-dim); }
 .side { position: absolute; top: 12px; left: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 10px; width: 236px; overflow-y: auto; pointer-events: none; }
 .side > * { flex: none; pointer-events: auto; }

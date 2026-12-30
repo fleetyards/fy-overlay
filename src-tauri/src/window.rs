@@ -1,20 +1,24 @@
-//! The main window: the account, squads, the HUD, the quick search and
-//! updates, one page each. An ordinary window, apart from the quick search
+//! The main window: everything live, like the dashboard, the map and squads, and
+//! the settings, one page each. An ordinary window, apart from the quick search
 //! that opens over the game.
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
-use crate::{dashboard, hotkey, startup, vitals};
+use crate::{dashboard, hotkey, popout, startup, vitals};
 
 pub const WINDOW: &str = "app";
 
-/// Opens the window, on `page` if given. Must not run on the main thread:
+/// Opens the window, on `page` if given, or the page's own window if it is in
+/// one. Must not run on the main thread:
 /// creating a window in an event handler can deadlock on Windows.
 fn open_now(app: &AppHandle, page: Option<&str>) -> Result<(), String> {
     // Pinned, the quick search would stay on top of it.
     if let Some(search) = app.get_webview_window("main") {
         let _ = search.hide();
+    }
+    if let Some(w) = page.and_then(|p| popout::window(app, p)) {
+        return popout::focus(&w);
     }
     if let Some(w) = app.get_webview_window(WINDOW) {
         if let Some(page) = page {
@@ -28,7 +32,7 @@ fn open_now(app: &AppHandle, page: Option<&str>) -> Result<(), String> {
     let url = page.map_or("index.html".into(), |p| format!("index.html#{p}"));
     WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App(url.into()))
         .title("Fleetyards Overlay")
-        .inner_size(960.0, 680.0)
+        .inner_size(1180.0, 720.0)
         .min_inner_size(760.0, 480.0)
         .center()
         .build()

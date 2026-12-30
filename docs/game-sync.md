@@ -11,10 +11,11 @@ This file is the exact contract the overlay implements.
 |---|---|
 | `src-tauri/proto/` | The game's `sc.game.telemetry.v1` service, rebuilt from `StarCitizen.exe` (`scripts/telemetry-proto`). |
 | `src-tauri/src/telemetry.rs` | Finds `StarCitizen.exe` and tries the ports it listens on: first `grpc.client.server.port` from the channel's `user.cfg`, then 2942 (the 5.0 default), then the others. Sends the passphrase 5.0.205+ asks for (see below). It reads the game version from `<channel>/build_manifest.id`. `FY_OVERLAY_TELEMETRY=host:port` skips the process lookup. |
-| `src-tauri/src/inspector.rs`, `src/TelemetryDashboard.vue` | The telemetry inspector (tray → Telemetry inspector): every section live, the event log, the sync records, **Record** to JSON Lines. |
-| `src-tauri/src/dashboard.rs`, `src/Dashboard.vue` | The dashboard (tray → Dashboard): flight, ship, quantum travel, weapons, location and vitals. Nothing from it is uploaded. |
+| `src-tauri/src/inspector.rs`, `src/TelemetryDashboard.vue` | The telemetry inspector (the **Telemetry** page, or tray → Telemetry inspector): every section live, the event log, the sync records, **Record** to JSON Lines. |
+| `src-tauri/src/dashboard.rs`, `src/Dashboard.vue` | The dashboard (a page of the main window, or tray → Dashboard): flight, ship, quantum travel, weapons, location and vitals. Nothing from it is uploaded. |
 | `src-tauri/src/missions.rs`, `src/components/GameContracts.vue` | The dashboard's contracts accepted in the game: followed in `Game.log`, with reputation and blueprints from `GET /v1/missions/{slug}`, asked without a token. |
 | `src-tauri/src/contracts.rs`, `src/components/FleetContracts.vue` | The dashboard's fleet contracts: `GET /v1/fleets/my`, then each fleet's `/contracts`, every two minutes while the panel is there. Read only. |
+| `src-tauri/src/popout.rs`, `src/lib/live.ts` | The live pages: which windows show them, so nothing is converted for a page nobody sees, and moving the dashboard or the map to a window of its own. |
 | `src/lib/board.ts`, `src/components/PanelBoard.vue` | The dashboard's layout and its edit mode. It is kept in the window's local storage. |
 | `src-tauri/src/holo.rs`, `src/components/ShipHolo.vue` | The hologram on the dashboard: finds the ship by its class name in the item data, loads its 3D model from `GET /v1/models/{slug}` and keeps the last 20 in the cache. |
 | `src-tauri/src/outfit.rs`, `src/components/BodyHolo.vue` | The armour on the player's hologram: follows what `Game.log` puts on and takes off, finds each piece by its class name (`scKey` in the item data, else the slug's ending, else the name an installed `global.ini` gives it) and loads its model from `GET /v1/equipment/{slug}`. |

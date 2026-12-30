@@ -1,11 +1,11 @@
 <script setup lang="ts">
-// The dashboard for a second screen (src-tauri/src/dashboard.rs): flight, ship,
-// quantum travel, weapons, the player and where they are.
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
+// The dashboard (src-tauri/src/dashboard.rs): flight, ship, quantum travel,
+// weapons, the player and where they are. A page of the main window, or a window
+// of its own that can fill a second screen.
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { faCompress, faExpand, faHandPeace, faPlus, faSliders, faThumbtack, faTriangleExclamation, faCrosshairs } from "@fortawesome/free-solid-svg-icons";
+import { faArrowUpRightFromSquare, faCompress, faExpand, faHandPeace, faPlus, faSliders, faThumbtack, faTriangleExclamation, faCrosshairs } from "@fortawesome/free-solid-svg-icons";
 import DashBar from "./components/DashBar.vue";
 import HealthRing from "./components/HealthRing.vue";
 import FaIcon from "./components/FaIcon.vue";
@@ -17,6 +17,7 @@ import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
 import { FOOT_TILES, PANELS, PRESETS, TILES, VIEWS, defaultBoard, presetBoard, readBoard, type Board, type PanelId, type Preset } from "./lib/board";
 import { useContracts } from "./lib/contracts";
+import { popOut, useLive } from "./lib/live";
 import { level, pulseLevel, shieldLevel, shipLabel, worse } from "./lib/ship";
 import {
   connection,
@@ -29,14 +30,16 @@ import {
   type BodyPart,
   type DashboardSnapshot,
 } from "./lib/telemetry";
+import { look } from "./lib/theme";
 
-// three.js is large, and only this window needs it.
+const props = defineProps<{ /** In the main window. */ page?: boolean }>();
+
+// three.js is large, and only the holograms need it.
 const ShipHolo = defineAsyncComponent(() => import("./components/ShipHolo.vue"));
 const BodyHolo = defineAsyncComponent(() => import("./components/BodyHolo.vue"));
 
-const snap = shallowRef<DashboardSnapshot | null>(null);
+const snap = useLive<DashboardSnapshot>("dashboard", "dashboard", "dashboard_snapshot");
 const onTop = ref(false);
-let unlisten: UnlistenFn | null = null;
 
 const LAYOUT = "fy-overlay.dashboard";
 const stored = () => {
@@ -87,11 +90,22 @@ async function fill(screen: string | null) {
     screenError.value = String(e);
     return;
   }
+  keepScreen(fullScreen.value);
+}
+function keepScreen(screen: string | null) {
   try {
-    if (fullScreen.value) localStorage.setItem(SCREEN, fullScreen.value);
+    if (screen) localStorage.setItem(SCREEN, screen);
     else localStorage.removeItem(SCREEN);
   } catch {
     /* then it lasts until the window closes */
+  }
+}
+async function moveOut() {
+  screenError.value = null;
+  try {
+    await popOut("dashboard");
+  } catch (e) {
+    screenError.value = String(e);
   }
 }
 // A connected Xeneon Edge is offered until the player answers or has a layout or screen of their own.
@@ -124,7 +138,13 @@ async function applyPreset(id: Preset) {
   await loadScreens();
   const edge = screens.value.find((s) => s.edge === shape);
   board.value = presetBoard(id, edge ? edge.height / edge.scale : shape === "wide" ? 720 : 2560);
-  if (edge && fullScreen.value !== edge.id) await fill(edge.id);
+  if (props.page) {
+    if (!edge) return;
+    // The dashboard's own window reads both when it opens.
+    keepScreen(edge.id);
+    await nextTick();
+    await moveOut();
+  } else if (edge && fullScreen.value !== edge.id) await fill(edge.id);
 }
 
 const hidden = computed(() => PANELS.filter((p) => board.value.cells.some((c) => c.id === p.id && c.hidden)));
@@ -411,9 +431,8 @@ async function toggleTop() {
 }
 
 onMounted(async () => {
+  if (props.page) return offerEdge();
   document.documentElement.classList.add("dashboard");
-  unlisten = await listen<DashboardSnapshot>("dashboard", (e) => (snap.value = e.payload));
-  snap.value = await invoke<DashboardSnapshot>("dashboard_snapshot");
   // Back on the screen it filled last time, if that is still connected.
   let saved: string | null = null;
   try {
@@ -426,19 +445,17 @@ onMounted(async () => {
     if (screens.value.some((s) => s.id === saved)) await fill(saved);
   } else await offerEdge();
 });
-onUnmounted(() => {
-  unlisten?.();
-  clearInterval(clock);
-});
+onUnmounted(() => clearInterval(clock));
 </script>
 
 <template>
-  <div class="board" :class="{ 'board--jump': jump }">
+  <!-- The main window itself only takes the look's lettering. -->
+  <div class="board" :class="{ 'board--jump': jump }" :data-shape="page ? look.shape : undefined">
     <Transition name="fade">
       <div v-if="jump" class="board__stars"><WarpField /></div>
     </Transition>
     <header class="board__head">
-      <img :src="logo" alt="" />
+      <img v-if="!page" :src="logo" alt="" />
       <h1>{{ vehicle ? shipLabel(vehicle.class_name) : actor ? (stance === "EVA" ? "EVA" : "On foot") : "Dashboard" }}</h1>
       <span v-if="actor" class="board__place" :title="place.path">{{ place.name }}</span>
       <span class="board__spacer" />
@@ -446,15 +463,18 @@ onUnmounted(() => {
       <button class="btn btn--xs" :class="{ active: editing }" :aria-pressed="editing" title="Customize the dashboard" @click="editing ? (editing = false) : edit()">
         <FaIcon :icon="faSliders" />
       </button>
-      <button class="btn btn--xs" :class="{ active: !!fullScreen }" :aria-pressed="!!fullScreen" :title="fullScreen ? 'Leave full screen' : 'Full screen'" @click="fill(fullScreen ? null : 'current')">
+      <button v-if="page" class="btn btn--xs" title="Open in a window of its own, for a second screen" aria-label="Open in a window of its own" @click="moveOut">
+        <FaIcon :icon="faArrowUpRightFromSquare" />
+      </button>
+      <button v-if="!page" class="btn btn--xs" :class="{ active: !!fullScreen }" :aria-pressed="!!fullScreen" :title="fullScreen ? 'Leave full screen' : 'Full screen'" @click="fill(fullScreen ? null : 'current')">
         <FaIcon :icon="fullScreen ? faCompress : faExpand" />
       </button>
-      <button class="btn btn--xs" :class="{ active: onTop }" :aria-pressed="onTop" title="Always on top" @click="toggleTop">
+      <button v-if="!page" class="btn btn--xs" :class="{ active: onTop }" :aria-pressed="onTop" title="Always on top" @click="toggleTop">
         <FaIcon :icon="faThumbtack" />
       </button>
     </header>
 
-    <main class="board__body">
+    <component :is="page ? 'div' : 'main'" class="board__body" data-scroll>
       <section v-if="editing" class="edit" aria-label="Customize the dashboard">
         <div class="edit__line">
           <p class="edit__help">Drag a panel to move it, pull its corner to size it. In a narrow window, only the height can change.</p>
@@ -471,7 +491,7 @@ onUnmounted(() => {
           <button v-for="p in PRESETS" :key="p.id" class="chip" @click="applyPreset(p.id)">{{ p.title }}</button>
           <span class="edit__help">Lays the panels out for the CORSAIR Xeneon Edge, and fills it if it's connected.</span>
         </div>
-        <div v-if="screens.length > 1 || fullScreen" class="edit__line">
+        <div v-if="!page && (screens.length > 1 || fullScreen)" class="edit__line">
           <span class="row__label">Screen</span>
           <button class="chip" :class="fullScreen ? 'chip--off' : 'chip--on'" :aria-pressed="!fullScreen" @click="fill(null)">Window</button>
           <button v-for="(s, i) in screens" :key="s.id" class="chip" :class="fullScreen === s.id ? 'chip--on' : 'chip--off'" :aria-pressed="fullScreen === s.id" @click="fill(s.id)">{{ screenName(s, i) }}</button>
@@ -650,9 +670,18 @@ onUnmounted(() => {
           </div>
         </template>
       </PanelBoard>
-    </main>
+    </component>
   </div>
 </template>
+
+<style>
+html.dashboard,
+html.dashboard body,
+html.dashboard #app {
+  background: var(--color-background);
+  overflow: hidden;
+}
+</style>
 
 <style scoped>
 .board { position: relative; display: flex; flex-direction: column; height: 100%; color: var(--color-text); background: var(--color-background); }
@@ -669,12 +698,12 @@ onUnmounted(() => {
 .board__head h1 { flex: none; margin: 0; font-family: var(--display); font-size: 1.125rem; letter-spacing: 0.08em; white-space: nowrap; color: var(--color-strong); }
 .board__place { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-dim); }
 .board__spacer { flex: 1; }
-.board__body { display: block; flex: 1; padding: 9px 21px 21px; overflow-y: auto; border-top: 0; }
+.board__body { container-type: inline-size; display: block; flex: 1; padding: 9px 21px 21px; overflow-y: auto; border-top: 0; }
 .board--jump .tile { background: color-mix(in srgb, var(--color-gray-black) 70%, transparent); }
 .board__empty { padding: 60px 0; text-align: center; color: var(--color-text-dim); }
 
 .hero { grid-template-columns: repeat(var(--tiles), 1fr); margin-bottom: 21px; }
-@media (max-width: 900px) { .hero { grid-template-columns: repeat(var(--tiles-narrow), 1fr); } }
+@container (max-width: 858px) { .hero { grid-template-columns: repeat(var(--tiles-narrow), 1fr); } }
 
 .edit { display: grid; gap: 10px; margin-bottom: 21px; padding: 14px 16px; background: var(--color-surface); border: 1px solid color-mix(in srgb, var(--color-primary) 50%, transparent); border-radius: 12px; }
 .edit__line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

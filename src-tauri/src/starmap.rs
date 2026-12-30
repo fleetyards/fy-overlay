@@ -1,15 +1,17 @@
-//! The map: a window with the places of a system from Fleetyards, and where the
-//! player is among them.
+//! The map: a page of the main window, or a window of its own (see
+//! [`crate::popout`]), with the places of a system from Fleetyards, and where
+//! the player is among them.
 //!
-//! The telemetry only names places, so the window finds the player by name.
+//! The telemetry only names places, so the page finds the player by name.
 //! Nothing here is uploaded.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::auth;
 use crate::telemetry::{pb, TelemetryStatus};
@@ -59,7 +61,8 @@ pub struct Here {
 
 #[derive(Default)]
 struct State {
-    open: bool,
+    /// The windows that show it.
+    viewers: HashSet<String>,
     dirty: bool,
     here: Here,
     /// When the ship last said that it is travelling.
@@ -113,9 +116,9 @@ pub fn start(app: &AppHandle) {
         let mut tick = tokio::time::interval(Duration::from_millis(250));
         loop {
             tick.tick().await;
-            let here = with(|s| (s.open && std::mem::take(&mut s.dirty)).then(|| s.here.clone())).flatten();
+            let here = with(|s| (!s.viewers.is_empty() && std::mem::take(&mut s.dirty)).then(|| s.here.clone())).flatten();
             if let (Some(here), Some(m)) = (here, MAP.get()) {
-                let _ = m.app.emit_to(WINDOW, "map-here", here);
+                let _ = m.app.emit("map-here", here);
             }
         }
     });
@@ -132,34 +135,18 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
 }
 
 pub fn busy() -> bool {
-    with(|s| s.open).unwrap_or(false)
+    with(|s| !s.viewers.is_empty()).unwrap_or(false)
 }
 
-pub fn window_closed() {
-    with(|s| s.open = false);
-}
-
-/// Async on purpose: creating a window in a synchronous command freezes the app on Windows.
-#[tauri::command(async)]
-pub fn map_open(app: AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window(WINDOW) {
-        let _ = w.unminimize();
-        let _ = w.show();
-        return w.set_focus().map_err(|e| e.to_string());
-    }
-    WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::App("index.html".into()))
-        .title("Fleetyards Overlay · Map")
-        .inner_size(1100.0, 780.0)
-        .min_inner_size(520.0, 400.0)
-        .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+/// The window `label` no longer shows it.
+pub fn leave(label: &str) {
+    with(|s| s.viewers.remove(label));
 }
 
 #[tauri::command]
-pub fn map_here() -> Here {
+pub fn map_here(window: WebviewWindow) -> Here {
     with(|s| {
-        s.open = true;
+        s.viewers.insert(window.label().into());
         s.here.clone()
     })
     .unwrap_or_default()

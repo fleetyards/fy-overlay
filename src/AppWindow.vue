@@ -1,10 +1,13 @@
 <script setup lang="ts">
-// The main window (src-tauri/src/window.rs): one page per feature, sync and
-// squads first. The quick search over the game is App.vue.
+// The main window (src-tauri/src/window.rs): a tab for each live
+// page and one for the settings, which have a list of their own. The quick search over the game is App.vue.
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { faArrowsRotate, faBullhorn, faCircleDown, faCrosshairs, faGamepad, faGear, faHeartPulse, faLocationDot, faMagnifyingGlass, faPalette, faUserGroup } from "@fortawesome/free-solid-svg-icons";
+import { faArrowsRotate, faBullhorn, faCircleDown, faCrosshairs, faGamepad, faGauge, faGear, faHeartPulse, faLocationDot, faMagnifyingGlass, faMap, faPalette, faTowerBroadcast, faUserGroup } from "@fortawesome/free-solid-svg-icons";
+import Dashboard from "./Dashboard.vue";
+import MapWindow from "./MapWindow.vue";
+import TelemetryDashboard from "./TelemetryDashboard.vue";
 import logo from "./assets/logo.png";
 import AppearancePanel from "./components/AppearancePanel.vue";
 import BeaconsPanel from "./components/BeaconsPanel.vue";
@@ -14,31 +17,43 @@ import GamePanel from "./components/GamePanel.vue";
 import HotkeyRow from "./components/HotkeyRow.vue";
 import HudPanel from "./components/HudPanel.vue";
 import MarkersPanel from "./components/MarkersPanel.vue";
+import PoppedOut from "./components/PoppedOut.vue";
 import SettingRow from "./components/SettingRow.vue";
 import SquadPanel from "./components/SquadPanel.vue";
 import SyncPanel from "./components/SyncPanel.vue";
 import UpdatePanel from "./components/UpdatePanel.vue";
 import { useBeacons } from "./lib/beacons";
+import type { LivePage } from "./lib/live";
 import { openUrl } from "./lib/open";
 import { LINUX, type AppSettings } from "./lib/settings";
 import { useSync } from "./lib/sync";
 import { useUpdate } from "./lib/update";
 
-const PAGES = [
-  { id: "sync", title: "Fleetyards sync", icon: faArrowsRotate },
+const TABS = [
+  { id: "dashboard", title: "Dashboard", icon: faGauge },
+  { id: "map", title: "Map", icon: faMap },
   { id: "squad", title: "Squad", icon: faUserGroup },
   { id: "beacons", title: "Beacons", icon: faBullhorn },
   { id: "markers", title: "Markers", icon: faLocationDot },
   { id: "enemies", title: "Kill on sight", icon: faCrosshairs },
-  { id: "hud", title: "Vitals HUD", icon: faHeartPulse },
+] as const;
+const SETTINGS = [
+  { id: "sync", title: "Fleetyards sync", icon: faArrowsRotate },
   { id: "game", title: "Game connection", icon: faGamepad },
+  { id: "hud", title: "Vitals HUD", icon: faHeartPulse },
   { id: "search", title: "Quick search", icon: faMagnifyingGlass },
   { id: "appearance", title: "Appearance", icon: faPalette },
   { id: "general", title: "General", icon: faGear },
   { id: "updates", title: "Updates", icon: faCircleDown },
+  { id: "telemetry", title: "Telemetry", icon: faTowerBroadcast },
 ] as const;
-type Page = (typeof PAGES)[number]["id"];
-const known = (id: string): Page => PAGES.find((p) => p.id === id)?.id ?? "sync";
+type Setting = (typeof SETTINGS)[number]["id"];
+type Page = (typeof TABS)[number]["id"] | Setting;
+const PAGES: readonly { id: Page; title: string }[] = [...TABS, ...SETTINGS];
+const isSetting = (id: Page): id is Setting => SETTINGS.some((p) => p.id === id);
+/** These fill the window, with a heading of their own. */
+const LIVE: readonly Page[] = ["dashboard", "map", "telemetry"] satisfies LivePage[];
+const known = (id: string): Page => PAGES.find((p) => p.id === id)?.id ?? "dashboard";
 
 const page = ref<Page>(known(location.hash.slice(1)));
 const settings = ref<AppSettings | null>(null);
@@ -50,7 +65,18 @@ const content = ref<HTMLElement | null>(null);
 const unlisten: UnlistenFn[] = [];
 watch(page, () => content.value?.scrollTo(0, 0));
 
-// What a page wants from the player, shown as a dot in the navigation.
+const title = computed(() => PAGES.find((p) => p.id === page.value)!.title);
+// The pages in a window of their own; null until that is known.
+const popouts = ref<string[] | null>(null);
+const live = computed(() => LIVE.includes(page.value));
+const popped = computed(() => (popouts.value?.includes(page.value) ? (page.value as LivePage) : null));
+
+// The settings open where they were left.
+const setting = ref<Setting>("sync");
+const inSettings = computed(() => isSetting(page.value));
+watch(page, (id) => isSetting(id) && (setting.value = id), { immediate: true });
+
+// What a page wants from the player, shown as a dot on its tab or in the list.
 const waiting = computed<Partial<Record<Page, string>>>(() => {
   const s = sync.value;
   return {
@@ -60,6 +86,8 @@ const waiting = computed<Partial<Record<Page, string>>>(() => {
     updates: update.value?.state === "ready" ? "update ready" : undefined,
   };
 });
+
+const settingsWaiting = computed(() => SETTINGS.map((p) => waiting.value[p.id] && `${p.title}: ${waiting.value[p.id]}`).filter(Boolean).join(", "));
 
 async function setStartup(on: boolean) {
   error.value = null;
@@ -74,25 +102,46 @@ onMounted(async () => {
   document.documentElement.classList.add("app-window");
   unlisten.push(await listen<string>("open-page", (e) => (page.value = known(e.payload))));
   unlisten.push(await listen<AppSettings>("settings", (e) => (settings.value = e.payload)));
+  unlisten.push(await listen<string[]>("popouts", (e) => (popouts.value = e.payload)));
+  popouts.value = await invoke<string[]>("popouts");
   settings.value = await invoke<AppSettings>("app_settings");
 });
 onUnmounted(() => unlisten.forEach((u) => u()));
 </script>
 
 <template>
-  <div class="app">
-    <nav class="nav" aria-label="Pages">
-      <div class="nav__brand"><img :src="logo" alt="" /> Fleetyards <small>Overlay</small></div>
-      <button v-for="p in PAGES" :key="p.id" class="nav__item" :class="{ on: page === p.id }" :aria-current="page === p.id ? 'page' : undefined" @click="page = p.id">
+  <div class="app" :class="{ 'app--settings': inSettings }">
+    <nav class="tabs" aria-label="Pages">
+      <div class="tabs__brand"><img :src="logo" alt="Fleetyards Overlay" /></div>
+      <button v-for="p in TABS" :key="p.id" class="tab" :class="{ on: page === p.id }" :aria-current="page === p.id ? 'page' : undefined" @click="page = p.id">
+        <FaIcon :icon="p.icon" class="tab__icon" /> {{ p.title }}
+        <span v-if="waiting[p.id]" class="dot" role="img" :aria-label="waiting[p.id]" :title="waiting[p.id]" />
+      </button>
+      <button class="tab tab--settings" :class="{ on: inSettings }" :aria-current="inSettings || undefined" @click="inSettings || (page = setting)">
+        <FaIcon :icon="faGear" class="tab__icon" /> Settings
+        <span v-if="settingsWaiting" class="dot" role="img" :aria-label="settingsWaiting" :title="settingsWaiting" />
+      </button>
+    </nav>
+
+    <nav v-if="inSettings" class="nav" aria-label="Settings">
+      <button v-for="p in SETTINGS" :key="p.id" class="nav__item" :class="{ on: page === p.id }" :aria-current="page === p.id ? 'page' : undefined" @click="page = p.id">
         <FaIcon :icon="p.icon" class="nav__icon" /> {{ p.title }}
-        <span v-if="waiting[p.id]" class="nav__dot" role="img" :aria-label="waiting[p.id]" :title="waiting[p.id]" />
+        <span v-if="waiting[p.id]" class="dot" role="img" :aria-label="waiting[p.id]" :title="waiting[p.id]" />
       </button>
       <div class="nav__foot">Version {{ settings?.version }}</div>
     </nav>
 
-    <main ref="content" class="content">
-      <h1>{{ PAGES.find((p) => p.id === page)?.title }}</h1>
-      <SyncPanel v-if="page === 'sync'" @open-game="page = 'game'" />
+    <main ref="content" class="content" :class="{ 'content--full': live && !popped }">
+      <h1 v-if="!live || popped">{{ title }}</h1>
+      <PoppedOut v-if="popped" :page="popped" :title="title" />
+      <template v-else-if="live">
+        <template v-if="popouts">
+          <Dashboard v-if="page === 'dashboard'" page />
+          <MapWindow v-else-if="page === 'map'" page />
+          <TelemetryDashboard v-else />
+        </template>
+      </template>
+      <SyncPanel v-else-if="page === 'sync'" @open-game="page = 'game'" />
       <SquadPanel v-else-if="page === 'squad'" @open-sync="page = 'sync'" />
       <BeaconsPanel v-else-if="page === 'beacons'" @open-sync="page = 'sync'" />
       <MarkersPanel v-else-if="page === 'markers'" />
@@ -136,36 +185,64 @@ html.app-window body { background: var(--color-background); }
 <style scoped>
 .app {
   display: grid;
-  grid-template-columns: 216px minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   height: 100%;
   background: var(--color-page);
 }
+.app--settings { grid-template-columns: 206px minmax(0, 1fr); }
+
+.tabs {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: stretch;
+  height: 46px;
+  padding: 0 10px;
+  background: var(--color-nav);
+  border-bottom: 1px solid var(--color-edge-faint);
+}
+.tabs__brand { display: flex; align-items: center; padding: 0 12px 0 4px; }
+.tabs__brand img { width: 28px; height: 28px; }
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 13px;
+  font: inherit;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  color: var(--color-text);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.tab:hover { background: color-mix(in srgb, var(--color-gray-light) 12%, transparent); }
+.tab.on { color: var(--color-strong); }
+.tab.on::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px; background: var(--color-primary); border-radius: 3px 3px 0 0; }
+.tab:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -3px; }
+.tab--settings { margin-left: auto; }
+.tab__icon { width: 16px; color: var(--color-gray-light); }
+.tab.on .tab__icon { color: var(--color-primary-tint); }
+@media (max-width: 900px) {
+  .tab { padding: 0 10px; }
+  .tab__icon { display: none; }
+}
+
 .nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 16px 10px 14px;
+  gap: 1px;
+  padding: 14px 10px 12px;
   background: var(--color-nav);
   border-right: 1px solid var(--color-edge-faint);
   overflow-y: auto;
 }
-.nav__brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 8px 18px;
-  font-family: var(--display);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--color-lifted);
-}
-.nav__brand img { width: 28px; height: 28px; }
-.nav__brand small { font-size: 0.6875rem; font-weight: 400; color: var(--color-text-dim); }
 .nav__item {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 11px;
-  height: 38px;
+  height: 36px;
   padding: 0 10px;
   font: inherit;
   font-size: 0.875rem;
@@ -181,11 +258,13 @@ html.app-window body { background: var(--color-background); }
 .nav__item:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .nav__icon { width: 16px; color: var(--color-gray-light); }
 .nav__item.on .nav__icon { color: var(--color-primary-tint); }
-.nav__dot { width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--color-warning); }
-.nav__foot { margin-top: auto; padding: 14px 10px 0; font-size: 0.75rem; color: var(--color-text-dim); }
+.nav__item .dot { margin-left: auto; }
+.nav__foot { margin-top: auto; padding: 12px 10px 0; font-size: 0.75rem; color: var(--color-text-dim); }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-warning); }
 
 .content { display: block; padding: 26px 32px 32px; overflow-y: auto; border: 0; }
-.content > :deep(*) { max-width: 760px; }
+.content--full { padding: 0; overflow: hidden; }
+.content:not(.content--full) > :deep(*) { max-width: 760px; }
 h1 { margin: 0 0 16px; font-family: var(--display); font-size: 1.25rem; font-weight: 600; color: var(--color-lifted); }
 .legal { margin-top: 20px; max-width: 70ch; }
 </style>

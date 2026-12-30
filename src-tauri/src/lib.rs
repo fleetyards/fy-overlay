@@ -15,6 +15,7 @@ mod inspector;
 mod linux;
 mod markers;
 mod notify;
+mod popout;
 mod session;
 mod squad;
 mod starmap;
@@ -194,11 +195,9 @@ pub fn run() {
             markers::markers_import,
             markers::markers_auto_ship,
             contracts::contracts_load,
-            dashboard::dashboard_open,
             dashboard::dashboard_snapshot,
             dashboard::dashboard_screens,
             dashboard::dashboard_full_screen,
-            starmap::map_open,
             starmap::map_here,
             starmap::map_places,
             holo::holo_ship,
@@ -207,7 +206,6 @@ pub fn run() {
             holo::holo_outfit,
             holo::holo_piece,
             holo::holo_views,
-            inspector::telemetry_open_dashboard,
             inspector::telemetry_snapshot,
             inspector::telemetry_set_recording,
             inspector::telemetry_open_recordings,
@@ -217,6 +215,10 @@ pub fn run() {
             update::update_status,
             update::update_install,
             update::update_check,
+            popout::page_left,
+            popout::popouts,
+            popout::popout_open,
+            popout::popout_close,
             window::app_open,
             window::app_settings,
             window::app_set_startup,
@@ -251,8 +253,10 @@ pub fn run() {
             linux::watch_transparent(app.handle());
             only.listen(app.handle());
             theme::start(app.handle());
-            if !startup::quiet() {
-                window::open(app.handle(), None);
+            // FY_OVERLAY_DASHBOARD=1 opens the telemetry inspector at start.
+            let inspect = std::env::var("FY_OVERLAY_DASHBOARD").is_ok_and(|v| v == "1");
+            if inspect || !startup::quiet() {
+                window::open(app.handle(), inspect.then_some(inspector::PAGE));
             }
             markers::start(app.handle());
             hotkey::install(app.handle());
@@ -266,10 +270,6 @@ pub fn run() {
             enemies::start(app.handle());
             beacons::start(app.handle());
             vitals::start(app.handle());
-            // FY_OVERLAY_DASHBOARD=1 opens the telemetry inspector at start.
-            if std::env::var("FY_OVERLAY_DASHBOARD").is_ok_and(|v| v == "1") {
-                let _ = inspector::telemetry_open_dashboard(app.handle().clone());
-            }
 
             let open_item = MenuItem::with_id(app, "open", "Open Fleetyards Overlay", true, None::<&str>)?;
             let show_item = MenuItem::with_id(app, "show", format!("Item search ({})", hotkey::label()), true, None::<&str>)?;
@@ -302,32 +302,11 @@ pub fn run() {
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "show" => show(app),
                     "open" => window::open(app, None),
-                    // These create a window. Tauri warns that doing so in an
+                    "dashboard" => window::open(app, Some(dashboard::WINDOW)),
+                    "map" => window::open(app, Some(starmap::WINDOW)),
+                    "telemetry" => window::open(app, Some(inspector::PAGE)),
+                    // This can create a window. Tauri warns that doing so in an
                     // event handler can deadlock on Windows, so use a thread.
-                    "dashboard" => {
-                        let app = app.clone();
-                        std::thread::spawn(move || {
-                            if let Err(e) = dashboard::dashboard_open(app) {
-                                eprintln!("[dashboard] {e}");
-                            }
-                        });
-                    }
-                    "map" => {
-                        let app = app.clone();
-                        std::thread::spawn(move || {
-                            if let Err(e) = starmap::map_open(app) {
-                                eprintln!("[map] {e}");
-                            }
-                        });
-                    }
-                    "telemetry" => {
-                        let app = app.clone();
-                        std::thread::spawn(move || {
-                            if let Err(e) = inspector::telemetry_open_dashboard(app) {
-                                eprintln!("[telemetry] inspector: {e}");
-                            }
-                        });
-                    }
                     "vitals" => {
                         let app = app.clone();
                         std::thread::spawn(move || {
@@ -362,12 +341,15 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| match event {
-            // These are ordinary windows: they close for real and never auto-hide.
-            WindowEvent::Destroyed if window.label() == inspector::WINDOW => inspector::window_closed(),
-            WindowEvent::Destroyed if window.label() == dashboard::WINDOW => dashboard::window_closed(),
-            WindowEvent::Destroyed if window.label() == starmap::WINDOW => starmap::window_closed(),
-            // So does the main window; a hotkey being recorded there would stay paused.
-            WindowEvent::Destroyed if window.label() == window::WINDOW => hotkey::capture_hotkey(false),
+            // The main window and the pages in windows of their own are ordinary
+            // windows: they close for real and never auto-hide.
+            WindowEvent::Destroyed => {
+                popout::window_closed(window.app_handle(), window.label());
+                // A hotkey being recorded there would stay paused.
+                if window.label() == window::WINDOW {
+                    hotkey::capture_hotkey(false);
+                }
+            }
             WindowEvent::Moved(_) if vitals::Part::of(window.label()).is_some() => {
                 if let Some(part) = vitals::Part::of(window.label()) {
                     vitals::moved(window.app_handle(), part);
