@@ -4,13 +4,14 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { faArrowsRotate, faBullhorn, faCircleDown, faCrosshairs, faGamepad, faGauge, faGear, faHeartPulse, faLocationDot, faMagnifyingGlass, faMap, faPalette, faTowerBroadcast, faUserGroup } from "@fortawesome/free-solid-svg-icons";
+import { faArrowsRotate, faCircleDown, faGamepad, faGear, faHeartPulse, faMagnifyingGlass, faPalette, faTowerBroadcast } from "@fortawesome/free-solid-svg-icons";
 import Dashboard from "./Dashboard.vue";
 import MapWindow from "./MapWindow.vue";
 import TelemetryDashboard from "./TelemetryDashboard.vue";
 import logo from "./assets/logo.png";
 import AppearancePanel from "./components/AppearancePanel.vue";
 import BeaconsPanel from "./components/BeaconsPanel.vue";
+import DuotoneGlyph from "./components/DuotoneGlyph.vue";
 import EnemiesPanel from "./components/EnemiesPanel.vue";
 import FaIcon from "./components/FaIcon.vue";
 import GamePanel from "./components/GamePanel.vue";
@@ -23,6 +24,7 @@ import SquadPanel from "./components/SquadPanel.vue";
 import SyncPanel from "./components/SyncPanel.vue";
 import UpdatePanel from "./components/UpdatePanel.vue";
 import { useBeacons } from "./lib/beacons";
+import { CONTROLLER_GLYPH, FLEET_GLYPH, PLACE_GLYPHS, RADAR_GLYPH, SCANNERS_GLYPH } from "./lib/glyphs";
 import type { LivePage } from "./lib/live";
 import { openUrl } from "./lib/open";
 import { LINUX, type AppSettings } from "./lib/settings";
@@ -31,12 +33,12 @@ import { useUpdate } from "./lib/update";
 
 // `short` is what the tab says; the page and the tooltip have the full name.
 const TABS = [
-  { id: "dashboard", title: "Dashboard", short: "Dash", icon: faGauge },
-  { id: "map", title: "Map", short: "Map", icon: faMap },
-  { id: "squad", title: "Squad", short: "Squad", icon: faUserGroup },
-  { id: "beacons", title: "Beacons", short: "Beacons", icon: faBullhorn },
-  { id: "markers", title: "Markers", short: "Markers", icon: faLocationDot },
-  { id: "enemies", title: "Kill on sight", short: "KOS", icon: faCrosshairs },
+  { id: "dashboard", title: "Dashboard", short: "Dash", icon: RADAR_GLYPH },
+  { id: "map", title: "Map", short: "Map", icon: PLACE_GLYPHS.planet },
+  { id: "squad", title: "Squad", short: "Squad", icon: FLEET_GLYPH },
+  { id: "beacons", title: "Beacons", short: "Beacons", icon: SCANNERS_GLYPH },
+  { id: "markers", title: "Markers", short: "Markers", icon: PLACE_GLYPHS.point_of_interest },
+  { id: "enemies", title: "Kill on sight", short: "KOS", icon: PLACE_GLYPHS.nav_point },
 ] as const;
 const SETTINGS = [
   { id: "sync", title: "Fleetyards sync", icon: faArrowsRotate },
@@ -115,11 +117,11 @@ onUnmounted(() => unlisten.forEach((u) => u()));
     <nav class="tabs" aria-label="Pages">
       <div class="tabs__brand"><img :src="logo" alt="Fleetyards Overlay" /></div>
       <button v-for="p in TABS" :key="p.id" class="tab" :class="{ on: page === p.id }" :aria-current="page === p.id ? 'page' : undefined" :title="p.title" @click="page = p.id">
-        <FaIcon :icon="p.icon" class="tab__icon" /> {{ p.short }}
+        <DuotoneGlyph :glyph="p.icon" class="tab__icon" /> {{ p.short }}
         <span v-if="waiting[p.id]" class="dot" role="img" :aria-label="waiting[p.id]" :title="waiting[p.id]" />
       </button>
       <button class="tab tab--settings" :class="{ on: inSettings }" :aria-current="inSettings || undefined" @click="inSettings || (page = setting)">
-        <FaIcon :icon="faGear" class="tab__icon" /> Settings
+        <DuotoneGlyph :glyph="CONTROLLER_GLYPH" class="tab__icon" /> Settings
         <span v-if="settingsWaiting" class="dot" role="img" :aria-label="settingsWaiting" :title="settingsWaiting" />
       </button>
     </nav>
@@ -222,7 +224,7 @@ html.app-window body { background: var(--color-background); }
 .tab.on::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px; background: var(--color-primary); border-radius: 3px 3px 0 0; }
 .tab:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -3px; }
 .tab--settings { margin-left: auto; }
-.tab__icon { width: 16px; color: var(--color-gray-light); }
+.tab__icon { font-size: 18px; }
 .tab.on .tab__icon { color: var(--color-primary-tint); }
 @media (max-width: 900px) {
   .tab { padding: 0 10px; }

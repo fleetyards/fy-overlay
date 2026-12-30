@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { faMicrochip, faRocket, faShieldHalved } from "@fortawesome/free-solid-svg-icons";
-import FaIcon from "./FaIcon.vue";
+import DuotoneGlyph from "./DuotoneGlyph.vue";
 import { describe, type Item } from "../lib/data";
+import { ARMOR_GLYPH, COMPUTERS_GLYPH, SHIP_GLYPH } from "../lib/glyphs";
 
 // One result row, as fleetyards.net's search popover shows it
 // (frontend/components/Home/Search/ResultLabel): the angled render as a
@@ -13,8 +13,8 @@ const failed = ref(false);
 watch(() => props.item, () => (failed.value = false));
 
 const image = computed(() => (failed.value ? undefined : props.item.thumb ?? props.item.image));
-const icon = computed(() =>
-  props.item.kind === "model" ? faRocket : props.item.kind === "component" ? faMicrochip : faShieldHalved,
+const glyph = computed(() =>
+  props.item.kind === "model" ? SHIP_GLYPH : props.item.kind === "component" ? COMPUTERS_GLYPH : ARMOR_GLYPH,
 );
 
 const nameParts = computed(() => {
@@ -41,7 +41,7 @@ const detail = computed(() => {
     <span v-if="image" class="result-label__thumb" aria-hidden="true">
       <img :src="image" alt="" loading="lazy" referrerpolicy="no-referrer" @error="failed = true" />
     </span>
-    <span v-else class="result-label__icon" aria-hidden="true"><FaIcon :icon="icon" /></span>
+    <span v-else class="result-label__icon" aria-hidden="true"><DuotoneGlyph :glyph="glyph" /></span>
     <span class="result-label__text">
       <span class="result-label__name">
         <template v-for="(part, i) in nameParts" :key="i">

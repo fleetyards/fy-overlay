@@ -6,10 +6,12 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watc
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { faArrowUpRightFromSquare, faCircleUser, faExpand, faLocationCrosshairs, faLocationDot, faThumbtack, faUsers } from "@fortawesome/free-solid-svg-icons";
+import DuotoneGlyph from "./components/DuotoneGlyph.vue";
 import FaIcon from "./components/FaIcon.vue";
 import StarmapView, { type Line, type Pin } from "./components/StarmapView.vue";
 import logo from "./assets/logo.png";
 import { kindOf as beaconKind, placeName, useBeacons, type Beacon } from "./lib/beacons";
+import { OTHER_PLACE_GLYPH, PLACE_GLYPHS } from "./lib/glyphs";
 import { popOut, useEvent, useLive } from "./lib/live";
 import { distance, kindOf, useMarkers, type Marker } from "./lib/markers";
 import { memberView, type SquadStatus } from "./lib/squad";
@@ -276,7 +278,7 @@ onUnmounted(() => {
           <input v-model="query" class="text" placeholder="Find a place" aria-label="Find a place" spellcheck="false" autocomplete="off" />
           <ul v-if="query.trim().length > 1">
             <li v-for="i in found" :key="i.id">
-              <button type="button" @click="go(i)"><b>{{ i.name }}</b><small>{{ [kindTitle(i.kind), i.body?.name].filter(Boolean).join(" · ") }}</small></button>
+              <button type="button" @click="go(i)"><DuotoneGlyph :glyph="PLACE_GLYPHS[i.kind] ?? OTHER_PLACE_GLYPH" class="find__icon" /><b>{{ i.name }}</b><small>{{ [kindTitle(i.kind), i.body?.name].filter(Boolean).join(" · ") }}</small></button>
             </li>
             <li v-if="!found.length" class="find__none">Nothing in {{ systemName }} has that name.</li>
           </ul>
@@ -348,6 +350,9 @@ onUnmounted(() => {
 .find li button:hover, button.line:hover:not(:disabled) { background: rgb(122 130 136 / 0.16); }
 button.line:disabled { cursor: default; }
 .find b { font-weight: 600; }
+.find li button { grid-template-columns: 20px minmax(0, 1fr); column-gap: 9px; }
+.find li button > .find__icon { grid-row: span 2; align-self: center; justify-self: center; overflow: visible; font-size: 18px; color: var(--color-text); }
+.find small { grid-column: 2; }
 .find li button > *, .line > span, .line > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 small { font-size: 0.75rem; color: var(--color-text-dim); }
 .card { padding: 10px 12px; background: rgb(18 20 23 / 0.95); border: 1px solid var(--color-edge-soft); border-radius: var(--radius-control); }
