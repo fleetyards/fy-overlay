@@ -25,8 +25,9 @@ import SyncPanel from "./components/SyncPanel.vue";
 import UpdatePanel from "./components/UpdatePanel.vue";
 import { useBeacons } from "./lib/beacons";
 import { CONTROLLER_GLYPH, FLEET_GLYPH, PLACE_GLYPHS, RADAR_GLYPH, SCANNERS_GLYPH } from "./lib/glyphs";
-import type { LivePage } from "./lib/live";
+import { popOut, type LivePage } from "./lib/live";
 import { openUrl } from "./lib/open";
+import { dashboardHasOtherScreen } from "./lib/screens";
 import { LINUX, type AppSettings } from "./lib/settings";
 import { useSync } from "./lib/sync";
 import { useUpdate } from "./lib/update";
@@ -106,6 +107,11 @@ onMounted(async () => {
   unlisten.push(await listen<string>("open-page", (e) => (page.value = known(e.payload))));
   unlisten.push(await listen<AppSettings>("settings", (e) => (settings.value = e.payload)));
   unlisten.push(await listen<string[]>("popouts", (e) => (popouts.value = e.payload)));
+  // The game starts and the player wants the dashboard. A window of its own would cover this one, which has it too.
+  unlisten.push(await listen("dashboard-with-game", async () => {
+    if (await dashboardHasOtherScreen()) await popOut("dashboard", false).catch((e) => console.error("[dashboard]", e));
+    else page.value = "dashboard";
+  }));
   popouts.value = await invoke<string[]>("popouts");
   settings.value = await invoke<AppSettings>("app_settings");
 });

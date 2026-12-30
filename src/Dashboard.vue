@@ -19,6 +19,7 @@ import { FOOT_TILES, PANELS, PRESETS, TILES, VIEWS, defaultBoard, presetBoard, r
 import { useContracts } from "./lib/contracts";
 import { popOut, useLive } from "./lib/live";
 import { SCENES, sampleFleets, sampleSnapshot, type Scene } from "./lib/sample";
+import { DASHBOARD_SCREEN, loadScreens, type Screen } from "./lib/screens";
 import { level, pulseLevel, shieldLevel, shipLabel, worse } from "./lib/ship";
 import {
   connection,
@@ -71,22 +72,18 @@ function edit() {
   scene.value = snap.value?.sections.actor && !snap.value.sections.vehicle?.state ? "foot" : "ship";
   now.value = Date.now();
   editing.value = true;
-  void loadScreens();
+  void findScreens();
 }
 function cancelEdit() {
   board.value = readBoard(before);
   editing.value = false;
 }
 // The screen the dashboard fills, kept for the next time it opens; null: a window.
-interface Screen { id: string; width: number; height: number; scale: number; primary: boolean; edge: "wide" | "tall" | null }
-const SCREEN = "fy-overlay.dashboard-screen";
 const screens = ref<Screen[]>([]);
 const fullScreen = ref<string | null>(null);
 const screenError = ref<string | null>(null);
 const screenName = (s: Screen, i: number) => `${s.edge ? "Xeneon Edge" : `Screen ${i + 1}`} · ${s.width}×${s.height}${s.primary ? ", main" : ""}`;
-async function loadScreens() {
-  screens.value = await invoke<Screen[]>("dashboard_screens").catch(() => []);
-}
+const findScreens = async () => (screens.value = await loadScreens());
 async function fill(screen: string | null) {
   screenError.value = null;
   try {
@@ -99,8 +96,8 @@ async function fill(screen: string | null) {
 }
 function keepScreen(screen: string | null) {
   try {
-    if (screen) localStorage.setItem(SCREEN, screen);
-    else localStorage.removeItem(SCREEN);
+    if (screen) localStorage.setItem(DASHBOARD_SCREEN, screen);
+    else localStorage.removeItem(DASHBOARD_SCREEN);
   } catch {
     /* then it lasts until the window closes */
   }
@@ -118,11 +115,11 @@ const OFFER = "fy-overlay.dashboard-edge-declined";
 const offer = ref<Preset | null>(null);
 async function offerEdge() {
   try {
-    if ([LAYOUT, SCREEN, OFFER].some((key) => localStorage.getItem(key) !== null)) return;
+    if ([LAYOUT, DASHBOARD_SCREEN, OFFER].some((key) => localStorage.getItem(key) !== null)) return;
   } catch {
     return; // The answer couldn't be kept either.
   }
-  await loadScreens();
+  await findScreens();
   const shape = screens.value.find((s) => s.edge)?.edge;
   offer.value = PRESETS.find((p) => p.shape === shape)?.id ?? null;
 }
@@ -140,7 +137,7 @@ watch([board, fullScreen], () => (offer.value = null), { deep: true });
 /** The preset's layout, sized for a screen of its shape; full screen on one if there is one. */
 async function applyPreset(id: Preset) {
   const shape = PRESETS.find((p) => p.id === id)!.shape;
-  await loadScreens();
+  await findScreens();
   const edge = screens.value.find((s) => s.edge === shape);
   board.value = presetBoard(id, edge ? edge.height / edge.scale : shape === "wide" ? 720 : 2560);
   if (props.page) {
@@ -448,12 +445,12 @@ onMounted(async () => {
   // Back on the screen it filled last time, if that is still connected.
   let saved: string | null = null;
   try {
-    saved = localStorage.getItem(SCREEN);
+    saved = localStorage.getItem(DASHBOARD_SCREEN);
   } catch {
     /* none */
   }
   if (saved) {
-    await loadScreens();
+    await findScreens();
     if (screens.value.some((s) => s.id === saved)) await fill(saved);
   } else await offerEdge();
 });

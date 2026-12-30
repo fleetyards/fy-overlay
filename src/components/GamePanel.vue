@@ -70,7 +70,7 @@ async function openWithGame(on: boolean) {
     </ol>
 
     <h2>On a second screen</h2>
-    <SettingRow v-if="settings" title="Open the dashboard with the game" hint="In a window of its own, on the screen it filled last. The game keeps the focus." :on="settings.dashboardWithGame" @change="openWithGame" />
+    <SettingRow v-if="settings" title="Open the dashboard with the game" hint="On the screen it filled last, or in this window if that is open there. The game keeps the focus." :on="settings.dashboardWithGame" @change="openWithGame" />
     <p v-if="settingError" class="warn" role="alert">{{ settingError }}</p>
   </section>
 </template>
