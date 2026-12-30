@@ -116,12 +116,13 @@ async function confirmRemove(enemy: Enemy) {
 .hint { font-size: 0.875rem; }
 .sync { display: flex; align-items: center; gap: 10px; }
 .sync.warn { color: var(--color-warning); }
-.add { display: flex; gap: 8px; margin-bottom: 10px; }
+.add { display: flex; gap: 8px; max-width: 760px; margin-bottom: 10px; }
 .add__name { width: 200px; }
 .add__note { flex: 1; min-width: 0; }
 .head { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 6px; }
 .head__filter { width: 220px; }
 ul { margin: 0; padding: 0; list-style: none; }
+@media (min-width: 1200px) { ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); column-gap: 40px; } }
 li { display: flex; align-items: center; gap: 10px; min-height: 42px; border-top: 1px solid var(--color-edge-faint); }
 .name { flex: none; width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--color-lifted); user-select: text; }
 .note { flex: 1; min-width: 0; }

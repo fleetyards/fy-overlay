@@ -167,6 +167,16 @@ itself** in their options makes them turn. On a touch screen, two fingers zoom t
 
 On an Edge, the tabs, buttons and other things to tap are larger in every tab, to fit a finger.
 
+In a wide window, **Squad**, **Beacons**, **Markers** and **KOS** use the full width too: their lists stand beside the settings and forms, in several columns if there is room.
+
+![The Beacons tab on a Xeneon Edge](docs/images/edge-beacons.png)
+
+![The Squad tab on a Xeneon Edge](docs/images/edge-squad.png)
+
+![The Markers tab on a Xeneon Edge](docs/images/edge-markers.png)
+
+![The KOS tab on a Xeneon Edge](docs/images/edge-kos.png)
+
 ![The Dash tab on a Xeneon Edge](docs/images/edge.png)
 
 ![The dashboard on an upright Xeneon Edge](docs/images/dashboard-tall.png)

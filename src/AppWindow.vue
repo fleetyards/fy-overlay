@@ -163,7 +163,7 @@ onUnmounted(() => {
       <div class="nav__foot">Version {{ settings?.version }}</div>
     </nav>
 
-    <main ref="content" class="content" :class="{ 'content--full': live && !popped }">
+    <main ref="content" class="content" :class="{ 'content--full': live && !popped, 'content--wide': !live && !inSettings }">
       <h1 v-if="!live || popped">{{ title }}</h1>
       <PoppedOut v-if="popped" :page="popped" :title="title" />
       <template v-else-if="live">
@@ -297,6 +297,10 @@ html.app-window body { background: var(--color-background); }
 .content { display: block; padding: 26px 32px 32px; overflow-y: auto; border: 0; }
 .content--full { padding: 0; overflow: hidden; }
 .content:not(.content--full) > :deep(*) { max-width: 760px; }
+/* The pages with a list of their own put it beside the rest. */
+@media (min-width: 1200px) {
+  .content--wide:not(.content--full) > :deep(*) { max-width: none; }
+}
 h1 { margin: 0 0 16px; font-family: var(--display); font-size: 1.25rem; font-weight: 600; color: var(--color-lifted); }
 .legal { margin-top: 20px; max-width: 70ch; }
 </style>

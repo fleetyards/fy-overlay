@@ -89,84 +89,92 @@ const member = (b: Beacon) => {
     <template v-else-if="status">
       <p v-if="error || status.problem" class="warn" role="alert">{{ error ?? status.problem }}</p>
 
-      <div v-if="own" class="own" role="status">
-        <div class="own__head">
-          <FaIcon :icon="kindOf(own.kind).icon" class="own__icon" />
-          <strong>Your beacon: {{ kindOf(own.kind).title }}</strong>
-          <span class="sub">{{ left(own) }}</span>
+      <div class="columns">
+        <div>
+          <div v-if="own" class="own" role="status">
+            <div class="own__head">
+              <FaIcon :icon="kindOf(own.kind).icon" class="own__icon" />
+              <strong>Your beacon: {{ kindOf(own.kind).title }}</strong>
+              <span class="sub">{{ left(own) }}</span>
+            </div>
+            <p class="own__what">{{ [own.note, own.reward && money(own.reward), placeName(own.place), `to ${to(own)}`].filter(Boolean).join(" · ") }}</p>
+            <ul v-if="own.helpers.length" class="helpers">
+              <li v-for="h in own.helpers" :key="h.id">
+                <span>{{ h.username }} is on the way</span>
+                <button class="btn btn--xs btn--bare" :title="`Send ${h.username} away`" :aria-label="`Send ${h.username} away`" :disabled="busy" @click="decline(own.id, h.id)"><FaIcon :icon="faXmark" /></button>
+              </li>
+            </ul>
+            <p v-else class="own__what">Nobody is on the way yet.</p>
+            <div class="buttons">
+              <button class="btn btn--xs" :disabled="busy" @click="close(own.id, true)">I've been helped</button>
+              <button class="btn btn--xs" :disabled="busy" @click="close(own.id, false)">Cancel the beacon</button>
+            </div>
+          </div>
+
+          <form v-else class="new" @submit.prevent="submit">
+            <h2>Send a beacon</h2>
+            <div class="kinds" role="radiogroup" aria-label="What you need">
+              <button v-for="(k, id) in KINDS" :key="id" type="button" class="btn btn--xs" :class="{ active: form.kind === id }" role="radio" :aria-checked="form.kind === id" @click="form.kind = String(id)"><FaIcon :icon="k.icon" /> {{ k.title }}</button>
+            </div>
+            <div class="fields">
+              <label class="entry entry--note"><span>Note</span><input v-model="form.note" class="text" maxlength="200" placeholder="What happened, what to bring" autocomplete="off" /></label>
+              <label class="entry"><span>Reward in aUEC</span><input v-model="form.reward" class="text" type="number" min="0" max="1000000000" step="1" placeholder="None" /></label>
+              <label class="entry entry--helpers"><span>Helpers</span><input v-model="form.helpers" class="text" type="number" min="1" max="20" step="1" required /></label>
+            </div>
+            <fieldset class="checks">
+              <legend>Who gets it</legend>
+              <label :class="{ off: !inSquad }"><input v-model="form.squad" type="checkbox" :disabled="!inSquad" /> My squad<small v-if="!inSquad"> (you're in none)</small></label>
+              <label :class="{ off: !friends }"><input v-model="form.friends" type="checkbox" :disabled="!friends" /> My friends<small>{{ friends ? ` (${friends})` : " (none on Fleetyards yet)" }}</small></label>
+              <label v-for="f in fleets" :key="f.id"><input v-model="form.fleetIds" type="checkbox" :value="f.id" /> {{ f.name }}</label>
+            </fieldset>
+            <fieldset class="checks">
+              <legend>What it says about where you are</legend>
+              <label><input v-model="form.place" type="checkbox" /> The place<small>{{ here?.place ? `: ${here.place}` : " (the game doesn't say right now)" }}</small></label>
+              <label :class="{ off: !here?.fixAt || !form.place }">
+                <input v-model="form.exact" type="checkbox" :disabled="!here?.fixAt || !form.place" /> My exact position, only for helpers<small v-if="fixAge">: located {{ fixAge }}</small>
+              </label>
+              <button v-if="marks?.state === 'waiting'" type="button" class="btn btn--xs active" @click="invoke('markers_stop_waiting')">Type /showlocation into the chat… Cancel</button>
+              <button v-else type="button" class="btn btn--xs" title="Then type /showlocation into the game's chat within 2 minutes" @click="wait(false)">{{ fixAge ? "Locate me again" : "Locate me" }}</button>
+            </fieldset>
+            <div class="buttons">
+              <button class="btn btn--xs send" type="submit" :disabled="busy || !reaches">Send the beacon</button>
+              <span class="sub">{{ reaches ? "Ends by itself after an hour. A reward is paid between you in game." : "Choose who gets it first." }}</span>
+            </div>
+          </form>
         </div>
-        <p class="own__what">{{ [own.note, own.reward && money(own.reward), placeName(own.place), `to ${to(own)}`].filter(Boolean).join(" · ") }}</p>
-        <ul v-if="own.helpers.length" class="helpers">
-          <li v-for="h in own.helpers" :key="h.id">
-            <span>{{ h.username }} is on the way</span>
-            <button class="btn btn--xs btn--bare" :title="`Send ${h.username} away`" :aria-label="`Send ${h.username} away`" :disabled="busy" @click="decline(own.id, h.id)"><FaIcon :icon="faXmark" /></button>
-          </li>
-        </ul>
-        <p v-else class="own__what">Nobody is on the way yet.</p>
-        <div class="buttons">
-          <button class="btn btn--xs" :disabled="busy" @click="close(own.id, true)">I've been helped</button>
-          <button class="btn btn--xs" :disabled="busy" @click="close(own.id, false)">Cancel the beacon</button>
+
+        <div>
+          <h2>Open beacons</h2>
+          <ul v-if="others.length" class="list">
+            <li v-for="b in others" :key="b.id" :class="{ on: b.helping }">
+              <FaIcon :icon="kindOf(b.kind).icon" class="list__icon" />
+              <div class="list__what">
+                <span class="list__title"><strong>{{ b.user.username }}</strong> {{ kindOf(b.kind).needs }}<b v-if="b.reward" class="reward">{{ money(b.reward) }}</b></span>
+                <span v-if="b.note" class="list__note">{{ b.note }}</span>
+                <span class="sub">
+                  <template v-if="placeName(b.place)"><FaIcon :icon="faLocationDot" /> {{ placeName(b.place) }} · </template>{{ to(b) }} · {{ left(b) }}<template v-if="member(b) && !member(b)!.quiet"> · {{ member(b)!.state.text }}</template><template v-if="elsewhere(b)"> · on another server</template>
+                </span>
+                <span v-if="b.helperCount" class="sub">On the way: {{ coming(b) }}</span>
+              </div>
+              <button v-if="b.helping" class="btn btn--xs" :disabled="busy" @click="withdraw(b.id)">I can't come</button>
+              <span v-else-if="b.declined" class="sub">Doesn't need you</span>
+              <span v-else-if="full(b)" class="sub">Enough helpers</span>
+              <button v-else class="btn btn--xs go" :disabled="busy" @click="respond(b.id)">I'm on my way</button>
+            </li>
+          </ul>
+          <p v-else class="sub none">Nobody needs help right now.</p>
+        </div>
+
+        <div>
+          <h2>Hear about</h2>
+          <HotkeyRow action="beacon" title="Beacon key" hint="In game: answers a new beacon while the HUD shows it, for 30 seconds. Otherwise opens this page." />
+          <SettingRow title="Kinds" hint="Tell me about new beacons for these, on the HUD, or as a notification without it">
+            <div class="kinds kinds--mute">
+              <button v-for="(k, id) in KINDS" :key="id" class="btn btn--xs" :class="{ active: !status.muted.includes(String(id)) }" :aria-pressed="!status.muted.includes(String(id))" :title="k.title" :aria-label="k.title" @click="mute(String(id), !status.muted.includes(String(id)))"><FaIcon :icon="k.icon" /></button>
+            </div>
+          </SettingRow>
         </div>
       </div>
-
-      <form v-else class="new" @submit.prevent="submit">
-        <h2>Send a beacon</h2>
-        <div class="kinds" role="radiogroup" aria-label="What you need">
-          <button v-for="(k, id) in KINDS" :key="id" type="button" class="btn btn--xs" :class="{ active: form.kind === id }" role="radio" :aria-checked="form.kind === id" @click="form.kind = String(id)"><FaIcon :icon="k.icon" /> {{ k.title }}</button>
-        </div>
-        <div class="fields">
-          <label class="entry entry--note"><span>Note</span><input v-model="form.note" class="text" maxlength="200" placeholder="What happened, what to bring" autocomplete="off" /></label>
-          <label class="entry"><span>Reward in aUEC</span><input v-model="form.reward" class="text" type="number" min="0" max="1000000000" step="1" placeholder="None" /></label>
-          <label class="entry entry--helpers"><span>Helpers</span><input v-model="form.helpers" class="text" type="number" min="1" max="20" step="1" required /></label>
-        </div>
-        <fieldset class="checks">
-          <legend>Who gets it</legend>
-          <label :class="{ off: !inSquad }"><input v-model="form.squad" type="checkbox" :disabled="!inSquad" /> My squad<small v-if="!inSquad"> (you're in none)</small></label>
-          <label :class="{ off: !friends }"><input v-model="form.friends" type="checkbox" :disabled="!friends" /> My friends<small>{{ friends ? ` (${friends})` : " (none on Fleetyards yet)" }}</small></label>
-          <label v-for="f in fleets" :key="f.id"><input v-model="form.fleetIds" type="checkbox" :value="f.id" /> {{ f.name }}</label>
-        </fieldset>
-        <fieldset class="checks">
-          <legend>What it says about where you are</legend>
-          <label><input v-model="form.place" type="checkbox" /> The place<small>{{ here?.place ? `: ${here.place}` : " (the game doesn't say right now)" }}</small></label>
-          <label :class="{ off: !here?.fixAt || !form.place }">
-            <input v-model="form.exact" type="checkbox" :disabled="!here?.fixAt || !form.place" /> My exact position, only for helpers<small v-if="fixAge">: located {{ fixAge }}</small>
-          </label>
-          <button v-if="marks?.state === 'waiting'" type="button" class="btn btn--xs active" @click="invoke('markers_stop_waiting')">Type /showlocation into the chat… Cancel</button>
-          <button v-else type="button" class="btn btn--xs" title="Then type /showlocation into the game's chat within 2 minutes" @click="wait(false)">{{ fixAge ? "Locate me again" : "Locate me" }}</button>
-        </fieldset>
-        <div class="buttons">
-          <button class="btn btn--xs send" type="submit" :disabled="busy || !reaches">Send the beacon</button>
-          <span class="sub">{{ reaches ? "Ends by itself after an hour. A reward is paid between you in game." : "Choose who gets it first." }}</span>
-        </div>
-      </form>
-
-      <h2>Open beacons</h2>
-      <ul v-if="others.length" class="list">
-        <li v-for="b in others" :key="b.id" :class="{ on: b.helping }">
-          <FaIcon :icon="kindOf(b.kind).icon" class="list__icon" />
-          <div class="list__what">
-            <span class="list__title"><strong>{{ b.user.username }}</strong> {{ kindOf(b.kind).needs }}<b v-if="b.reward" class="reward">{{ money(b.reward) }}</b></span>
-            <span v-if="b.note" class="list__note">{{ b.note }}</span>
-            <span class="sub">
-              <template v-if="placeName(b.place)"><FaIcon :icon="faLocationDot" /> {{ placeName(b.place) }} · </template>{{ to(b) }} · {{ left(b) }}<template v-if="member(b) && !member(b)!.quiet"> · {{ member(b)!.state.text }}</template><template v-if="elsewhere(b)"> · on another server</template>
-            </span>
-            <span v-if="b.helperCount" class="sub">On the way: {{ coming(b) }}</span>
-          </div>
-          <button v-if="b.helping" class="btn btn--xs" :disabled="busy" @click="withdraw(b.id)">I can't come</button>
-          <span v-else-if="b.declined" class="sub">Doesn't need you</span>
-          <span v-else-if="full(b)" class="sub">Enough helpers</span>
-          <button v-else class="btn btn--xs go" :disabled="busy" @click="respond(b.id)">I'm on my way</button>
-        </li>
-      </ul>
-      <p v-else class="sub none">Nobody needs help right now.</p>
-
-      <h2>Hear about</h2>
-      <HotkeyRow action="beacon" title="Beacon key" hint="In game: answers a new beacon while the HUD shows it, for 30 seconds. Otherwise opens this page." />
-      <SettingRow title="Kinds" hint="Tell me about new beacons for these, on the HUD, or as a notification without it">
-        <div class="kinds kinds--mute">
-          <button v-for="(k, id) in KINDS" :key="id" class="btn btn--xs" :class="{ active: !status.muted.includes(String(id)) }" :aria-pressed="!status.muted.includes(String(id))" :title="k.title" :aria-label="k.title" @click="mute(String(id), !status.muted.includes(String(id)))"><FaIcon :icon="k.icon" /></button>
-        </div>
-      </SettingRow>
     </template>
   </section>
 </template>
@@ -175,6 +183,17 @@ const member = (b: Beacon) => {
 .beacons { min-width: 0; }
 .beacons p { margin: 0 0 10px; }
 h2 { margin: 24px 0 10px; font-size: 1rem; font-weight: 600; color: var(--color-lifted); }
+/* Side by side where there is room: the form, then what is open and what to hear about under or beside it. */
+@media (min-width: 1200px) {
+  .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; align-items: start; }
+  .columns > :first-child { grid-row: span 2; }
+  .columns > :nth-child(2) h2 { margin-top: 0; }
+}
+@media (min-width: 1900px) {
+  .columns { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .columns > :first-child { grid-row: auto; }
+  .columns h2 { margin-top: 0; }
+}
 .ask { display: flex; align-items: center; gap: 10px; font-size: 0.875rem; }
 .new { padding: 14px 16px; background: color-mix(in srgb, var(--color-surface) 44%, transparent); border: 1px solid var(--color-edge-faint); border-radius: var(--radius-control); }
 .new h2 { margin-top: 0; }
