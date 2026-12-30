@@ -4,10 +4,24 @@
 // A panel has a column and a width in twelfths, and falls up until it meets the
 // ones before it in the list. So a panel that grows pushes others down, never
 // sideways.
+//
+// A board that fits the screen gives every panel a share of its height instead,
+// so nothing has to scroll.
 
 export const COLUMNS = 12;
 export const GAP = 21;
 export const MIN_HEIGHT = 110;
+/** The heights of a board that fits the screen, in twelfths of it. The low ones are for an upright screen. */
+export const SLOTS = [
+  { share: 2, title: "Sixth" },
+  { share: 3, title: "Quarter" },
+  { share: 4, title: "Third" },
+  { share: 6, title: "Half" },
+  { share: 8, title: "Two thirds" },
+  { share: 12, title: "Full" },
+] as const;
+const SHARES = 12;
+export const slotsFor = (height: number) => SLOTS.filter((s) => height > 1400 || s.share >= 4);
 const MIN_WIDTH = 220;
 
 export const TILES = ["Speed", "Altitude", "Vertical", "Heading", "G-force", "Mode"];
@@ -62,6 +76,8 @@ export interface Cell {
   w: number;
   /** In pixels; null is as high as the content. */
   h: number | null;
+  /** Its height on a board that fits the screen, one of [`SLOTS`]. */
+  share: number;
   hidden: boolean;
   /** Without a heading and a background. */
   bare: boolean;
@@ -74,6 +90,8 @@ export interface Cell {
 }
 
 export interface Board {
+  /** Fills the height of the screen, by the panels' shares. */
+  fit: boolean;
   tilesOff: string[];
   cells: Cell[];
 }
@@ -83,15 +101,18 @@ export interface Box { x: number; w: number; y: number; h: number }
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const whole = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : fallback);
 
+const TALL: readonly PanelId[] = ["holo", "body", "ship", "you", "contract"];
+
 export const defaultBoard = (): Board => ({
+  fit: false,
   tilesOff: [],
-  cells: PANELS.map(({ id, x }) => ({ id, x, w: 4, h: null, hidden: isView(id), bare: false, view: null, spin: false, off: [] })),
+  cells: PANELS.map(({ id, x }) => ({ id, x, w: 4, h: null, share: TALL.includes(id) ? 6 : 4, hidden: isView(id), bare: false, view: null, spin: false, off: [] })),
 });
 
 /** A saved layout. What it doesn't know, such as a panel added since, is as in the default one. */
 export function readBoard(json: string | null): Board {
   const board = defaultBoard();
-  let saved: { tilesOff?: unknown; cells?: unknown } | null = null;
+  let saved: { fit?: unknown; tilesOff?: unknown; cells?: unknown } | null = null;
   try {
     saved = JSON.parse(json ?? "null");
   } catch {
@@ -109,6 +130,7 @@ export function readBoard(json: string | null): Board {
       w,
       x: clamp(whole(c.x, panel.x), 0, COLUMNS - w),
       h: typeof c.h === "number" ? Math.max(MIN_HEIGHT, whole(c.h, MIN_HEIGHT)) : null,
+      share: SLOTS.find((s) => s.share === c.share)?.share ?? board.cells.find((o) => o.id === panel.id)!.share,
       hidden: c.hidden === true,
       bare: c.bare === true && isPicture(panel.id),
       view: (panel.id === "holo" && VIEWS.find((v) => v.view === c.view)?.view) || null,
@@ -116,7 +138,7 @@ export function readBoard(json: string | null): Board {
       off: known(c.off, panel.items),
     });
   }
-  return { tilesOff: known(saved.tilesOff, [...TILES, ...FOOT_TILES]), cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
+  return { fit: saved.fit === true, tilesOff: known(saved.tilesOff, [...TILES, ...FOOT_TILES]), cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
 }
 
 /** Layouts made for one screen, picked in the customize bar. */
@@ -126,53 +148,48 @@ export const PRESETS = [
 ] as const;
 export type Preset = (typeof PRESETS)[number]["id"];
 
-/** Above the panels: the heading, the metrics row and the margins, in a wide window. */
-const CHROME = 186;
-
 /**
- * A layout for a CORSAIR Xeneon Edge, 2560×720. `height` is the screen's, in
- * CSS pixels. Wide, every panel stands in one row the height of the screen, the
- * hologram or the body on the left; on foot the ship's columns drop out and the
- * rest share the width. Tall, the hologram or the body is on top and the rest
- * fall into two columns under it.
+ * A layout for a CORSAIR Xeneon Edge, 2560×720, that fills it without scrolling.
+ * Wide, six columns stand side by side, the hologram or the body on the left; on
+ * foot the ship's columns drop out and the rest share the width. Tall, the
+ * hologram or the body is on top and the rest stand in two columns under it.
  */
-export function presetBoard(preset: Preset, height: number): Board {
+export function presetBoard(preset: Preset): Board {
   const board = defaultBoard();
-  const fill = Math.max(MIN_HEIGHT, Math.round(height - CHROME));
-  const layout: [PanelId, number, number, number | null][] =
+  const layout: [PanelId, number, number, number][] =
     preset === "edge-wide"
       ? [
-          ["holo", 0, 3, fill],
-          ["body", 0, 3, fill],
-          ["ship", 3, 2, null],
-          ["power", 3, 2, null],
-          ["weapons", 5, 2, null],
-          ["quantum", 5, 2, null],
-          ["fuel", 5, 2, null],
-          ["pulse", 7, 2, null],
-          ["location", 7, 2, null],
-          ["you", 9, 3, null],
-          ["contract", 9, 3, null],
-          ["fleet-contracts", 9, 3, null],
+          ["holo", 0, 2, 12],
+          ["body", 0, 2, 12],
+          ["ship", 2, 2, 8],
+          ["power", 2, 2, 4],
+          ["quantum", 4, 2, 4],
+          ["fuel", 4, 2, 4],
+          ["weapons", 4, 2, 4],
+          ["pulse", 6, 2, 6],
+          ["location", 6, 2, 6],
+          ["you", 8, 2, 6],
+          ["fleet-contracts", 8, 2, 6],
+          ["contract", 10, 2, 12],
         ]
       : [
-          ["holo", 0, 12, 960],
-          ["body", 0, 12, 1100],
-          ["ship", 0, 6, null],
-          ["power", 0, 6, null],
-          ["weapons", 0, 6, null],
-          ["pulse", 0, 6, null],
-          ["quantum", 6, 6, null],
-          ["fuel", 6, 6, null],
-          ["you", 6, 6, null],
-          ["location", 6, 6, null],
-          ["contract", 6, 6, null],
-          ["fleet-contracts", 0, 6, null],
+          ["holo", 0, 12, 6],
+          ["body", 0, 12, 6],
+          ["ship", 0, 6, 2],
+          ["power", 0, 6, 2],
+          ["weapons", 0, 6, 2],
+          ["pulse", 0, 6, 2],
+          ["location", 0, 6, 2],
+          ["you", 6, 6, 3],
+          ["quantum", 6, 6, 2],
+          ["fuel", 6, 6, 2],
+          ["contract", 6, 6, 3],
+          ["fleet-contracts", 6, 6, 2],
         ];
-  const cells: Cell[] = layout.map(([id, x, w, h]) => ({ ...board.cells.find((c) => c.id === id)!, x, w, h }));
+  const cells: Cell[] = layout.map(([id, x, w, share]) => ({ ...board.cells.find((c) => c.id === id)!, x, w, share }));
   // Performance and the ship's pictures stay hidden, last.
   const rest = board.cells.filter((c) => !cells.some((o) => o.id === c.id)).map((c) => ({ ...c, hidden: true }));
-  return { tilesOff: [], cells: [...cells, ...rest] };
+  return { fit: true, tilesOff: [], cells: [...cells, ...rest] };
 }
 
 export type Size = "wide" | "medium" | "narrow";
@@ -214,16 +231,45 @@ export function place(cells: Cell[], height: (c: Cell) => number): Map<PanelId, 
   return boxes;
 }
 
+/**
+ * The same on a board that fits the screen, `height` high. The panels over and
+ * under each other share it: more than fits makes them all lower, and one that
+ * isn't `there` right now leaves its share to the others. Lower than
+ * [`MIN_HEIGHT`] none gets, and the board scrolls after all.
+ */
+export function placeSlots(cells: Cell[], height: number, there: (c: Cell) => boolean): Map<PanelId, Box> {
+  // The hologram and the body take turns in one place.
+  const twin = (c: Cell) => isHolo(c.id) && !there(c) && cells.some((o) => o !== c && isHolo(o.id) && there(o));
+  const all = cells.filter((c) => !twin(c));
+  /** The longest pile of shares over or under a cell. */
+  const pile = (c: Cell, among: Cell[], by: -1 | 1): number => {
+    const next = by < 0 ? among.slice(0, among.indexOf(c)) : among.slice(among.indexOf(c) + 1);
+    return next.reduce((most, o) => (meet(o, c) ? Math.max(most, o.share + pile(o, among, by)) : most), 0);
+  };
+  const present = all.filter(there);
+  const unit = (height + GAP) / SHARES;
+  const bottom = new Array<number>(COLUMNS).fill(0);
+  const boxes = new Map<PanelId, Box>();
+  for (const c of present) {
+    const y = Math.max(...bottom.slice(c.x, c.x + c.w));
+    const end = Math.min(SHARES, pile(c, all, -1) + c.share + pile(c, all, 1)) * unit;
+    const h = Math.max(MIN_HEIGHT, Math.round(((end - y) * c.share) / (c.share + pile(c, present, 1))) - GAP);
+    bottom.fill(y + h + GAP, c.x, c.x + c.w);
+    boxes.set(c.id, { x: c.x, w: c.w, y, h });
+  }
+  return boxes;
+}
+
 const meet = (a: { x: number; w: number }, b: { x: number; w: number }) => a.x < b.x + b.w && b.x < a.x + a.w;
 
 /** Puts a cell where it was dropped: before the first one in its way whose middle is below `top`. Only the ones on the board can be in its way. */
-export function drop(cells: Cell[], id: PanelId, x: number, top: number, height: (c: Cell) => number, onBoard: (c: Cell) => boolean): Cell[] {
+export function drop(cells: Cell[], id: PanelId, x: number, top: number, boxesOf: (cells: Cell[]) => Map<PanelId, Box>, onBoard: (c: Cell) => boolean): Cell[] {
   const old = cells.find((c) => c.id === id)!;
   const moved = { ...old, x: clamp(x, 0, COLUMNS - old.w) };
   const others = cells.filter((c) => c.id !== id);
   const shown = others.filter(onBoard);
-  const boxes = place(shown, height);
-  const inWay = shown.filter((c) => meet(c, moved));
+  const boxes = boxesOf(others);
+  const inWay = shown.filter((c) => boxes.has(c.id) && meet(c, moved));
   const next = inWay.find((c) => {
     const b = boxes.get(c.id)!;
     return top < b.y + b.h / 2;

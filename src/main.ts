@@ -13,6 +13,7 @@ import { followTheme } from "./lib/theme";
 import "./style.css";
 import "./theme.css";
 import "./edge.css";
+import "./slots.css";
 
 // One bundle, six windows: the main window ("app"), the quick search over the
 // game ("main"), the vitals HUD and its squad list, and the dashboard and the map

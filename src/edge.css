@@ -16,7 +16,7 @@ html.edge .btn--xs { padding: 0 12px; }
 html.edge button.chip { min-height: calc(var(--tap) - 8px); padding: 0 14px; font-size: 0.9375rem; }
 html.edge .text { min-height: var(--tap); font-size: 1rem; }
 
-/* As high as with small buttons: the presets count on it (CHROME in src/lib/board.ts). */
+/* As high as with small buttons: the panels need the height. */
 html.edge .board__head { height: 54px; padding-block: 0; }
 
 /* The panels' headings keep their height too, so they stay in place while customizing. */

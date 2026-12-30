@@ -5,7 +5,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, useTemplateRef, watch 
 import { faEyeSlash, faListCheck, faSquare, faUpDownLeftRight } from "@fortawesome/free-solid-svg-icons";
 import DashPanel from "./DashPanel.vue";
 import FaIcon from "./FaIcon.vue";
-import { COLUMNS, GAP, MIN_HEIGHT, PANELS, VIEWS, drop, fit, isHolo, isPicture, minColumns, place, shift, sizeOf, squeeze, type Cell, type PanelId } from "../lib/board";
+import { COLUMNS, GAP, MIN_HEIGHT, PANELS, VIEWS, drop, fit, isHolo, isPicture, minColumns, place, placeSlots, shift, sizeOf, slotsFor, squeeze, type Cell, type PanelId } from "../lib/board";
 
 export interface PanelState {
   shown: boolean;
@@ -16,11 +16,12 @@ export interface PanelState {
   meta?: string | null;
 }
 
-const props = defineProps<{ panels: Record<PanelId, PanelState>; editing: boolean }>();
+const props = defineProps<{ panels: Record<PanelId, PanelState>; editing: boolean; /** Fills the height it is given. */ fit: boolean }>();
 const cells = defineModel<Cell[]>({ required: true });
 
 const root = useTemplateRef<HTMLElement>("root");
 const width = ref(0);
+const height = ref(0);
 const heights = reactive(new Map<PanelId, number>());
 const options = ref<PanelId | null>(null);
 
@@ -38,7 +39,19 @@ const layout = computed(() => {
   const { cells: placed, columns } = arranging.value ? { cells: fitted.value, columns: COLUMNS } : squeeze(fitted.value);
   return { columns, shown: placed.filter((c) => visible(c.id)) };
 });
-const boxes = computed(() => place(layout.value.shown, heightOf));
+/** One column has too many panels over each other to fit. */
+const slots = computed(() => props.fit && sizeOf(width.value) !== "narrow");
+const slotSizes = computed(() => slotsFor(height.value));
+const boxesOf = (all: Cell[]) =>
+  slots.value
+    ? placeSlots(fit(all.filter((c) => !c.hidden), width.value), height.value, (c) => visible(c.id))
+    : place(all.filter((c) => !c.hidden && visible(c.id)), heightOf);
+const boxes = computed(() => {
+  if (!slots.value) return place(layout.value.shown, heightOf);
+  // Across as squeezed, up and down as they share the height.
+  const down = boxesOf(cells.value);
+  return new Map(layout.value.shown.map((c) => [c.id, { ...down.get(c.id)!, x: c.x, w: c.w }]));
+});
 const column = computed(() => (width.value + GAP) / layout.value.columns);
 const total = computed(() => Math.max(0, ...[...boxes.value.values()].map((b) => b.y + b.h)));
 
@@ -109,7 +122,7 @@ function startDrag(e: PointerEvent, id: PanelId) {
       const left = m.clientX - grip.x * (boxes.value.get(id)!.w * column.value - GAP) - area.left;
       const top = m.clientY - grip.y - area.top;
       dragged.value = { id, left, top };
-      cells.value = drop(cells.value, id, Math.round(left / column.value), top, heightOf, onBoard);
+      cells.value = drop(cells.value, id, Math.round(left / column.value), top, boxesOf, onBoard);
     },
     () => (dragged.value = null),
   );
@@ -120,10 +133,16 @@ function startSize(e: PointerEvent, cell: Cell) {
   e.preventDefault();
   options.value = null;
   sizing.value = cell.id;
-  const from = { x: e.clientX, y: e.clientY, w: cell.w, h: heightOf(cell) };
+  const from = { x: e.clientX, y: e.clientY, w: cell.w, h: slots.value ? (cell.share / 12) * height.value : heightOf(cell) };
   follow(
     e,
     (m) => {
+      if (slots.value) {
+        const share = ((from.h + m.clientY - from.y) / height.value) * 12;
+        const nearest = slotSizes.value.reduce((a, b) => (Math.abs(b.share - share) < Math.abs(a.share - share) ? b : a));
+        size(cell, from.w + Math.round((m.clientX - from.x) / column.value), cell.h);
+        return change(cell.id, { share: nearest.share });
+      }
       const h = Math.max(MIN_HEIGHT, Math.round(from.h + m.clientY - from.y));
       // A sideways pull leaves the height to the content.
       const tall = cell.h !== null || Math.abs(m.clientY - from.y) > 12;
@@ -154,12 +173,18 @@ function sizeKey(e: KeyboardEvent, cell: Cell) {
   if (!by) return;
   e.preventDefault();
   arranging.value = true;
+  if (slots.value && by[1]) {
+    const at = slotSizes.value.findIndex((s) => s.share >= cell.share);
+    const next = slotSizes.value[at + by[1]];
+    if (next) change(cell.id, { share: next.share });
+    return;
+  }
   size(cell, cell.w + by[0], by[1] ? Math.max(MIN_HEIGHT, heightOf(cell) + by[1] * GAP) : cell.h);
 }
 
 const watcher = new ResizeObserver((entries) => {
   for (const { target } of entries) {
-    if (target === root.value) width.value = target.clientWidth;
+    if (target === root.value) [width.value, height.value] = [target.clientWidth, target.clientHeight];
     else heights.set((target as HTMLElement).dataset.id as PanelId, (target as HTMLElement).offsetHeight);
   }
 });
@@ -168,14 +193,14 @@ const vMeasure = {
   unmounted: (el: HTMLElement) => watcher.unobserve(el),
 };
 onMounted(() => {
-  width.value = root.value!.clientWidth;
+  [width.value, height.value] = [root.value!.clientWidth, root.value!.clientHeight];
   watcher.observe(root.value!);
 });
 onUnmounted(() => watcher.disconnect());
 </script>
 
 <template>
-  <div ref="root" class="cells" :class="{ 'cells--editing': editing }" :style="{ height: `${total}px` }">
+  <div ref="root" class="cells" :class="{ 'cells--editing': editing, 'cells--fit': slots }" :style="{ height: slots ? undefined : `${total}px` }">
     <template v-if="width">
       <div v-if="dragged && boxes.get(dragged.id)" class="cells__target" :style="{ ...px(boxes.get(dragged.id)!), height: `${boxes.get(dragged.id)!.h}px` }" />
       <div
@@ -185,11 +210,11 @@ onUnmounted(() => watcher.disconnect());
         @pointerdown="startDrag($event, panel.id)"
         :data-id="panel.id"
         class="cell"
-        :class="{ 'cell--dragged': dragged?.id === panel.id, 'cell--sizing': sizing === panel.id, 'cell--open': options === panel.id }"
+        :class="{ slot: slots, 'cell--dragged': dragged?.id === panel.id, 'cell--sizing': sizing === panel.id, 'cell--open': options === panel.id }"
         :style="{
           ...px(box),
           ...(dragged?.id === panel.id && { left: `${dragged.left}px`, top: `${dragged.top}px` }),
-          height: cell.h === null ? undefined : `${cell.h}px`,
+          height: slots ? `${box.h}px` : cell.h === null ? undefined : `${cell.h}px`,
         }"
       >
         <DashPanel :title="panel.title" :meta="editing ? null : state.meta" :flush="isPicture(panel.id) && state.shown" :bare="cell.bare && (state.shown || editing)">
@@ -200,7 +225,7 @@ onUnmounted(() => watcher.disconnect());
             <button v-if="isPicture(panel.id)" class="btn btn--xs btn--bare" :class="{ active: !cell.bare }" :aria-pressed="!cell.bare" :aria-label="`Panel around ${panel.title}`" title="With or without the panel" @click="change(panel.id, { bare: !cell.bare })">
               <FaIcon :icon="faSquare" />
             </button>
-            <button v-if="panel.items.length || isHolo(panel.id)" class="btn btn--xs btn--bare" :class="{ active: options === panel.id }" :aria-expanded="options === panel.id" :aria-label="`What ${panel.title} shows`" title="What it shows" @click="options = options === panel.id ? null : panel.id">
+            <button v-if="panel.items.length || isHolo(panel.id) || slots" class="btn btn--xs btn--bare" :class="{ active: options === panel.id }" :aria-expanded="options === panel.id" :aria-label="`Options of ${panel.title}`" :title="slots ? 'Height, and what it shows' : 'What it shows'" @click="options = options === panel.id ? null : panel.id">
               <FaIcon :icon="faListCheck" />
             </button>
             <button class="btn btn--xs btn--bare" :aria-label="`Hide ${panel.title}`" title="Hide" @click="change(panel.id, { hidden: true })"><FaIcon :icon="faEyeSlash" /></button>
@@ -210,6 +235,9 @@ onUnmounted(() => watcher.disconnect());
         </DashPanel>
         <div v-if="editing && options === panel.id" class="cell__options" role="group" :aria-label="`What ${panel.title} shows`">
           <p class="cell__when">{{ panel.empty }}</p>
+          <div v-if="slots" class="cell__slots" role="group" :aria-label="`Height of ${panel.title}`">
+            <button v-for="s in slotSizes" :key="s.share" class="btn btn--xs" :class="{ active: cell.share === s.share }" :aria-pressed="cell.share === s.share" @click="change(panel.id, { share: s.share })">{{ s.title }}</button>
+          </div>
           <template v-if="panel.id === 'holo'">
             <label v-for="v in [{ view: null, title: 'Default view' }, ...VIEWS]" :key="v.title"><input type="radio" name="holo-view" :checked="cell.view === v.view" @change="change(panel.id, { view: v.view })" /> {{ v.title }}</label>
           </template>
@@ -220,9 +248,9 @@ onUnmounted(() => watcher.disconnect());
           v-if="editing"
           class="cell__corner"
           :aria-label="`Size ${panel.title} with the arrow keys`"
-          title="Pull to size. Double-click to fit the content."
+          :title="slots ? 'Pull to size' : 'Pull to size. Double-click to fit the content.'"
           @pointerdown="startSize($event, cell)"
-          @dblclick="change(panel.id, { h: null })"
+          @dblclick="slots || change(panel.id, { h: null })"
           @keydown="sizeKey($event, cell)"
           @blur="arranging = false"
         />
@@ -233,6 +261,9 @@ onUnmounted(() => watcher.disconnect());
 
 <style scoped>
 .cells { position: relative; }
+/* The rest of the page, and under the customize bar too: there the panels stand as they do without it. */
+.cells--fit { flex: 1 1 0; min-height: 0; margin-bottom: calc(-1 * var(--bar, 0px)); }
+.cell__slots { display: flex; flex-wrap: wrap; gap: 6px; }
 .cell { position: absolute; }
 .cells__target { position: absolute; background: color-mix(in srgb, var(--color-primary) 12%, transparent); border: 1px dashed var(--color-primary); border-radius: 12px; }
 
