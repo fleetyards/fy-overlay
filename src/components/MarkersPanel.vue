@@ -72,7 +72,7 @@ async function addTheirs() {
       title="Marker key"
       :hint="
         status?.types
-          ? 'In game: opens the chat, sends /showlocation for you and saves a marker. While the HUD guides you to one, it updates the way instead.'
+          ? 'In game: opens the chat, sends /showlocation for you and saves a marker. While the HUD guides you to one, it updates the way instead. Don\'t press it while you write in the chat: the message would be sent.'
           : 'In game: then type /showlocation into the chat to save a marker, or to update the way while the HUD guides you to one.'
       "
     />

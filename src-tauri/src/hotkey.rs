@@ -7,8 +7,11 @@
 //! and Alt are all bound in game (crouch, sprint, free look), so holding one
 //! for a chord already triggers the game action. Insert has no binding in
 //! Star Citizen's defaultProfile.xml. The HUD key defaults to Home, next to it.
-//! The marker keys type into the game's chat, so they have no default, and
-//! neither has the beacon key, which promises somebody help.
+//! The marker keys are below those two: End for a new marker, Delete for the
+//! ship's. The game leaves Delete free and has End, like Home, only for the
+//! advanced camera; Page Up and Page Down set the zeroing of a scope. Other
+//! programs need both keys, so the marker keys only count in game.
+//! The beacon key has no default, as it promises somebody help.
 
 use std::fs;
 use std::path::PathBuf;
@@ -88,8 +91,15 @@ impl Action {
         match self {
             Action::Search => Some(Hotkey::default()),
             Action::Hud => Some(Hotkey { vk: 0x24, label: "Home".into(), ..Hotkey::default() }),
-            Action::Mark | Action::Beacon | Action::Ship => None,
+            Action::Mark => Some(Hotkey { vk: 0x23, label: "End".into(), ..Hotkey::default() }),
+            Action::Ship => Some(Hotkey { vk: 0x2E, label: "Delete".into(), ..Hotkey::default() }),
+            Action::Beacon => None,
         }
+    }
+
+    /// The marker keys do nothing elsewhere, so other programs keep them.
+    pub(crate) fn only_in_game(self) -> bool {
+        matches!(self, Action::Mark | Action::Ship)
     }
 }
 
@@ -173,20 +183,29 @@ fn is_new_press(was_held: bool, last: u32, now: u32) -> bool {
     !was_held || now.wrapping_sub(last) > REPEAT_MS
 }
 
-/// What a key file holds: a key, or `null` for none (not the quick search).
-fn load(app: &AppHandle, action: Action) -> Option<Hotkey> {
-    let saved = settings_file(app, action).and_then(|f| fs::read_to_string(f).ok());
-    match saved.and_then(|s| serde_json::from_str::<Option<Hotkey>>(&s).ok()) {
-        Some(None) if action != Action::Search => None,
+/// What a key file holds: a key, or `null` for none. `None` without a file.
+fn load(app: &AppHandle, action: Action) -> Option<Option<Hotkey>> {
+    let saved = settings_file(app, action).and_then(|f| fs::read_to_string(f).ok())?;
+    serde_json::from_str(&saved).ok()
+}
+
+/// The keys to use: the saved ones, else the defaults the user has not given to
+/// something else. The quick search always has one.
+fn assign(saved: [Option<Option<Hotkey>>; COUNT]) -> [Option<Hotkey>; COUNT] {
+    let taken: Vec<u32> = saved.iter().flatten().flatten().map(|k| k.vk).collect();
+    let mut saved = saved.into_iter();
+    Action::ALL.map(|action| match saved.next().flatten() {
         Some(Some(key)) => Some(key),
-        _ => action.default_key(),
-    }
+        _ if action == Action::Search => action.default_key(),
+        Some(None) => None,
+        None => action.default_key().filter(|k| !taken.contains(&k.vk)),
+    })
 }
 
 /// Loads the saved hotkeys and starts listening for them.
 pub fn install(app: &AppHandle) {
-    for action in Action::ALL {
-        apply(action, load(app, action).as_ref());
+    for (action, key) in Action::ALL.into_iter().zip(assign(Action::ALL.map(|a| load(app, a)))) {
+        apply(action, key.as_ref());
     }
     let (tx, rx) = channel();
     let _ = PRESSED.set(Mutex::new(tx));
@@ -271,6 +290,16 @@ mod tests {
         assert!(matches(CTRL | SHIFT, CTRL, || true));
         // A wanted modifier that isn't held.
         assert!(!matches(SHIFT, CTRL, || true));
+    }
+
+    #[test]
+    fn a_default_gives_way_to_a_chosen_key() {
+        let vks = |saved| assign(saved).map(|k| k.map_or(0, |k| k.vk));
+        assert_eq!(vks([const { None }; COUNT]), [0x2D, 0x24, 0x23, 0, 0x2E]);
+        // End opens the HUD, and the ship marker's key was taken away.
+        let end = Hotkey { vk: 0x23, ..Hotkey::default() };
+        assert_eq!(vks([None, Some(Some(end)), None, None, Some(None)]), [0x2D, 0x23, 0, 0, 0]);
+        assert_eq!(vks([Some(None), None, None, None, None])[0], 0x2D);
     }
 
     #[test]

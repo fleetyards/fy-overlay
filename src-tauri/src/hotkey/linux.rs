@@ -151,8 +151,9 @@ fn press(x: &'static X, e: &KeyPressEvent) {
     let action = GRABBED.lock().unwrap().iter().find(|(c, _)| *c == e.detail).map(|(_, a)| *a);
     let slot = action.map(|a| &SLOTS[a.index()]);
     let was_held = slot.is_some_and(|s| s.held.load(Ordering::Relaxed));
+    let elsewhere = action.is_some_and(Action::only_in_game) && !x.game_in_front();
     let ours = slot.is_some_and(|s| {
-        !CAPTURING.load(Ordering::Relaxed) && (was_held || matches(held_mods(e.state), s.mods.load(Ordering::Relaxed), || x.game_in_front()))
+        !CAPTURING.load(Ordering::Relaxed) && (was_held || !elsewhere && matches(held_mods(e.state), s.mods.load(Ordering::Relaxed), || x.game_in_front()))
     });
     let _ = x.conn.allow_events(if ours { Allow::ASYNC_KEYBOARD } else { Allow::REPLAY_KEYBOARD }, e.time);
     let _ = x.conn.flush();
@@ -290,8 +291,13 @@ fn set(app: &AppHandle, state: &'static str, triggers: [String; COUNT], version:
     let _ = app.emit("hotkey-desktop", now);
 }
 
-/// The hotkey in the notation of the XDG shortcuts specification.
+/// The hotkey in the notation of the XDG shortcuts specification. The desktop
+/// takes it from every program, so it isn't asked for End and Delete, the
+/// marker keys' defaults.
 fn trigger(action: Action) -> Option<String> {
+    if action.only_in_game() && super::get_hotkey(Some(action)) == action.default_key() {
+        return None;
+    }
     let slot = &SLOTS[action.index()];
     let mods = slot.mods.load(Ordering::Relaxed);
     let names = [(CTRL, "CTRL+"), (SHIFT, "SHIFT+"), (ALT, "ALT+")];
