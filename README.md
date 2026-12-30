@@ -158,6 +158,10 @@ body stands on the left at the screen's full height with the rest beside it; tal
 with the rest in two columns under it. The holograms hold still until dragged; **Turn by
 itself** in their options makes them turn. On a touch screen, two fingers zoom them, and the map too.
 
+On an Edge, the tabs, buttons and other things to tap are larger in every tab, to fit a finger.
+
+![The Dash tab on a Xeneon Edge](docs/images/edge.png)
+
 ## Quick search
 
 Press **Insert** in game and type an item or ship name. You see its stats and can

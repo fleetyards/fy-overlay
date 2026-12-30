@@ -8,15 +8,18 @@ import Dashboard from "./Dashboard.vue";
 import MapWindow from "./MapWindow.vue";
 import SquadHud from "./SquadHud.vue";
 import VitalsHud from "./VitalsHud.vue";
+import { followEdge } from "./lib/edge";
 import { followTheme } from "./lib/theme";
 import "./style.css";
 import "./theme.css";
+import "./edge.css";
 
 // One bundle, six windows: the main window ("app"), the quick search over the
 // game ("main"), the vitals HUD and its squad list, and the dashboard and the map
 // when they are moved out of the main window.
 const WINDOWS: Record<string, object> = { app: AppWindow, dashboard: Dashboard, map: MapWindow, vitals: VitalsHud, squad: SquadHud };
 const { label } = getCurrentWindow();
+if (["app", "dashboard", "map"].includes(label)) followEdge();
 // First the look, so no window flashes in the default one.
 followTheme(label)
   .catch((e) => console.error("[theme]", e))

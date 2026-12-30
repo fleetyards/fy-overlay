@@ -1,0 +1,31 @@
+/* Finger-sized controls on a CORSAIR Xeneon Edge: src/lib/edge.ts sets the class and --tap. */
+html.edge .tabs { height: calc(var(--tap) + 6px); padding: 0 6px; }
+html.edge .tab { min-width: var(--tap); justify-content: center; padding: 0 20px; font-size: 1.125rem; }
+html.edge .tab__icon { font-size: 24px; }
+html.edge .tabs__brand img { width: 36px; height: 36px; }
+html.edge .nav__item { height: var(--tap); font-size: 1rem; }
+html.edge .app--settings { grid-template-columns: 250px minmax(0, 1fr); }
+/* Upright, all tabs have to share 720 pixels. */
+@media (max-width: 1100px) {
+  html.edge .tab { padding: 0 9px; font-size: 1rem; }
+  html.edge .tabs__brand { display: none; }
+}
+
+html.edge .btn { height: var(--tap); min-width: var(--tap); font-size: 1.0625rem; }
+html.edge .btn--xs { padding: 0 12px; }
+html.edge button.chip { min-height: calc(var(--tap) - 8px); padding: 0 14px; font-size: 0.9375rem; }
+html.edge .text { min-height: var(--tap); font-size: 1rem; }
+
+/* As high as with small buttons: the presets count on it (CHROME in src/lib/board.ts). */
+html.edge .board__head { height: 54px; padding-block: 0; }
+
+/* The panels' headings keep their height too, so they stay in place while customizing. */
+html.edge .dpanel__tools { margin-block: -20px; }
+html.edge .dpanel__tools .btn { height: 46px; min-width: 46px; }
+html.edge .cell__corner { width: 44px; height: 44px; }
+html.edge .cell__options label { min-height: calc(var(--tap) - 8px); font-size: 1rem; }
+html.edge .cell__options input { width: 22px; height: 22px; }
+
+html.edge .side { width: 300px; }
+html.edge .find li button,
+html.edge button.line { min-height: var(--tap); align-content: center; font-size: 0.9375rem; }
