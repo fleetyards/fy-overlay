@@ -75,7 +75,7 @@ const dragged = ref<{ id: PanelId; left: number; top: number } | null>(null);
 const sizing = ref<PanelId | null>(null);
 
 function scrollAlong(e: PointerEvent) {
-  const scroller = root.value!.closest("main")!;
+  const scroller = root.value!.closest("[data-scroll]")!;
   const { top, bottom } = scroller.getBoundingClientRect();
   if (e.clientY < top + 30) scroller.scrollTop -= 14;
   else if (e.clientY > bottom - 30) scroller.scrollTop += 14;

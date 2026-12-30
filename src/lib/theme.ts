@@ -131,9 +131,9 @@ function show(window: string) {
   paint.value = { "": token("--gauge"), warn: token("--color-warning"), bad: token("--color-danger"), tint: token("--color-primary-tint"), strong: token("--color-lifted") };
 }
 
-/** Shows the look in this window, now and after every change. The map and the telemetry inspector keep the default. */
+/** Shows the look in this window, now and after every change. The map keeps the default. */
 export async function followTheme(window: string) {
-  if (window === "map" || window === "telemetry") return;
+  if (window === "map") return;
   const take = (now: State | null) => {
     if (now) state.value = now;
     show(window);

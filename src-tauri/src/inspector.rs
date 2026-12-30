@@ -1,8 +1,8 @@
-//! The telemetry inspector: a separate window that shows everything the game's
+//! The telemetry inspector: a page of the main window that shows everything the game's
 //! telemetry stream sends, for checking what the game exposes (#6631).
 //!
-//! Frames are only converted to JSON while the window is open or a recording
-//! is running, so the inspector costs nothing otherwise. The window only reads:
+//! Frames are only converted to JSON while the page is open or a recording
+//! is running, so the inspector costs nothing otherwise. The page only reads:
 //! it never triggers game actions.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -17,12 +17,13 @@ use prost::Message;
 use prost_reflect::{DescriptorPool, DynamicMessage, SerializeOptions};
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::session::Output;
 use crate::telemetry::{pb, TelemetryStatus};
+use crate::window;
 
-pub const WINDOW: &str = "telemetry";
+pub const PAGE: &str = "telemetry";
 const LOG_LEN: usize = 300;
 
 static DESCRIPTORS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/telemetry_descriptors.bin"));
@@ -115,7 +116,7 @@ pub fn start(app: &AppHandle) {
             })
             .flatten();
             if let Some(snap) = snap {
-                let _ = i.app.emit_to(WINDOW, "telemetry-snapshot", snap);
+                let _ = i.app.emit_to(window::WINDOW, "telemetry-snapshot", snap);
             }
         }
     });
@@ -191,29 +192,9 @@ pub fn busy() -> bool {
     with(|s| s.open || s.recording.is_some()).unwrap_or(false)
 }
 
-pub fn window_closed() {
+/// The page is no longer shown. A recording goes on.
+pub fn leave() {
     with(|s| s.open = false);
-}
-
-/// Async on purpose: creating a window in a synchronous command freezes the app on Windows.
-#[tauri::command(async)]
-pub fn telemetry_open_dashboard(app: AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window(WINDOW) {
-        let _ = w.unminimize();
-        let _ = w.show();
-        return w.set_focus().map_err(|e| e.to_string());
-    }
-    WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::App("index.html".into()))
-        .title("Fleetyards Overlay · Telemetry")
-        .inner_size(980.0, 900.0)
-        .min_inner_size(520.0, 400.0)
-        .build()
-        .map_err(|e| e.to_string())?;
-    with(|s| {
-        s.open = true;
-        s.dirty = true;
-    });
-    Ok(())
 }
 
 #[tauri::command]

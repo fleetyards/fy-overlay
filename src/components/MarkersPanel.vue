@@ -122,7 +122,7 @@ async function addTheirs() {
     <template v-if="markers.length">
       <div class="head">
         <span class="label">{{ markers.length }} {{ markers.length === 1 ? "marker" : "markers" }}</span>
-        <button class="btn btn--xs head__map" @click="invoke('map_open')">Open the map</button>
+        <button class="btn btn--xs head__map" @click="invoke('app_open', { page: 'map' })">Open the map</button>
         <input v-model="filter" class="text head__filter" placeholder="Filter" aria-label="Filter markers" spellcheck="false" autocomplete="off" />
       </div>
       <ul>

@@ -1,19 +1,20 @@
-//! The dashboard: a window for a second screen with the player's flight, ship,
-//! location and vitals. Unlike the telemetry inspector it shows what is true
+//! The dashboard: a page of the main window, or a window for a second screen (see
+//! [`crate::popout`]), with the player's flight, ship, location and vitals. Unlike the telemetry inspector it shows what is true
 //! right now, so the ship goes once the player leaves its seat.
 //!
-//! Frames are only converted while the window is open; just the length of a
+//! Frames are only converted while a window shows it; just the length of a
 //! quantum jump is always kept, for one the window opens in. Nothing here is uploaded.
 
 use std::path::PathBuf;
+use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, WebviewWindow};
 
-use crate::inspector;
+use crate::{inspector, popout};
 use crate::telemetry::{pb, TelemetryStatus};
 
 pub const WINDOW: &str = "dashboard";
@@ -55,7 +56,8 @@ struct State {
     settings: Settings,
     /// Whether the game ran at the last status.
     game: bool,
-    open: bool,
+    /// The windows that show it.
+    viewers: HashSet<String>,
     dirty: bool,
     snap: Snapshot,
     /// Of the injuries and contracts in `snap`.
@@ -99,6 +101,13 @@ impl State {
         self.snap.status = status.clone();
         self.dirty = true;
         self.game && !before && self.settings.with_game
+    }
+
+    fn leave(&mut self, label: &str) {
+        // Shown again, it would be where the player was back then.
+        if self.viewers.remove(label) && self.viewers.is_empty() {
+            self.snap.sections.clear();
+        }
     }
 
     fn travel(&mut self, quantum: Option<&pb::VehicleQuantumTravel>) {
@@ -170,11 +179,11 @@ pub fn start(app: &AppHandle) {
             let Some(d) = DASHBOARD.get() else { continue };
             let snap = with(|s| {
                 s.log();
-                (s.open && std::mem::take(&mut s.dirty)).then(|| s.snap.clone())
+                (!s.viewers.is_empty() && std::mem::take(&mut s.dirty)).then(|| s.snap.clone())
             })
             .flatten();
             if let Some(snap) = snap {
-                let _ = d.app.emit_to(WINDOW, "dashboard", snap);
+                let _ = d.app.emit("dashboard", snap);
             }
         }
     });
@@ -189,7 +198,7 @@ pub fn status(status: &TelemetryStatus) {
     std::thread::spawn(move || {
         if app.get_webview_window(WINDOW).is_none() {
             // The game keeps the focus.
-            if let Err(e) = create(&app, false) {
+            if let Err(e) = popout::create(&app, WINDOW, false) {
                 eprintln!("[dashboard] {e}");
             }
         }
@@ -216,37 +225,12 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
 }
 
 pub fn busy() -> bool {
-    with(|s| s.open).unwrap_or(false)
+    with(|s| !s.viewers.is_empty()).unwrap_or(false)
 }
 
-pub fn window_closed() {
-    with(|s| {
-        s.open = false;
-        // Reopened, it would show where the player was back then.
-        s.snap.sections.clear();
-    });
-}
-
-fn create(app: &AppHandle, focused: bool) -> Result<(), String> {
-    WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
-        .title("Fleetyards Overlay · Dashboard")
-        .inner_size(1100.0, 780.0)
-        .min_inner_size(520.0, 400.0)
-        .focused(focused)
-        .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
-}
-
-/// Async on purpose: creating a window in a synchronous command freezes the app on Windows.
-#[tauri::command(async)]
-pub fn dashboard_open(app: AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window(WINDOW) {
-        let _ = w.unminimize();
-        let _ = w.show();
-        return w.set_focus().map_err(|e| e.to_string());
-    }
-    create(&app, true)
+/// The window `label` no longer shows it.
+pub fn leave(label: &str) {
+    with(|s| s.leave(label));
 }
 
 /// A screen the dashboard can fill.
@@ -278,8 +262,8 @@ fn screen_id(m: &Monitor, index: usize) -> String {
 }
 
 #[tauri::command(async)]
-pub fn dashboard_screens(app: AppHandle) -> Result<Vec<Screen>, String> {
-    let w = app.get_webview_window(WINDOW).ok_or("the dashboard isn't open")?;
+pub fn dashboard_screens(window: WebviewWindow) -> Result<Vec<Screen>, String> {
+    let w = window;
     let primary = w.primary_monitor().ok().flatten().map(|m| *m.position());
     let monitors = w.available_monitors().map_err(|e| e.to_string())?;
     Ok(monitors
@@ -320,9 +304,9 @@ pub fn dashboard_full_screen(app: AppHandle, screen: Option<String>) -> Result<O
 }
 
 #[tauri::command]
-pub fn dashboard_snapshot() -> Snapshot {
+pub fn dashboard_snapshot(window: WebviewWindow) -> Snapshot {
     with(|s| {
-        s.open = true;
+        s.viewers.insert(window.label().into());
         s.log();
         s.snap.clone()
     })
@@ -361,6 +345,17 @@ mod tests {
             .map(|state| s.status(&status(state)))
             .collect();
         assert_eq!(opens, [false, true, false, false, false, false, true]);
+    }
+
+    #[test]
+    fn stays_live_until_the_last_window_leaves() {
+        let mut s = State { viewers: ["app", "dashboard"].map(String::from).into(), ..Default::default() };
+        s.update(sections(json!({"actor": {}})), true, None);
+        s.leave("app");
+        s.leave("app");
+        assert_eq!((s.viewers.len(), keys(&s)), (1, vec!["actor"]));
+        s.leave("dashboard");
+        assert!(s.viewers.is_empty() && keys(&s).is_empty());
     }
 
     #[test]

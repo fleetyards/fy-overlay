@@ -5,7 +5,6 @@
   "windows": [
     "main",
     "app",
-    "telemetry",
     "dashboard",
     "map",
     "vitals",

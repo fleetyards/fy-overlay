@@ -70,19 +70,8 @@ async function openWithGame(on: boolean) {
     </ol>
 
     <h2>On a second screen</h2>
-    <SettingRow title="Dashboard" hint="Your flight, ship, location and vitals, live">
-      <button class="btn btn--xs" @click="invoke('dashboard_open')">Open</button>
-    </SettingRow>
-    <SettingRow v-if="settings" title="Open the dashboard with the game" hint="On the screen it filled last. The game keeps the focus." :on="settings.dashboardWithGame" @change="openWithGame" />
+    <SettingRow v-if="settings" title="Open the dashboard with the game" hint="In a window of its own, on the screen it filled last. The game keeps the focus." :on="settings.dashboardWithGame" @change="openWithGame" />
     <p v-if="settingError" class="warn" role="alert">{{ settingError }}</p>
-    <SettingRow title="Map" hint="Where you, your squad and your markers are">
-      <button class="btn btn--xs" @click="invoke('map_open')">Open</button>
-    </SettingRow>
-
-    <h2>For the curious</h2>
-    <SettingRow title="Telemetry inspector" hint="Everything the game sends, live. Recordings you make there stay on this computer.">
-      <button class="btn btn--xs" @click="invoke('telemetry_open_dashboard')">Open</button>
-    </SettingRow>
   </section>
 </template>
 

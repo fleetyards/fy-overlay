@@ -1,10 +1,9 @@
 <script setup lang="ts">
-// Live view of everything the game's telemetry stream sends (src-tauri/src/inspector.rs).
+// The telemetry page: everything the game's telemetry stream sends, live
+// (src-tauri/src/inspector.rs). It keeps the default look.
 // Laid out like a Fleetyards page: masthead, metric tiles, panels with metric headings.
-import { computed, onMounted, onUnmounted, ref, shallowRef } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   faChevronDown,
   faChevronRight,
@@ -12,13 +11,12 @@ import {
   faCircleInfo,
   faFolderOpen,
   faStop,
-  faThumbtack,
   faTriangleExclamation,
 } from "@fortawesome/free-solid-svg-icons";
 import JsonTree from "./components/JsonTree.vue";
 import FaIcon from "./components/FaIcon.vue";
+import { useLive } from "./lib/live";
 import { connection, connectionHint, type TelemetryStatus } from "./lib/telemetry";
-import logo from "./assets/logo.png";
 
 interface Entry { at: string; value: unknown }
 interface Snapshot {
@@ -33,11 +31,9 @@ interface Snapshot {
   recording: string | null;
 }
 
-const snap = shallowRef<Snapshot | null>(null);
+const snap = useLive<Snapshot>("telemetry", "telemetry-snapshot", "telemetry_snapshot");
 const now = ref(Date.now());
-const onTop = ref(false);
 const open = ref<Record<string, boolean>>({ actions: false });
-let unlisten: UnlistenFn | null = null;
 let timer = 0;
 
 // Most useful first; anything new the game adds is shown after these.
@@ -71,27 +67,14 @@ const records = computed(() => [...(snap.value?.records ?? [])].reverse());
 async function toggleRecording() {
   await invoke("telemetry_set_recording", { on: !snap.value?.recording });
 }
-async function toggleTop() {
-  onTop.value = !onTop.value;
-  await getCurrentWindow().setAlwaysOnTop(onTop.value);
-}
 
-onMounted(async () => {
-  document.documentElement.classList.add("dashboard");
-  unlisten = await listen<Snapshot>("telemetry-snapshot", (e) => (snap.value = e.payload));
-  snap.value = await invoke<Snapshot>("telemetry_snapshot");
-  timer = window.setInterval(() => (now.value = Date.now()), 500);
-});
-onUnmounted(() => {
-  unlisten?.();
-  clearInterval(timer);
-});
+onMounted(() => (timer = window.setInterval(() => (now.value = Date.now()), 500)));
+onUnmounted(() => clearInterval(timer));
 </script>
 
 <template>
-  <div class="dash">
+  <div class="dash" data-colour="fleetyards" data-lettering="standard">
     <header class="masthead-bar">
-      <img :src="logo" alt="" class="masthead-bar__logo" />
       <h1 class="masthead-bar__title">Telemetry</h1>
       <span class="pill" :class="`pill--${state.tone}`">{{ state.label }}</span>
       <span class="spacer" />
@@ -101,9 +84,6 @@ onUnmounted(() => {
       </button>
       <button class="btn btn--sm" title="Open the recordings folder" @click="invoke('telemetry_open_recordings')">
         <FaIcon :icon="faFolderOpen" /> Recordings
-      </button>
-      <button class="btn btn--sm btn--icon" :class="{ active: onTop }" :title="onTop ? 'Always on top: on' : 'Always on top: off'" @click="toggleTop">
-        <FaIcon :icon="faThumbtack" />
       </button>
     </header>
 
@@ -207,15 +187,6 @@ onUnmounted(() => {
   </div>
 </template>
 
-<style>
-html.dashboard,
-html.dashboard body,
-html.dashboard #app {
-  background: var(--color-background);
-  overflow: hidden;
-}
-</style>
-
 <style scoped>
 .dash {
   height: 100%;
@@ -236,10 +207,6 @@ html.dashboard #app {
   border-bottom: 1px solid var(--color-edge-soft);
   background: rgb(0 0 0 / 0.6);
 }
-.masthead-bar__logo {
-  width: 30px;
-  height: 30px;
-}
 .masthead-bar__title {
   margin: 0;
   font-family: var(--display);
@@ -254,9 +221,6 @@ html.dashboard #app {
   min-width: 33px;
   padding: 0 11px;
   font-size: 13px;
-}
-.btn--icon {
-  padding: 0;
 }
 .btn--danger {
   --btn-cap: var(--color-danger);

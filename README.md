@@ -39,6 +39,8 @@ when the game closes, so there is no folder to drop on the website. Only the
 blueprint names leave your computer. If a name stands for more than one
 blueprint, the sync page asks which one you got.
 
+![The Fleetyards sync page in the settings](docs/images/settings.png)
+
 ## Squads (preview)
 
 The **Squad** page creates a squad or joins one by its 6-character
@@ -110,10 +112,12 @@ The status only says which type of ship a member is in: two ships of the same ty
 
 ## Dashboard (preview)
 
-A window for your second screen: a hologram and pictures of the ship you're in, speed, altitude and heading, hull, shields and warning lights, fuel, quantum travel,
-weapons, your vitals, location and contract, and how the game runs. Open it from the tray or under **Game connection**;
-the pin keeps it on top. It reads the same telemetry as the HUD, needs no Fleetyards account except for the fleet contracts, and nothing on it is uploaded; for a contract you accept, it looks up on Fleetyards what it can bring, without your account. Move, size and hide its
+The first tab of the overlay's window: a hologram and pictures of the ship you're in, speed, altitude and heading, hull, shields and warning lights, fuel, quantum travel,
+weapons, your vitals, location and contract, and how the game runs. The arrow button moves it to a window of its own for a second screen, where the pin
+keeps it on top; **Bring it back here** on the page, or closing that window, moves it back. It reads the same telemetry as the HUD, needs no Fleetyards account except for the fleet contracts, and nothing on it is uploaded; for a contract you accept, it looks up on Fleetyards what it can bring, without your account. Move, size and hide its
 panels, and choose what each one shows, with the sliders button.
+
+![The Dash tab while the dashboard is in a window of its own](docs/images/dashboard-moved.png)
 
 Out of a ship, the top row shows your pulse, body and outside temperature, gravity, radiation
 and stance instead, and the Heartbeat panel traces your pulse, in orange or red when your
@@ -138,9 +142,9 @@ is something on a board. If you connected yours before it existed, update its pe
 
 ![The dashboard with fleet contracts](docs/images/dashboard-contracts.png)
 
-The expand button fills the screen the dashboard is on, and **Screen** in the customize bar
+In its own window, the expand button fills the screen the dashboard is on, and **Screen** in the customize bar
 picks another; it opens there again next time. **Open the dashboard with the game**, under
-**Game connection**, opens it whenever Star Citizen starts, without taking the focus from the
+**Game connection**, opens that window whenever Star Citizen starts, without taking the focus from the
 game; it is off by default. **Presets** lay the panels out for a CORSAIR
 Xeneon Edge (2560×720), wide or tall, and fill it if it's connected. With an Edge connected, the dashboard
 offers this by itself until you answer or arrange it yourself. Wide, the hologram or the
@@ -219,8 +223,8 @@ Your markers stay on your computer otherwise, and need the [game connection](#ga
 
 ## Map (preview)
 
-A window for a second screen with the planets, moons, stations and outposts of Stanton, Pyro and Nyx. Open it from the tray menu, the
-**Markers** page or the **Game connection** page. Drag to turn it, scroll to zoom, double-click a place to go there, or search for it by name.
+A page with the planets, moons, stations and outposts of Stanton, Pyro and Nyx. Like the dashboard, it can move to a window of its own
+for a second screen. Drag to turn it, scroll to zoom, double-click a place to go there, or search for it by name.
 
 - **You:** the place the game says you are at, and your quantum jump with its destination. **Follow me** keeps the map on you.
 - **Your squad:** members who share their location.
@@ -241,7 +245,7 @@ The places come from Fleetyards and need no account. They are kept on your compu
 
 ## Kill on sight
 
-Keep a list of players you want to recognise again, each with a note. Add them on the **Kill on sight**
+Keep a list of players you want to recognise again, each with a note. Add them on the **KOS**
 page, or in game: press **Insert**, type the name and press **Shift+Enter**. If you search for a player
 who is already on the list, the quick search says so and shows your note. The game doesn't tell the
 overlay who attacks you, so you type the names yourself.
@@ -263,7 +267,7 @@ in every look.
 
 You can try out all of them on the page without being a supporter; only the free ones are saved. A look you chose as a supporter
 stays until you pick another. Switch **Change the HUD too** off to keep the default look on
-top of the game. The map always has the default look.
+top of the game. The map and the telemetry page always have the default look.
 
 ## Start with the computer
 
