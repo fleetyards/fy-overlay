@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // The way to a marker in the vitals HUD: the next step, and in a ship which way
 // to turn. The game doesn't tell where the player is all the time, so it also
-// says how old the position is and how to get a new one. And what there is to
-// know about the ship's marker when the player leaves the pilot seat.
+// says how old the position is, or that it is estimated from the flight since,
+// and how to get a new one. And what there is to know about the ship's marker
+// when the player leaves the pilot seat.
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -39,8 +40,8 @@ const line = computed(() => {
   // The notice may say it already.
   if (s.problem && !notice.value?.text.startsWith(s.problem) && s.problemAt && props.now - new Date(s.problemAt).getTime() < PROBLEM_MS) return { text: s.problem, warn: true };
   if (!guide.value) return null;
-  const again = key.value ? `${key.value} to update` : "";
-  return { text: [s.fix && ago(s.fix.at, props.now), again].filter(Boolean).join(" · ") || "Set the marker key to find the way" };
+  const again = key.value ? `${key.value} to ${guide.value.estimated ? "correct" : "update"}` : "";
+  return { text: [guide.value.estimated ? "Estimated" : s.fix && ago(s.fix.at, props.now), again].filter(Boolean).join(" · ") || "Set the marker key to find the way" };
 });
 
 // Without a target, a new marker is confirmed for a moment.
@@ -64,7 +65,7 @@ onUnmounted(() => unlisten?.());
       <FaIcon :icon="kindOf(guide.kind).icon" class="guide__icon" />
       <span class="guide__name">{{ guide.name }}</span>
       <span class="guide__step">
-        <span class="guide__what">{{ step(guide.way) }}</span>
+        <span class="guide__what">{{ step(guide.way, guide.estimated) }}</span>
         <span v-if="bearing !== null" class="guide__course">
           <FaIcon v-if="turning !== null" :icon="faArrowUp" class="guide__arrow" :style="{ transform: `rotate(${turning}deg)` }" />
           {{ degrees(bearing) }}

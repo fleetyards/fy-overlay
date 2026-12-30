@@ -6,6 +6,8 @@
 //! (markers/chat.rs); on Linux, or without a key, the player does, while the
 //! overlay watches the clipboard for the answer.
 //!
+//! In between, the way is followed from the ship's instruments (markers/reckon.rs).
+//!
 //! Each of the player's ships has one marker, which moves. Getting up from the
 //! pilot seat (markers/chair.rs) is a reminder to move it, or does so by itself.
 //!
@@ -33,11 +35,13 @@ mod chair;
 #[cfg(windows)]
 mod chat;
 mod geo;
+mod reckon;
 
 use book::Book;
 use chair::{Chair, Ship};
 pub use geo::Spot;
 use geo::Way;
+use reckon::Reckoning;
 
 /// A planet or moon.
 pub struct Body {
@@ -66,6 +70,9 @@ const CLIPBOARD_BUSY: Duration = Duration::from_millis(500);
 const LOOK_EVERY: Duration = Duration::from_millis(if cfg!(windows) { 10 } else { 50 });
 /// How often the HUD hears of a new heading.
 const HEADING_EVERY: Duration = Duration::from_millis(200);
+
+/// How often the windows hear of the way while the player flies.
+const WAY_EVERY: Duration = Duration::from_millis(500);
 
 /// What the telemetry last said about where the player is.
 #[derive(Default, Clone)]
@@ -105,10 +112,58 @@ struct Live {
     chair: Chair,
     notice: Option<Notice>,
     fix: Option<Fix>,
+    /// Where the player got to since `fix`.
+    reckoning: Option<Reckoning>,
+    /// The marker guided to.
+    target: Option<(String, Spot)>,
+    told_way: Option<(Moving, Instant)>,
     /// "idle", "typing" (the overlay asks the game) or "waiting" (for the player to).
     state: &'static str,
     problem: Option<Problem>,
     told: Option<(i32, Instant)>,
+}
+
+/// The way as it changes while the player flies.
+#[derive(Serialize, Clone, PartialEq)]
+struct Moving {
+    id: String,
+    way: Way,
+    estimated: bool,
+}
+
+impl Live {
+    /// Where the player is, as far as the overlay can tell, and whether that is an estimate.
+    fn position(&self) -> Option<(Spot, bool)> {
+        let fix = &self.fix.as_ref()?.spot;
+        Some(match self.reckoning.as_ref().filter(|r| r.starts_at(fix)) {
+            Some(r) => (r.spot().clone(), r.estimated()),
+            None => (fix.clone(), false),
+        })
+    }
+
+    /// Follows the player; returns the way if the windows are to hear of it.
+    fn follow(&mut self, frame: &pb::TelemetryStreamResponse, now: Instant) -> Option<Moving> {
+        let fix = &self.fix.as_ref()?.spot;
+        if !self.reckoning.as_ref().is_some_and(|r| r.starts_at(fix)) {
+            self.reckoning = Some(Reckoning::new(fix));
+        }
+        self.reckoning.as_mut()?.frame(frame, now);
+        if self.told_way.as_ref().is_some_and(|(_, at)| now.duration_since(*at) < WAY_EVERY) {
+            return None;
+        }
+        let (spot, estimated) = self.position()?;
+        let (id, target) = self.target.as_ref()?;
+        let moving = Moving { id: id.clone(), way: geo::way(&spot, target), estimated };
+        let news = self.told_way.as_ref().is_none_or(|(told, _)| *told != moving);
+        self.told_way = Some((moving.clone(), now));
+        news.then_some(moving)
+    }
+}
+
+/// Keeps the marker guided to at hand, for every frame.
+fn aim(book: &Book) {
+    GUIDING.store(book.guiding.is_some(), Ordering::Relaxed);
+    with(|l| l.target = book.target().map(|m| (m.id.clone(), m.spot.clone())));
 }
 
 struct Shared {
@@ -132,7 +187,7 @@ fn with<R>(f: impl FnOnce(&mut Live) -> R) -> Option<R> {
 pub fn start(app: &AppHandle) {
     let _ = SHARED.set(Shared { app: app.clone(), live: Mutex::new(Live { state: "idle", ..Default::default() }) });
     if let Ok(book) = file(app).and_then(|f| read(&f)) {
-        GUIDING.store(book.guiding.is_some(), Ordering::Relaxed);
+        aim(&book);
     }
 }
 
@@ -167,9 +222,10 @@ fn change(app: &AppHandle, f: impl FnOnce(&mut Book) -> Result<(), String>) -> R
         let mut book = read(&path)?;
         f(&mut book)?;
         write(&path, &book)?;
+        // Before another change can aim elsewhere.
+        aim(&book);
         book
     };
-    GUIDING.store(book.guiding.is_some(), Ordering::Relaxed);
     let status = Status::new(book);
     let _ = app.emit("markers", &status);
     Ok(status)
@@ -224,6 +280,8 @@ struct Guide {
     near: Option<String>,
     /// `None` until the player was located once.
     way: Option<Way>,
+    /// Followed from the ship's instruments since then.
+    estimated: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -254,12 +312,14 @@ impl Status {
     fn new(book: Book) -> Self {
         let (fix, state, problem, heading, notice) = with(|l| (l.fix.clone(), l.state, l.problem.clone(), l.here.heading, l.notice.clone()))
             .unwrap_or((None, "idle", None, None, None));
+        let position = with(|l| l.position()).flatten();
         let guide = book.target().map(|m| Guide {
             id: m.id.clone(),
             name: m.name.clone(),
             kind: m.kind.clone(),
             near: m.near.clone().filter(|n| *n != m.name),
-            way: fix.as_ref().map(|f| geo::way(&f.spot, &m.spot)),
+            way: position.as_ref().map(|(spot, _)| geo::way(spot, &m.spot)),
+            estimated: position.as_ref().is_some_and(|(_, estimated)| *estimated),
         });
         let fix = fix.map(|f| FixLabel { at: f.spot.at, near: f.near });
         let (problem, problem_at) = problem.map(|p| (p.text, p.at)).unzip();
@@ -297,6 +357,9 @@ pub fn telemetry(status: &TelemetryStatus) {
         with(|l| {
             l.here = Here::default();
             l.chair.lost();
+            if let Some(r) = &mut l.reckoning {
+                r.lose();
+            }
         });
     }
 }
@@ -335,6 +398,10 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
     .flatten();
     if let (Some(heading), Some(s)) = (heading, SHARED.get()) {
         let _ = s.app.emit("markers-heading", heading);
+    }
+    let way = with(|l| l.follow(frame, Instant::now())).flatten();
+    if let (Some(way), Some(s)) = (way, SHARED.get()) {
+        let _ = s.app.emit("markers-way", way);
     }
 }
 

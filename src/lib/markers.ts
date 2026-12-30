@@ -52,6 +52,8 @@ export interface Guide {
   kind: string;
   near: string | null;
   way: Way | null;
+  /** Followed from the ship's instruments since the player was located. */
+  estimated: boolean;
 }
 
 // Mirrors Status in src-tauri/src/markers.rs.
@@ -86,18 +88,18 @@ export const degrees = (d: number) => `${String(Math.round(d) % 360).padStart(3,
 export const turn = (heading: number, bearing: number) => ((bearing - heading + 540) % 360) - 180;
 
 /** What to do next, in words. */
-export function step(way: Way | null): string {
+export function step(way: Way | null, estimated = false): string {
   switch (way?.step) {
     case "system":
       return `Go to the ${systemName(way.system)} system`;
     case "body":
       return `Travel to ${way.body}`;
     case "ground":
-      return distance(way.distance);
+      return estimated ? `About ${distance(way.distance)}` : distance(way.distance);
     case "space":
       return `${distance(way.distance)} away, in space`;
     case "there":
-      return "You're there";
+      return estimated ? "You should be close" : "You're there";
     default:
       return "Where are you?";
   }
@@ -140,6 +142,12 @@ export function useMarkers() {
   onMounted(async () => {
     unlisten.push(await listen<MarkerStatus>("markers", (e) => take(e.payload)));
     unlisten.push(await listen<number | null>("markers-heading", (e) => (heading.value = e.payload)));
+    unlisten.push(
+      await listen<{ id: string; way: Way; estimated: boolean }>("markers-way", ({ payload: { id, way, estimated } }) => {
+        const guide = status.value?.guide;
+        if (status.value && guide?.id === id) status.value = { ...status.value, guide: { ...guide, way, estimated } };
+      }),
+    );
     await call("markers_list");
   });
   onUnmounted(() => unlisten.forEach((u) => u()));
