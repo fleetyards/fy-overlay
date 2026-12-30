@@ -90,8 +90,8 @@ export interface Cell {
 }
 
 export interface Board {
-  /** Fills the height of the screen, by the panels' shares. */
-  fit: boolean;
+  /** The panels are as high as their content or as pulled. Otherwise they fill the height of the screen, by their shares. */
+  free: boolean;
   tilesOff: string[];
   cells: Cell[];
 }
@@ -104,7 +104,7 @@ const whole = (v: unknown, fallback: number) => (typeof v === "number" && Number
 const TALL: readonly PanelId[] = ["holo", "body", "ship", "you", "contract"];
 
 export const defaultBoard = (): Board => ({
-  fit: false,
+  free: false,
   tilesOff: [],
   cells: PANELS.map(({ id, x }) => ({ id, x, w: 4, h: null, share: TALL.includes(id) ? 6 : 4, hidden: isView(id), bare: false, view: null, spin: false, off: [] })),
 });
@@ -112,7 +112,7 @@ export const defaultBoard = (): Board => ({
 /** A saved layout. What it doesn't know, such as a panel added since, is as in the default one. */
 export function readBoard(json: string | null): Board {
   const board = defaultBoard();
-  let saved: { fit?: unknown; tilesOff?: unknown; cells?: unknown } | null = null;
+  let saved: { free?: unknown; fit?: unknown; tilesOff?: unknown; cells?: unknown } | null = null;
   try {
     saved = JSON.parse(json ?? "null");
   } catch {
@@ -138,7 +138,9 @@ export function readBoard(json: string | null): Board {
       off: known(c.off, panel.items),
     });
   }
-  return { fit: saved.fit === true, tilesOff: known(saved.tilesOff, [...TILES, ...FOOT_TILES]), cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
+  // Up to 0.16.0, `fit` was off unless asked for: only heights the player pulled show that they want it so.
+  const free = typeof saved.free === "boolean" ? saved.free : saved.fit !== true && cells.some((c) => c.h !== null);
+  return { free, tilesOff: known(saved.tilesOff, [...TILES, ...FOOT_TILES]), cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
 }
 
 /** Layouts made for one screen, picked in the customize bar. */
@@ -189,7 +191,17 @@ export function presetBoard(preset: Preset): Board {
   const cells: Cell[] = layout.map(([id, x, w, share]) => ({ ...board.cells.find((c) => c.id === id)!, x, w, share }));
   // Performance and the ship's pictures stay hidden, last.
   const rest = board.cells.filter((c) => !cells.some((o) => o.id === c.id)).map((c) => ({ ...c, hidden: true }));
-  return { fit: true, tilesOff: [], cells: [...cells, ...rest] };
+  return { free: false, tilesOff: [], cells: [...cells, ...rest] };
+}
+
+/** What there is before the player arranges anything, by the Xeneon Edge it is on, if any. */
+export const startBoard = (edge: "wide" | "tall" | null): Board => (edge ? presetBoard(PRESETS.find((p) => p.shape === edge)!.id) : defaultBoard());
+
+/** The player never arranged anything. */
+export function isUntouched(board: Board): boolean {
+  // Both read back, so the fields stand in the same order.
+  const [own, untouched] = [board, defaultBoard()].map((b) => JSON.stringify(readBoard(JSON.stringify(b))));
+  return own === untouched;
 }
 
 export type Size = "wide" | "medium" | "narrow";

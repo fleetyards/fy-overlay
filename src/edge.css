@@ -16,8 +16,9 @@ html.edge .btn--xs { padding: 0 12px; }
 html.edge button.chip { min-height: calc(var(--tap) - 8px); padding: 0 14px; font-size: 0.9375rem; }
 html.edge .text { min-height: var(--tap); font-size: 1rem; }
 
-/* As high as with small buttons: the panels need the height. */
-html.edge .board__head { height: 54px; padding-block: 0; }
+/* The space under the buttons is all there is above the panels: they need the height. */
+html.edge .board__head { padding-block: 10px; }
+html.edge .board__body { padding-top: 0; }
 
 /* The panels' headings keep their height too, so they stay in place while customizing. */
 html.edge .dpanel__tools { margin-block: -20px; }

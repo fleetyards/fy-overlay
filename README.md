@@ -122,10 +122,10 @@ arrange them without it running. Switch between **In a ship** and **On foot** to
 
 ![The same layout on foot](docs/images/dashboard-customize-foot.png)
 
-With **Fit to screen** on, the panels fill the height of the window and nothing scrolls. Each takes a third, half, two thirds or
+With **Fit to screen**, the panels fill the height of the window and nothing scrolls. Each takes a third, half, two thirds or
 all of it, on an upright screen also a sixth or a quarter: pull its corner, or choose in its options. A low panel leaves out what matters
 least, a long list scrolls in its panel, and one with nothing to show leaves its place to those above and below it.
-It is off unless you use a preset for the Xeneon Edge; in a narrow window, the page scrolls as before.
+It is on unless you pulled a panel to a height of your own in an earlier version. Switched off, each panel is as high as its content or as you pull it, and the page scrolls. It also scrolls in a small window.
 
 ![Choosing the height of a panel](docs/images/dashboard-slots.png)
 
@@ -160,7 +160,7 @@ picks another; it opens there again next time. **Open the dashboard with the gam
 **Game connection**, opens that window whenever Star Citizen starts, without taking the focus from the
 game; if the overlay's window is already open on that screen, it shows its Dash tab instead. It is off by default. **Presets** lay the panels out for a CORSAIR
 Xeneon Edge (2560×720), wide or tall, and fill it if it's connected. With an Edge connected, the dashboard
-offers this by itself until you answer or arrange it yourself. Wide, the hologram or the
+offers this by itself until you answer or arrange it yourself. On an Edge, a layout you never changed becomes the one for that screen, and **Reset** goes back to it. Wide, the hologram or the
 body stands on the left at the screen's full height with the rest beside it; tall, it is on top
 with the rest in two columns under it. Both use **Fit to screen**. If you used one before, choose it again to get the new layout. The holograms hold still until dragged; **Turn by
 itself** in their options makes them turn. On a touch screen, two fingers zoom them, and the map too.
