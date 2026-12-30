@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.0](https://github.com/fleetyards/fy-overlay/compare/v0.15.0...v0.16.0) (2026-12-30)
+
+
+### Features
+
+* **dashboard:** fit the panels to the height of the screen ([#108](https://github.com/fleetyards/fy-overlay/issues/108)) ([96e692b](https://github.com/fleetyards/fy-overlay/commit/96e692b7dd7aea2a1c6ea1eb8196b4fabe4a3271))
+* use the full width for squad, beacons, markers and KOS ([#109](https://github.com/fleetyards/fy-overlay/issues/109)) ([2d7aa08](https://github.com/fleetyards/fy-overlay/commit/2d7aa082a6e188de6ec2fcbdd9c4926fed67f311))
+
 ## [0.15.0](https://github.com/fleetyards/fy-overlay/compare/v0.14.0...v0.15.0) (2026-12-30)
 
 
