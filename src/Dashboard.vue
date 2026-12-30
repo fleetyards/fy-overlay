@@ -2,7 +2,7 @@
 // The dashboard (src-tauri/src/dashboard.rs): flight, ship, quantum travel,
 // weapons, the player and where they are. A page of the main window, or a window
 // of its own that can fill a second screen.
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { faArrowUpRightFromSquare, faCompress, faExpand, faHandPeace, faPlus, faSliders, faThumbtack, faTriangleExclamation, faCrosshairs } from "@fortawesome/free-solid-svg-icons";
@@ -134,12 +134,12 @@ function declineEdge() {
 // Once they arrange it themselves, there is nothing left to offer.
 watch([board, fullScreen], () => (offer.value = null), { deep: true });
 
-/** The preset's layout, sized for a screen of its shape; full screen on one if there is one. */
+/** The preset's layout; full screen on a screen of its shape if there is one. */
 async function applyPreset(id: Preset) {
   const shape = PRESETS.find((p) => p.id === id)!.shape;
   await findScreens();
   const edge = screens.value.find((s) => s.edge === shape);
-  board.value = presetBoard(id, edge ? edge.height / edge.scale : shape === "wide" ? 720 : 2560);
+  board.value = presetBoard(id);
   if (props.page) {
     if (!edge) return;
     // The dashboard's own window reads both when it opens.
@@ -148,6 +148,16 @@ async function applyPreset(id: Preset) {
     await moveOut();
   } else if (edge && fullScreen.value !== edge.id) await fill(edge.id);
 }
+
+/** How high the customize bar is: the panels are placed as if it weren't there. */
+const bar = useTemplateRef<HTMLElement>("bar");
+const barHeight = ref(0);
+const barWatcher = new ResizeObserver(() => (barHeight.value = bar.value?.getBoundingClientRect().height ?? 0));
+watch(bar, (el) => {
+  barWatcher.disconnect();
+  barHeight.value = el?.getBoundingClientRect().height ?? 0;
+  if (el) barWatcher.observe(el);
+}, { flush: "post" });
 
 /** The ones of the other scene are offered there: here, they wouldn't show up. */
 const hidden = computed(() => PANELS.filter((p) => (panels.value[p.id].shown || panels.value[p.id].missing) && board.value.cells.some((c) => c.id === p.id && c.hidden)));
@@ -454,12 +464,15 @@ onMounted(async () => {
     if (screens.value.some((s) => s.id === saved)) await fill(saved);
   } else await offerEdge();
 });
-onUnmounted(() => clearInterval(clock));
+onUnmounted(() => {
+  clearInterval(clock);
+  barWatcher.disconnect();
+});
 </script>
 
 <template>
   <!-- The main window itself only takes the look's lettering. -->
-  <div class="board" :class="{ 'board--jump': jump }" :data-shape="page ? look.shape : undefined">
+  <div class="board" :class="{ 'board--jump': jump, 'board--fit': board.fit }" :style="{ '--bar': `${barHeight}px` }" :data-shape="page ? look.shape : undefined">
     <Transition name="fade">
       <div v-if="jump" class="board__stars"><WarpField /></div>
     </Transition>
@@ -521,7 +534,7 @@ onUnmounted(() => clearInterval(clock));
         </div>
       </section>
 
-      <PanelBoard v-model="board.cells" :panels="panels" :editing="editing">
+      <PanelBoard v-model="board.cells" :panels="panels" :editing="editing" :fit="board.fit">
         <template #holo>
           <template v-if="ship && vehicle">
             <div class="stage">
@@ -547,13 +560,13 @@ onUnmounted(() => clearInterval(clock));
           <template v-if="vehicle">
             <DashBar v-if="on('ship', 'Hull')" label="Hull" :value="fraction(vehicle.health)" :level="level(fraction(vehicle.health))" />
             <DashBar v-if="vehicle.shields && on('ship', 'Shields')" label="Shields" :value="fraction(vehicle.shields.level)" :level="shieldLevel(fraction(vehicle.shields.level))" />
-            <div v-if="(vehicle.shields?.faces.length ?? 0) > 1 && on('ship', 'Shield sides')" class="faces" title="Each side of the shields">
+            <div v-if="(vehicle.shields?.faces.length ?? 0) > 1 && on('ship', 'Shield sides')" class="faces slot-more" title="Each side of the shields">
               <DashBar v-for="(f, i) in vehicle.shields!.faces" :key="i" :label="`${i + 1}`" :value="fraction(f)" :level="shieldLevel(fraction(f))" />
             </div>
             <div v-if="warnings.length && on('ship', 'Warnings')" class="chips">
               <span v-for="w in warnings" :key="w.key" class="chip" :class="w.major ? 'chip--bad' : 'chip--warn'">{{ w.label }}</span>
             </div>
-            <div v-if="parts.length" class="list">
+            <div v-if="parts.length" class="list slot-cols slot-more">
               <div v-for="r in parts" :key="r.label" class="row"><span class="row__label">{{ r.label }}</span><span class="row__value">{{ r.value }}</span></div>
             </div>
           </template>
@@ -580,12 +593,14 @@ onUnmounted(() => clearInterval(clock));
           <template v-if="quantum">
             <p class="lead">{{ quantum.destination ?? "No destination" }}</p>
             <template v-if="quantum.destination">
-              <div v-if="on('quantum', 'Arrival in') || on('quantum', 'Distance')" class="list">
+              <div v-if="on('quantum', 'Arrival in') || on('quantum', 'Distance')" class="list slot-few">
                 <div v-if="on('quantum', 'Arrival in')" class="row"><span class="row__label">Arrival in</span><span class="row__value">{{ quantum.eta }}</span></div>
                 <div v-if="on('quantum', 'Distance')" class="row"><span class="row__label">Distance</span><span class="row__value">{{ quantum.distance }}</span></div>
               </div>
-              <DashBar v-if="on('quantum', 'Spool')" label="Spool" :value="quantum.spool" />
-              <DashBar v-if="on('quantum', 'Calibration')" label="Calibration" :value="quantum.calibration" />
+              <div class="pair">
+                <DashBar v-if="on('quantum', 'Spool')" label="Spool" :value="quantum.spool" />
+                <DashBar v-if="on('quantum', 'Calibration')" label="Calibration" :value="quantum.calibration" />
+              </div>
             </template>
           </template>
         </template>
@@ -604,7 +619,7 @@ onUnmounted(() => clearInterval(clock));
               </div>
             </div>
             <p v-if="noAir" class="sub warn">The air outside is not breathable.</p>
-            <div v-if="on('you', 'Injuries')" class="injuries">
+            <div v-if="on('you', 'Injuries')" class="injuries" :class="{ 'slot-large': !injuries.length }">
               <span class="row__label">Injuries</span>
               <p v-if="!injuries.length" class="sub">{{ dead ? "–" : "None noted since the game or the overlay started." }}</p>
               <div v-for="i in injuries" :key="i.part" class="injury" :class="i.bad ? 'injury--bad' : 'injury--warn'">
@@ -613,7 +628,7 @@ onUnmounted(() => clearInterval(clock));
                 <span class="injury__ago">{{ i.ago }}</span>
               </div>
             </div>
-            <div v-if="on('you', 'Outside') || on('you', 'Intoxication') || on('you', 'Crime stat')" class="list">
+            <div v-if="on('you', 'Outside') || on('you', 'Intoxication') || on('you', 'Crime stat')" class="list slot-more">
               <!-- On foot the top row says it. -->
               <div v-if="actor.environment && !onFoot && on('you', 'Outside')" class="row">
                 <span class="row__label">Outside</span>
@@ -646,7 +661,7 @@ onUnmounted(() => clearInterval(clock));
           <FleetContracts :fleets="jobs" :mine="on('fleet-contracts', 'Yours')" :open="on('fleet-contracts', 'Open')" :problem="editing ? null : contractsProblem" :now="editing ? now : contractsAt" />
         </template>
         <template #performance>
-          <div class="list">
+          <div class="list slot-few">
             <div v-for="r in performanceShown" :key="r.label" class="row"><span class="row__label">{{ r.label }}</span><span class="row__value">{{ r.value }}</span></div>
           </div>
         </template>
@@ -654,7 +669,7 @@ onUnmounted(() => clearInterval(clock));
     </component>
 
     <!-- Under the panels, so it doesn't push them away from their place. -->
-    <section v-if="editing" class="edit" aria-label="Customize the dashboard">
+    <section v-if="editing" ref="bar" class="edit" aria-label="Customize the dashboard">
       <div class="edit__line">
         <span class="row__label">Example</span>
         <button v-for="s in SCENES" :key="s.id" class="chip" :class="scene === s.id ? 'chip--on' : 'chip--off'" :aria-pressed="scene === s.id" @click="scene = s.id">{{ s.title }}</button>
@@ -668,7 +683,9 @@ onUnmounted(() => clearInterval(clock));
         <button v-for="t in scene === 'ship' ? TILES : FOOT_TILES" :key="t" class="chip" :class="board.tilesOff.includes(t) ? 'chip--off' : 'chip--on'" :aria-pressed="!board.tilesOff.includes(t)" @click="toggleTile(t)">{{ t }}</button>
       </div>
       <div class="edit__line">
-        <span class="row__label">Presets</span>
+        <span class="row__label">Height</span>
+        <button class="chip" :class="board.fit ? 'chip--on' : 'chip--off'" :aria-pressed="board.fit" title="The panels share the height of the screen: a third, half or all of it, so nothing has to scroll" @click="board.fit = !board.fit">Fit to screen</button>
+        <span class="row__label edit__next">Presets</span>
         <button v-for="p in PRESETS" :key="p.id" class="chip" @click="applyPreset(p.id)">{{ p.title }}</button>
         <span class="edit__help">Lays the panels out for the CORSAIR Xeneon Edge, and fills it if it's connected.</span>
       </div>
@@ -720,9 +737,20 @@ html.dashboard #app {
 .edit { position: relative; display: grid; flex: none; gap: 8px; max-height: 45%; padding: 12px 21px; overflow-y: auto; background: var(--color-surface); border-top: 1px solid color-mix(in srgb, var(--color-primary) 50%, transparent); }
 .edit__line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .edit__line .row__label { min-width: 72px; }
+.edit__line .edit__next { min-width: 0; margin-left: 16px; }
 .edit__help { flex: 1; min-width: 220px; font-size: 0.8125rem; color: var(--color-text-dim); }
 .edit__help.warn { margin: 0; color: var(--color-warning-text); }
 button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
+
+/* Fit to the screen: the panels get what the rest leaves. */
+.board--fit .board__body { display: flex; flex-direction: column; }
+.board--fit .board__body > :not(.cells) { flex: none; }
+.board--fit .jump { display: grid; grid-template-columns: minmax(0, auto) auto minmax(120px, 1fr); column-gap: 24px; align-items: center; padding: 12px 21px; text-align: left; }
+.board--fit .jump__label { align-self: end; }
+.board--fit .jump__name { grid-row: 2; margin: 0; }
+.board--fit .jump__eta { grid-area: 1 / 2 / span 2; margin: 0; }
+.board--fit .jump__track { grid-area: 1 / 3; align-self: end; }
+.board--fit .jump__foot { grid-area: 2 / 3; margin-top: 6px; }
 
 /* The one thing on the page with a glow, in the middle of the stars. */
 .jump {
@@ -776,6 +804,7 @@ button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 .sub.warn { margin: 0; color: var(--color-warning-text); }
 .steps { display: flex; flex-wrap: wrap; gap: 2px 0; margin: 4px 0 0; padding: 0; list-style: none; font-size: 0.8125rem; color: var(--color-text-dim); }
 .steps li + li::before { content: "›"; margin: 0 7px; color: var(--color-edge); }
+.pair { display: contents; }
 .faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 10px 18px; }
 .lead { font-size: 0.9375rem; font-weight: 600; color: var(--color-lifted); }
 
