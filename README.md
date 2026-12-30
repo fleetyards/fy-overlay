@@ -16,7 +16,7 @@ An unofficial fan project, for Windows and Linux (X11 and Wayland).
 
 The overlay is a separate window. It never reads the game's memory and never injects into it: live data comes from
 the local telemetry service Star Citizen offers itself, and only once you enable it. It sends keys to the game in two cases only:
-when you press a [marker key](#markers-preview), which you have to set first, and, if you switch that on, when you leave the pilot seat, to update
+when you press a [marker key](#markers-preview), and, if you switch that on, when you leave the pilot seat, to update
 [your ship's marker](#your-ship). In game, use borderless windowed mode so the window can draw on top.
 
 ## Game sync (preview)
@@ -186,10 +186,10 @@ Beacons need a connected account. If you connected yours before they existed, up
 Save where you are, and let the vitals HUD guide you back: which system or planet to travel to first, then the
 distance, the course and how much higher or lower the place is. In a ship, an arrow shows which way to turn.
 
-Set a **marker key** on the **Markers** page. The game only tells your exact position when asked with its chat command
+Press the **marker key**, End unless you change it on the **Markers** page. The game only tells your exact position when asked with its chat command
 `/showlocation`, so on Windows the key does that for you: it opens the chat with Enter, pastes the command, sends it, and reads the
 coordinates the game puts on the clipboard. Text you had copied is put back afterwards; anything else, like a picture, is not. Your own keys don't reach the game for that second, so they can't end up in the message.
-Don't press it while you are writing in the chat: that message would be sent. On Linux, or without the key, type
+Don't press it while you are writing in the chat: that message would be sent. Both marker keys only work in game, and can be removed. On Linux, or without the key, type
 the command yourself after choosing **Save a marker**.
 
 The game doesn't tell the overlay where you move. While you fly over a planet or moon, the overlay estimates it from your ship's heading, speed and
@@ -200,7 +200,7 @@ Markers follow the turning of planets and moons. On a fast one, expect a place t
 
 ### Your ship
 
-Set a **ship marker key** on the same page to mark where your ship is. Each ship you fly has one marker: the key moves it to where you are and keeps
+Press the **ship marker key**, Delete unless you change it on the same page, to mark where your ship is. Each ship you fly has one marker: the key moves it to where you are and keeps
 the name and note you gave it. The overlay takes the last ship you sat in the pilot seat of; two of the same model share a marker.
 
 When you leave the pilot seat, the vitals HUD reminds you of the key once you stand, or a notification does when the HUD is off. Not after leaving a
