@@ -39,6 +39,8 @@ when the game closes, so there is no folder to drop on the website. Only the
 blueprint names leave your computer. If a name stands for more than one
 blueprint, the sync page asks which one you got.
 
+![The Fleetyards sync page in the settings](docs/images/settings.png)
+
 ## Squads (preview)
 
 The **Squad** page creates a squad or joins one by its 6-character
@@ -114,6 +116,8 @@ The first tab of the overlay's window: a hologram and pictures of the ship you'r
 weapons, your vitals, location and contract, and how the game runs. The arrow button moves it to a window of its own for a second screen, where the pin
 keeps it on top; **Bring it back here** on the page, or closing that window, moves it back. It reads the same telemetry as the HUD, needs no Fleetyards account except for the fleet contracts, and nothing on it is uploaded; for a contract you accept, it looks up on Fleetyards what it can bring, without your account. Move, size and hide its
 panels, and choose what each one shows, with the sliders button.
+
+![The Dash tab while the dashboard is in a window of its own](docs/images/dashboard-moved.png)
 
 Out of a ship, the top row shows your pulse, body and outside temperature, gravity, radiation
 and stance instead, and the Heartbeat panel traces your pulse, in orange or red when your
