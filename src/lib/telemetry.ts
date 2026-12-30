@@ -12,6 +12,7 @@ export interface TelemetryStatus {
 
 const STATES: Record<string, { label: string; tone: string }> = {
   connected: { label: "Connected", tone: "success" },
+  starting: { label: "Game loading", tone: "neutral" },
   "not-enabled": { label: "Telemetry off", tone: "warning" },
   passphrase: { label: "Passphrase needed", tone: "warning" },
   error: { label: "Stream stopped", tone: "danger" },

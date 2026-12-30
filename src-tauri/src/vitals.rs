@@ -94,7 +94,7 @@ pub enum Condition {
 pub struct Vitals {
     /// Telemetry connected and the player in game.
     pub live: bool,
-    /// Why not live: "no-game", "not-enabled", "error", "menu".
+    /// Why not live: "no-game", "starting", "not-enabled", "error", "menu".
     pub reason: Option<String>,
     pub condition: Condition,
     /// When the player went down or died.

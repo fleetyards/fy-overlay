@@ -79,6 +79,7 @@ const waiting = computed(() => {
   if (v.value?.live) return null;
   return ({
     "no-game": "Star Citizen is not running",
+    starting: "Star Citizen is loading",
     "not-enabled": "Telemetry is off in the game",
     passphrase: "Telemetry passphrase missing or wrong",
     error: "Telemetry stream lost, reconnecting…",
