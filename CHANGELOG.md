@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/fleetyards/fy-overlay/compare/v0.13.0...v0.14.0) (2026-12-30)
+
+
+### Features
+
+* put the dashboard, map and telemetry into the main window ([#100](https://github.com/fleetyards/fy-overlay/issues/100)) ([a04b13e](https://github.com/fleetyards/fy-overlay/commit/a04b13ea881db513b2cfdb16ab0d7ca82769cf0f))
+
 ## [0.13.0](https://github.com/fleetyards/fy-overlay/compare/v0.12.0...v0.13.0) (2026-12-30)
 
 
