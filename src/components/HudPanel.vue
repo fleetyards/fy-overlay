@@ -20,7 +20,7 @@ const resize = async (squad: boolean, wanted: number) => {
   <section>
     <p class="intro">
       Your health and oxygen, your ship's hull and shields, and your squad, on top of the game. Plain white means all is well; amber and red don't.
-      Warnings and your fleet events pop up at the top centre of the screen.
+      Warnings, beacons and your fleet events pop up at the top centre of the screen.
       It needs no Fleetyards account, and clicks go through it.
     </p>
     <SettingRow title="Show the HUD" hint="While Star Citizen is running" :on="settings.hud" @change="set('app_set_hud', $event)" />

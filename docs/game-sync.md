@@ -21,7 +21,7 @@ This file is the exact contract the overlay implements.
 | `src-tauri/src/holo.rs`, `src/components/ShipHolo.vue` | The hologram on the dashboard: finds the ship by its class name in the item data, loads its 3D model from `GET /v1/models/{slug}` and keeps the last 20 in the cache. |
 | `src-tauri/src/outfit.rs`, `src/components/BodyHolo.vue` | The armour on the player's hologram: follows what `Game.log` puts on and takes off, finds each piece by its class name (`scKey` in the item data, else the slug's ending, else the name an installed `global.ini` gives it) and loads its model from `GET /v1/equipment/{slug}`. |
 | `src-tauri/src/vitals.rs`, `src/VitalsHud.vue` | The vitals HUD. Nothing from it is uploaded, except to the player's squad, unless they switch that off. |
-| `src-tauri/src/vitals/toasts.rs`, `src/ToastHud.vue` | The HUD's notifications at the top centre of the screen: warnings and fleet events. Whether the helmet is on comes from `outfit.rs`. |
+| `src-tauri/src/vitals/toasts.rs`, `src/ToastHud.vue` | The HUD's notifications at the top centre of the screen: warnings, beacons and fleet events. Whether the helmet is on comes from `outfit.rs`. |
 | `src-tauri/src/squad.rs`, `src/components/SquadPanel.vue` | Squads: the API, the live channel, and sharing the own status (fleetyards/fleetyards#6814). |
 | `src-tauri/src/squad/events.rs`, `src/components/SquadEvents.vue` | Fleet events: the reminder, and joining an event's squad (`GET /v1/squads/events`, `POST /v1/squads/events/{id}/members`). |
 | `scripts/mock-game/` | A stand-in for the 5.0 API, serving a recording with the 5.0-only fields added, for testing without the game. |
@@ -31,7 +31,7 @@ This file is the exact contract the overlay implements.
 | `src-tauri/src/blueprints.rs` | Reads received blueprints from `Game.log` and `logbackups/`, with a translation's `global.ini` if there is one. Follows fleetyards/fleetyards `blueprintLog.ts` and `blueprintTranslation.ts`. |
 | `src-tauri/src/enemies.rs`, `src/components/EnemiesPanel.vue` | The kill-on-sight list: a local file, kept in step with Fleetyards. |
 | `src-tauri/src/markers.rs`, `src-tauri/src/markers/`, `src/components/MarkersPanel.vue`, `src/components/HudGuide.vue` | Markers: asking the game for the position (`chat.rs`), the way to one (`geo.rs`), following the player between two positions (`reckon.rs`), leaving the pilot seat (`chair.rs`), the planets' positions and day lengths (`bodies.rs`), the file and the share codes (`book.rs`). Nothing from it is uploaded. |
-| `src-tauri/src/beacons.rs`, `src/components/BeaconsPanel.vue`, `src/components/HudBeacon.vue` | Beacons: the API, the live channel, telling the player, and the marker that leads a helper there. |
+| `src-tauri/src/beacons.rs`, `src/components/BeaconsPanel.vue`, `src/components/HudBeacon.vue`, `src/ToastHud.vue` | Beacons: the API, the live channel, telling the player, and the marker that leads a helper there. |
 | `src-tauri/src/starmap.rs`, `src/MapWindow.vue`, `src/components/StarmapView.vue`, `src/lib/starmap.ts` | The map: `GET /v1/locations/{system}/starmap`, cached for 12 hours, and where the player is. The telemetry's places are found on it by name (`findPlace`). Nothing from it is uploaded. |
 | `src/components/SyncPanel.vue` | Connect/disconnect, the toggles, status, "which ship" choices, add-to-hangar suggestions, the telemetry passphrase. |
 

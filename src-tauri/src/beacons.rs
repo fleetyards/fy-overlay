@@ -27,7 +27,7 @@ use crate::{auth, notify, sync, vitals, window};
 
 const SCOPE: &str = "game:beacons";
 const KINDS: [&str; 7] = ["medical", "combat", "refuel", "transport", "cargo", "mining", "other"];
-/// So long a new beacon stands on the HUD, and the beacon key answers it.
+/// So long a new beacon stands among the HUD's notifications, and the beacon key answers it.
 const ALERT_SECS: i64 = 30;
 /// So long the key does nothing for a new one: the press was for what stood there before.
 const READ_MS: i64 = 1500;

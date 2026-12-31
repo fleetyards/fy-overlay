@@ -1,13 +1,16 @@
 <script setup lang="ts">
 // The HUD's notifications, at the top centre of the screen
 // (src-tauri/src/vitals/toasts.rs). A warning stays for as long as it is true,
-// an event until a while after its start.
+// an event until a while after its start, a beacon for as long as the beacon key
+// answers it.
 // They look like the toasts of the Fleetyards web app (AppNotifications), without
 // a close button: clicks go to the game.
 import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { kindOf, money, placeName, useBeacons } from "./lib/beacons";
+import type { Hotkey, HotkeyChange } from "./lib/settings";
 import type { Level } from "./lib/ship";
 import { elapsed, eventViews, type SquadStatus } from "./lib/squad";
 import type { Vitals } from "./lib/vitals";
@@ -17,12 +20,17 @@ import "./hud.css";
 const SHOWN_MS = 120_000;
 /** The missing helmet, after getting up. */
 const HELMET_MS = 30_000;
+/** A new beacon: as ALERT_SECS in src-tauri/src/beacons.rs. */
+const BEACON_MS = 30_000;
+/** What happened to a beacon. */
+const NOTICE_MS = 30_000;
 
 interface Toast {
   key: string;
   level: Level;
   title: string;
   value?: string;
+  /** May have several lines. */
   note?: string;
   /** Stays until it is no longer true. */
   lasts?: boolean;
@@ -30,13 +38,16 @@ interface Toast {
   ms?: number;
 }
 
-const EXAMPLE: Toast = { key: "example", level: "", title: "Notifications", note: "Warnings and your fleet events show up here", lasts: true };
+const EXAMPLE: Toast = { key: "example", level: "", title: "Notifications", note: "Warnings, beacons and your fleet events show up here", lasts: true };
 
 const root = useTemplateRef<HTMLElement>("root");
 const locked = ref(true);
 const now = ref(Date.now());
 const vitals = shallowRef<Vitals | null>(null);
 const squad = shallowRef<SquadStatus | null>(null);
+const { status: beacons } = useBeacons();
+const beaconKey = ref<string | null>(null);
+const fresh = (at: string, ms: number) => now.value - new Date(at).getTime() < ms;
 
 const warnings = computed(() => {
   const v = vitals.value;
@@ -47,10 +58,29 @@ const warnings = computed(() => {
   const alive = v.condition !== "dead";
   const airless = v.breathable === false;
   if (alive && v.helmet === false && airless) list.push({ key: "helmet", level: "bad", title: "Put your helmet on", note: "No breathable air", lasts: true });
-  else if (alive && v.helmet === false && v.leftSeat && now.value - new Date(v.leftSeat).getTime() < HELMET_MS)
+  else if (alive && v.helmet === false && v.leftSeat && fresh(v.leftSeat, HELMET_MS))
     list.push({ key: `seat:${v.leftSeat}`, level: "warn", title: "No helmet on", note: "You left your seat without it", ms: HELMET_MS });
   if ((v.radiation ?? 0) > 0) list.push({ key: "radiation", level: "warn", title: "Radiation", value: v.radiation?.toFixed(2), lasts: true });
   if (airless && !(alive && v.helmet === false)) list.push({ key: "air", level: "warn", title: "No breathable air", lasts: true });
+  return list;
+});
+
+// A new beacon and what happens to one. The player's own is on the vitals HUD.
+const calls = computed(() => {
+  const s = beacons.value;
+  const list: Toast[] = [];
+  if (!s || !vitals.value?.live) return list;
+  const { alert, notice } = s;
+  const b = alert && fresh(alert.at, BEACON_MS) ? s.beacons.find((b) => b.id === alert.id && !b.helping && !b.declined && b.helperCount < b.helpersWanted) : null;
+  if (alert && b)
+    list.push({
+      key: `beacon:${alert.id}:${alert.at}`,
+      level: "warn",
+      title: `${b.user.username} ${kindOf(b.kind).needs}`,
+      note: [[b.reward && money(b.reward), placeName(b.place)].filter(Boolean).join(" · "), b.note, beaconKey.value ? `${beaconKey.value}: I'm on my way` : "Answer it on the beacons page"].filter(Boolean).join("\n"),
+      ms: BEACON_MS,
+    });
+  if (notice && fresh(notice.at, NOTICE_MS)) list.push({ key: `notice:${notice.at}`, level: "", title: notice.text, ms: NOTICE_MS });
   return list;
 });
 
@@ -73,7 +103,7 @@ const event = computed<Toast | null>(() => {
   };
 });
 
-const current = computed(() => (event.value ? [...warnings.value, event.value] : warnings.value));
+const current = computed(() => [...warnings.value, ...calls.value, ...(event.value ? [event.value] : [])]);
 
 // Since when each is there. One that comes back is new again.
 const since = ref<Record<string, number>>({});
@@ -100,6 +130,8 @@ onMounted(async () => {
   unlisten.push(await listen<Vitals>("vitals", (e) => (vitals.value = e.payload)));
   unlisten.push(await listen<SquadStatus>("squad-status", (e) => (squad.value = e.payload)));
   unlisten.push(await getCurrentWindow().listen<boolean>("vitals-locked", (e) => (locked.value = e.payload)));
+  unlisten.push(await listen<HotkeyChange>("hotkey", (e) => e.payload.action === "beacon" && (beaconKey.value = e.payload.hotkey?.label ?? null)));
+  beaconKey.value = (await invoke<Hotkey | null>("get_hotkey", { action: "beacon" }))?.label ?? null;
   squad.value = await invoke<SquadStatus>("squad_status");
   vitals.value = await invoke<Vitals>("vitals_snapshot");
   locked.value = await invoke<boolean>("vitals_locked");
@@ -152,7 +184,7 @@ onUnmounted(() => {
 .toast__title,
 .toast__note { min-width: 0; overflow-wrap: anywhere; }
 .toast__value { white-space: nowrap; }
-.toast__note { grid-column: 1 / 3; font-size: 14px; color: var(--color-text); }
+.toast__note { grid-column: 1 / 3; font-size: 14px; white-space: pre-line; color: var(--color-text); }
 .toast__progress {
   position: absolute;
   bottom: 0;

@@ -74,7 +74,7 @@ red mean something is wrong, also on the bars at the frame's top and bottom edge
 
 Notifications pop up at the top centre of the same screen: "Downed", "Dead", missing air and radiation for
 as long as they apply, a missing helmet for 30 seconds after you leave a seat, or until you put it on where there is
-no air, and your fleet events from 15 minutes before the start until
+no air, new [beacons](#beacons-preview) for 30 seconds, and your fleet events from 15 minutes before the start until
 2 minutes after it. They are sized with the vitals.
 
 <img src="docs/images/hud-toasts.png" alt="Notifications: downed, no helmet where there is no air, radiation, a fleet event, and no helmet after leaving a seat" width="690">
@@ -213,13 +213,13 @@ overlay keeps a copy, so the search also works offline. The key can be changed u
 
 ## Beacons (preview)
 
-<img src="docs/images/hud-beacon.png" alt="The HUD with a new beacon: who needs medical help, the reward, the place and the note" width="280" align="right">
+<img src="docs/images/hud-beacon.png" alt="The notification of a new beacon: who needs medical help, the reward, the place and the note" width="345" align="right">
 
 Out of fuel, bleeding out, or a hold full of cargo and nobody to carry it? The **Beacons** page calls your squad, the fleets you pick,
 your friends on Fleetyards, or all of them. Say what you need, how many helpers, and offer a reward if you like. Fleetyards doesn't move any aUEC: you pay each other in game.
 A beacon ends when you say so, or after an hour, and you can have one at a time.
 
-A new beacon shows on the vitals HUD for 30 seconds, and as a notification when the HUD is off. Set a **beacon key** on the page to
+A new beacon shows at the top centre of the screen for 30 seconds, and as a desktop notification when the HUD is off. Your own stays on the vitals HUD until it ends. Set a **beacon key** on the page to
 answer it in game with **I'm on my way**. You choose which kinds you want to hear about. While the game isn't running, look at the page.
 
 A beacon names the place you are at, unless you switch that off. With **Locate me** you can add your exact position, as for a
