@@ -131,7 +131,7 @@ fn views(media: &Media, landed: bool) -> BTreeMap<&'static str, String> {
     VIEWS.iter().filter_map(|(view, key)| Some((*view, picture(key)?))).collect()
 }
 
-fn valid_slug(slug: &str) -> bool {
+pub(crate) fn valid_slug(slug: &str) -> bool {
     !slug.is_empty() && slug.len() <= 100 && slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
