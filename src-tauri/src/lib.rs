@@ -196,6 +196,8 @@ pub fn run() {
             markers::markers_guide,
             markers::markers_code,
             markers::markers_import,
+            markers::markers_share,
+            markers::markers_keep,
             markers::markers_auto_ship,
             contracts::contracts_load,
             actions::ship_action,
@@ -294,6 +296,7 @@ pub fn run() {
             squad::start(app.handle());
             enemies::start(app.handle());
             beacons::start(app.handle());
+            markers::cloud::start(app.handle());
             vitals::start(app.handle());
 
             let open_item = MenuItem::with_id(app, "open", "Open Fleetyards Overlay", true, None::<&str>)?;

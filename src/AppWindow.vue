@@ -187,7 +187,7 @@ onUnmounted(() => {
       <ShipPanel v-else-if="page === 'ship'" @open-sync="page = 'sync'" />
       <SquadPanel v-else-if="page === 'squad'" @open-sync="page = 'sync'" />
       <BeaconsPanel v-else-if="page === 'beacons'" @open-sync="page = 'sync'" />
-      <MarkersPanel v-else-if="page === 'markers'" />
+      <MarkersPanel v-else-if="page === 'markers'" @open-sync="page = 'sync'" />
       <EnemiesPanel v-else-if="page === 'enemies'" @open-sync="page = 'sync'" />
       <TargetPanel v-else-if="page === 'targets'" :flown="flown" :aboard="!!sync?.telemetry.shipClass" />
       <AppearancePanel v-else-if="page === 'appearance'" :account="sync?.account ?? null" @open-sync="page = 'sync'" />

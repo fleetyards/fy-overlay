@@ -3,11 +3,11 @@
 // to turn. The game doesn't tell where the player is all the time, so it also
 // says how old the position is, or that it is estimated from the flight since,
 // and how to get a new one. And what there is to know about the ship's marker
-// when the player leaves the pilot seat.
+// when the player leaves the pilot seat, or that somebody in the squad shared one.
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { faArrowUp, faLocationDot, faShuttleSpace } from "@fortawesome/free-solid-svg-icons";
+import { faArrowUp, faLocationDot } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
 import { ago, climb, degrees, kindOf, step, turn, useMarkers } from "../lib/markers";
 import type { Hotkey, HotkeyChange } from "../lib/settings";
@@ -79,7 +79,7 @@ onUnmounted(() => unlisten?.());
     </template>
     <span v-if="line" class="guide__note" :class="{ 'is-warn': line.warn }">{{ line.text }}</span>
     <template v-if="notice">
-      <FaIcon :icon="faShuttleSpace" class="guide__icon" />
+      <FaIcon :icon="kindOf(notice.kind).icon" class="guide__icon" />
       <span class="guide__name">{{ notice.title }}</span>
       <span v-if="notice.text" class="guide__note">{{ notice.text }}</span>
     </template>
