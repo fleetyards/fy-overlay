@@ -210,15 +210,21 @@ In a wide window, **Squad**, **Beacons**, **Markers** and **KOS** use the full w
 
 Your ships from your Fleetyards hangar. The **Ship** page opens on the one you are in, or you pick another. What you change here is changed on Fleetyards too.
 
-![Changing a part of a loadout](docs/images/ship-parts.png)
+![The loadouts of a Cutlass Black](docs/images/ship-loadouts.png)
 
-- **Loadout:** the ship's loadouts, and which one it flies. Create, copy and change them slot by slot; each part shows how it compares with the one it replaces. Only for ships that can be flown in the game.
+- **Loadout:** the ship's loadouts, and which one is active. A hologram shows the hull with the parts in it, as on the website: point at one to see what it is, click it to swap it. Create, copy and change loadouts slot by slot; each part shows how it compares with the one it replaces. Only for ships that can be flown in the game.
 - **Inventory:** what is on board. Put goods in, take them out, and look at the log.
 - **Cargo grid:** your cargo as crates in the ship's holds. Switch on **Move crates** to stand them where you want them; **R** turns the one you hold. Every move is saved.
 
 Inventory and cargo grid only show for ships that have room for them. The game doesn't tell the overlay what you load or fit, so nothing here changes by itself.
 
+![Changing a part of a loadout](docs/images/ship-parts.png)
+
 ![The cargo grid of a C2 Hercules](docs/images/ship-grid.png)
+
+On a Xeneon Edge or another very wide screen, the loadouts, the hologram, the figures and the slots stand side by side, and inventory and cargo grid share one page.
+
+![The Ship page on a Xeneon Edge](docs/images/ship-edge.png)
 
 The page needs a connected account. If you own several of one model, pick yours: the game only names the model.
 

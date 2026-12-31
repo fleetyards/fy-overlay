@@ -76,6 +76,7 @@ const title = computed(() => PAGES.find((p) => p.id === page.value)!.title);
 // The pages in a window of their own; null until that is known.
 const popouts = ref<string[] | null>(null);
 const live = computed(() => LIVE.includes(page.value));
+const full = computed(() => live.value || page.value === "ship");
 const popped = computed(() => (popouts.value?.includes(page.value) ? (page.value as LivePage) : null));
 
 // The settings open where they were left.
@@ -167,8 +168,8 @@ onUnmounted(() => {
       <div class="nav__foot">Version {{ settings?.version }}</div>
     </nav>
 
-    <main ref="content" class="content" :class="{ 'content--full': live && !popped, 'content--wide': !live && !inSettings }">
-      <h1 v-if="!live || popped">{{ title }}</h1>
+    <main ref="content" class="content" :class="{ 'content--full': full && !popped, 'content--wide': !live && !inSettings }">
+      <h1 v-if="!full || popped">{{ title }}</h1>
       <PoppedOut v-if="popped" :page="popped" :title="title" />
       <template v-else-if="live">
         <template v-if="popouts">

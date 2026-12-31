@@ -228,6 +228,8 @@ pub fn run() {
             holo::holo_outfit,
             holo::holo_piece,
             holo::holo_views,
+            holo::holo_loadout,
+            holo::holo_part,
             inspector::telemetry_snapshot,
             inspector::telemetry_set_recording,
             inspector::telemetry_open_recordings,

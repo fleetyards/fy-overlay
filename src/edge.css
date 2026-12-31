@@ -37,3 +37,10 @@ html.edge button.line { min-height: var(--tap); align-content: center; font-size
 html.edge .enemies li { min-height: calc(var(--tap) + 8px); }
 html.edge .markers .go { width: 96px; }
 html.edge .squad .join__input { height: var(--tap); font-size: 1rem; }
+
+html.edge { --field: var(--tap); }
+html.edge .btn--sm { height: calc(var(--tap) - 6px); min-width: calc(var(--tap) - 6px); font-size: 1rem; }
+html.edge .btn--icon { padding: 0; }
+html.edge .seg { height: calc(var(--tap) + 4px); }
+html.edge .seg button { padding: 0 20px; font-size: 1.0625rem; }
+html.edge .tag { font-size: 0.9375rem; }

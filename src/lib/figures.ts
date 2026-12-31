@@ -10,6 +10,8 @@ export interface Figure {
   less?: boolean;
   /** Two parts have twice as much of it. */
   adds?: boolean;
+  /** What a ship's own figure is called that comes from its best part alone. */
+  best?: string;
 }
 
 type Data = Record<string, any>;
@@ -17,7 +19,7 @@ const n = (v: number, digits = 0) => v.toLocaleString("en", { maximumFractionDig
 const sum = (damage?: Record<string, unknown>) => Object.values(damage ?? {}).reduce<number>((s, v) => s + (typeof v === "number" ? v : 0), 0);
 
 /** [key, label, value, unit, options] */
-type Row = [string, string, unknown, string?, { less?: boolean; adds?: boolean; digits?: number; per?: number }?];
+type Row = [string, string, unknown, string?, { less?: boolean; adds?: boolean; best?: string; digits?: number; per?: number }?];
 
 function rows(type: string | undefined, d: Data): Row[] {
   switch (type) {
@@ -57,7 +59,7 @@ function rows(type: string | undefined, d: Data): Row[] {
       ];
     case "QuantumDrive":
       return [
-        ["quantumSpeed", "Speed", d.driveSpeed, "Mm/s", { per: 1e6 }],
+        ["quantumSpeed", "Speed", d.driveSpeed, "Mm/s", { per: 1e6, best: "Quantum speed" }],
         ["fuel", "Fuel use", d.quantumFuelConsumption, "mSCU/Gm", { less: true }],
         ["spool", "Spool-up", d.spoolUpTime, "s", { less: true, digits: 1 }],
         ["cooldown", "Cooldown", d.cooldownTime, "s", { less: true, digits: 1 }],
@@ -84,9 +86,9 @@ function rows(type: string | undefined, d: Data): Row[] {
 /** The first is the one a part is ranked by. */
 export function figuresOf(part: Part | undefined): Figure[] {
   if (!part?.typeData) return [];
-  return rows(part.type, part.typeData).flatMap(([key, label, raw, unit = "", { less, adds, digits = 0, per = 1 } = {}]) => {
+  return rows(part.type, part.typeData).flatMap(([key, label, raw, unit = "", { less, adds, best, digits = 0, per = 1 } = {}]) => {
     if (typeof raw !== "number" || !raw) return [];
-    return [{ key: `${part.type}.${key}`, label, value: raw, text: `${n(raw / per, digits)}${unit ? ` ${unit}` : ""}`, less, adds }];
+    return [{ key: `${part.type}.${key}`, label, value: raw, text: `${n(raw / per, digits)}${unit ? ` ${unit}` : ""}`, less, adds, best }];
   });
 }
 
@@ -109,8 +111,10 @@ export function totals(parts: Part[], before: Part[]): Total[] {
   const add = (list: Part[]) => {
     const all = new Map<string, Figure>();
     for (const f of list.flatMap(figuresOf)) {
+      const held = all.get(f.key);
+      if (f.best && f.value > (held?.value ?? 0)) all.set(f.key, { ...f, label: f.best });
       if (!f.adds) continue;
-      const value = (all.get(f.key)?.value ?? 0) + f.value;
+      const value = (held?.value ?? 0) + f.value;
       all.set(f.key, { ...f, value, text: n(value) });
     }
     return all;

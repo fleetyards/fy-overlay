@@ -60,6 +60,18 @@ export function stow(stock: Lot[], itemOf: (thing: Thing) => GridItem | undefine
     .sort((a, b) => b.scu - a.scu);
 }
 
+/** Told apart from one another; a longer list starts over. */
+const COLOURS = ["#4fc3f7", "#ffb74d", "#81c784", "#f06292", "#fff176", "#9575cd", "#4db6ac", "#e57373", "#aed581", "#7986cb", "#a1887f"];
+const GEAR = "#90a4ae";
+/** The colour of what is carried, by its name: the same in the grid and in the list. */
+export function coloursOf(stock: Lot[]): (name: string) => string {
+  const scu = new Map<string, number>();
+  for (const l of stock) if (l.volumeScu != null && (l.item?.type === "Commodity" || l.category === "commodity" || thingOf(l))) scu.set(l.name, (scu.get(l.name) ?? 0) + l.volumeScu);
+  const names = [...scu].sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).map(([name]) => name);
+  const found = new Map(names.map((name, i) => [name, COLOURS[i % COLOURS.length]]));
+  return (name) => found.get(name) ?? GEAR;
+}
+
 type SizesOf = (commodity?: string) => number[];
 
 /** The fewest containers the goods come in, none larger than `largest`. */

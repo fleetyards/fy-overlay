@@ -112,6 +112,7 @@ pub(crate) fn id(id: &str) -> Result<&str, String> {
 #[serde(rename_all = "camelCase")]
 struct Picture {
     small_url: Option<String>,
+    medium_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -167,6 +168,8 @@ pub struct Ship {
     model: String,
     slug: String,
     image: Option<String>,
+    /// The picture of it in its surroundings.
+    art: Option<String>,
     /// In SCU: the cargo grid, and the storage for personal things.
     cargo: f64,
     storage: f64,
@@ -182,6 +185,7 @@ fn told(text: Option<String>) -> Option<String> {
 impl From<Vehicle> for Ship {
     fn from(v: Vehicle) -> Self {
         let m = v.model.media;
+        let art = m.store_image.as_ref().and_then(|p| p.medium_url.clone());
         let image = [m.angled_view_colored, m.angled_view, m.store_image].into_iter().flatten().find_map(|p| p.small_url);
         Ship {
             id: v.id,
@@ -190,6 +194,7 @@ impl From<Vehicle> for Ship {
             model: v.model.name,
             slug: v.model.slug,
             image,
+            art,
             cargo: v.cargo,
             storage: v.model.metrics.personal_inventory,
             module_ids: v.model_module_ids,

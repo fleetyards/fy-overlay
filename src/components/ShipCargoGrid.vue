@@ -1,31 +1,29 @@
 <script setup lang="ts">
 // The ship's cargo grid with what it carries in crates. Where the player stands a crate is
 // kept on Fleetyards, and the website shows it there too.
-import { computed, onMounted, onUnmounted, ref, shallowRef, toRef, useTemplateRef, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { faArrowsRotate } from "@fortawesome/free-solid-svg-icons";
+import { faArrowsRotate, faBoxesStacked } from "@fortawesome/free-solid-svg-icons";
+import CargoLoad from "./CargoLoad.vue";
 import FaIcon from "./FaIcon.vue";
-import { useCargo } from "../lib/cargo";
+import type { useCargo } from "../lib/cargo";
 import type { PinnedPlacement } from "../lib/grid/arrangement";
 import { CARGO_SIZES, CONTAINER_DEFS, type CargoHold, type GridItem } from "../lib/grid/containers";
-import { crates, drawable, stow, thingKey, thingOf } from "../lib/grid/load";
+import { coloursOf, crates, drawable, stow, thingKey, thingOf } from "../lib/grid/load";
 import { pack, placementsOf, type Lifted, type Target } from "../lib/grid/pack";
 import { gridScene, type GridScene } from "../lib/grid/scene";
 import type { HangarShip } from "../lib/hangar";
 import { paint } from "../lib/theme";
 
-const props = defineProps<{ ship: HangarShip }>();
-
-/** Told apart from one another; a longer list starts over. */
-const COLOURS = ["#4fc3f7", "#ffb74d", "#81c784", "#f06292", "#fff176", "#9575cd", "#4db6ac", "#e57373", "#aed581", "#7986cb", "#a1887f", "#90a4ae"];
-const colourOf = (i: number) => COLOURS[i % COLOURS.length];
+const props = defineProps<{ ship: HangarShip; state: ReturnType<typeof useCargo>; /** What is on board is listed beside it. */ wide: boolean }>();
 
 interface Shapes {
   sizes: Record<string, number[] | null>;
   things: Record<string, { name: string; cells: { x: number; y: number; z: number } | null; volume: number | null }>;
 }
 
-const { cargo, problem, busy, load, change } = useCargo(toRef(() => props.ship.id));
+const { cargo, problem, busy, load, change } = props.state;
+const colour = computed(() => coloursOf(cargo.value?.stock ?? []));
 const holds = shallowRef<CargoHold[] | null>(null);
 const shapes = shallowRef<Shapes | null>(null);
 const failed = ref<string | null>(null);
@@ -84,6 +82,8 @@ const packed = computed(() => (holds.value && cargo.value && shapes.value ? pack
 const left = computed(() => packed.value?.left.reduce((sum, r) => sum + r.size * r.quantity, 0) ?? 0);
 /** Only those drawn here: the others keep where they stand. */
 const drawn = computed(() => [...new Set(goods.value.flatMap((g) => g.positionId ?? []))]);
+/** Of the grid; the personal storage is no part of it. */
+const used = computed(() => goods.value.reduce((sum, g) => sum + g.scu, 0) - left.value);
 const placedByHand = computed(() => stored.value.some((p) => drawn.value.includes(p.positionId)));
 
 async function save(placements: PinnedPlacement[]) {
@@ -98,7 +98,7 @@ function moved(lifted: Lifted, target: Target) {
 
 const canvas = useTemplateRef<HTMLCanvasElement>("canvas");
 let scene: GridScene | null = null;
-const show = () => packed.value && scene?.show(packed.value, goods.value.map((_, i) => colourOf(i)), paint.value.tint);
+const show = () => packed.value && scene?.show(packed.value, goods.value.map((g) => colour.value(g.label)), paint.value.tint);
 watch([packed, paint], show);
 watch([arranging, busy], () => scene?.arrange(arranging.value && !busy.value));
 const onKey = (e: KeyboardEvent) => e.key.toLowerCase() === "r" && scene?.turn() && e.preventDefault();
@@ -129,35 +129,61 @@ function again() {
 </script>
 
 <template>
-  <section class="grid" aria-label="Cargo grid">
-    <p v-if="problem || failed" class="warn" role="alert">{{ problem ?? failed }} <button class="btn btn--xs" @click="again">Try again</button></p>
-    <div class="grid__tools">
-      <button class="btn btn--xs" :class="{ active: arranging }" :aria-pressed="arranging" :disabled="!drawn.length" @click="arranging = !arranging">Move crates</button>
-      <button v-if="placedByHand" class="btn btn--xs" :disabled="busy" @click="save([])">Pack by itself</button>
-      <span class="sub grid__hint">{{ arranging ? "Drag a crate with nothing on top. R turns it." : "Drag to look around." }}</span>
-      <button class="btn btn--xs btn--bare" aria-label="Look from the start again" title="Look from the start again" @click="scene?.lookFromStart()"><FaIcon :icon="faArrowsRotate" /></button>
-    </div>
-    <div class="grid__view">
+  <section class="grid" :class="{ 'grid--wide': wide }" aria-label="Cargo grid">
+    <div class="grid__view pane">
       <canvas ref="canvas" role="img" :aria-label="`Cargo grid of the ${ship.model}`" />
       <p v-if="!packed && !failed && !problem" class="grid__note" role="status">Loading the cargo grid…</p>
       <p v-else-if="packed && !packed.holds.length" class="grid__note">Fleetyards doesn't know the shape of this ship's cargo grid.</p>
+      <div class="grid__top">
+        <div class="seg" role="group" aria-label="What dragging does">
+          <button :class="{ on: !arranging }" :aria-pressed="!arranging" @click="arranging = false">Look around</button>
+          <button :class="{ on: arranging }" :aria-pressed="arranging" :disabled="!drawn.length" @click="arranging = true">Move crates</button>
+        </div>
+        <p v-if="problem || failed" class="warn" role="alert">{{ problem ?? failed }} <button class="btn btn--sm" @click="again">Try again</button></p>
+      </div>
+      <span class="sub grid__hint">{{ arranging ? "Drag a crate with nothing on top. R turns it." : "Drag to look around." }}</span>
+      <button class="btn btn--md btn--icon grid__start" aria-label="Look from the start again" title="Look from the start again" @click="scene?.lookFromStart()"><FaIcon :icon="faArrowsRotate" /></button>
     </div>
-    <p v-if="left" class="warn" role="status">{{ left.toLocaleString("en") }} SCU don't fit into the grid.</p>
-    <ul v-if="goods.length" class="grid__goods" aria-label="What is in the crates">
-      <li v-for="(g, i) in goods" :key="g.label + i"><span class="swatch" :style="{ background: colourOf(i) }" /> {{ g.label }} <span class="sub">{{ g.count ? `${g.count} ×` : `${g.scu.toLocaleString("en")} SCU` }}</span></li>
-    </ul>
-    <p v-else-if="packed" class="sub">Nothing on board that has a place in the grid.</p>
+    <aside v-if="!wide || left || placedByHand" class="grid__side" :class="{ pane: !wide }">
+      <template v-if="!wide">
+        <CargoLoad :stock="cargo?.stock ?? []" :used="used" :room="ship.cargo">{{ left ? "" : `${Math.max(0, ship.cargo - used).toLocaleString("en")} SCU free` }}</CargoLoad>
+        <ul v-if="goods.length" aria-label="What is in the crates">
+          <li v-for="(g, i) in goods" :key="g.label + i"><i :style="{ background: colour(g.label) }" /><span>{{ g.label }}</span> {{ g.count ? `${g.count} ×` : `${g.scu.toLocaleString("en")} SCU` }}</li>
+        </ul>
+        <p v-else-if="packed" class="sub">Nothing on board that has a place in the grid.</p>
+      </template>
+      <p v-if="left" class="warn" role="status">{{ left.toLocaleString("en") }} SCU don't fit into the grid.</p>
+      <template v-if="placedByHand">
+        <p class="sub grid__by-hand">You moved crates by hand. The website shows them the same way.</p>
+        <button class="btn btn--md" :disabled="busy" @click="save([])"><FaIcon :icon="faBoxesStacked" /> Pack automatically</button>
+      </template>
+    </aside>
   </section>
 </template>
 
 <style scoped>
-.grid { min-width: 0; }
-.grid p { margin: 8px 0; }
-.grid__tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-.grid__hint { flex: 1; min-width: 12ch; }
-.grid__view { position: relative; height: max(300px, calc(100vh - 380px)); overflow: hidden; background: var(--color-well); border: 1px solid var(--color-edge-faint); border-radius: 8px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 20px; }
+.grid p { margin: 0; }
+.grid__view { position: relative; min-height: 0; overflow: hidden; background: var(--color-well); }
 .grid__view canvas { position: absolute; inset: 0; touch-action: none; }
-.grid .grid__note { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; font-size: 0.8125rem; color: var(--color-text-dim); }
-.grid__goods { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 0.875rem; }
-.swatch { display: inline-block; width: 11px; height: 11px; margin-right: 4px; border-radius: 2px; }
+.grid .grid__note { position: absolute; inset: 0; display: grid; place-content: center; font-size: 0.8125rem; color: var(--color-text-dim); pointer-events: none; }
+.grid__top { position: absolute; top: 12px; right: 12px; left: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; pointer-events: none; }
+.grid__top > * { pointer-events: auto; }
+.grid__hint { position: absolute; bottom: 14px; left: 16px; pointer-events: none; }
+.grid__start { position: absolute; right: 12px; bottom: 12px; }
+.grid__side { display: flex; flex-direction: column; gap: 16px; min-height: 0; padding: 16px; overflow-y: auto; }
+.grid__side > .btn { flex: none; }
+.grid__by-hand { margin-top: auto; font-size: 0.75rem; }
+ul { margin: 0; padding: 0; list-style: none; font-size: 0.875rem; }
+li { display: flex; align-items: center; gap: 10px; min-height: 38px; border-top: 1px solid var(--color-edge-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+li i { flex: none; width: 12px; height: 12px; border-radius: 3px; }
+li span { overflow: hidden; flex: 1; text-overflow: ellipsis; color: var(--color-lifted); }
+.grid--wide { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); gap: 12px; }
+.grid--wide .grid__side { flex-flow: row wrap; align-items: center; justify-content: space-between; padding: 0; }
+.grid--wide .grid__by-hand { flex: 1; margin: 0; }
+@media (max-width: 1099px) { .grid:not(.grid--wide) { grid-template-columns: minmax(0, 1fr) 250px; } }
+@media (max-width: 900px) {
+  .grid:not(.grid--wide) { grid-template: clamp(280px, 52vh, 620px) auto / minmax(0, 1fr); }
+  .grid__side { overflow: visible; }
+}
 </style>

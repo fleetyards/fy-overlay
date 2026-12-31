@@ -13,6 +13,8 @@ export interface Part {
   itemClassLabel?: string;
   typeData?: Record<string, any>;
   scKey?: string | null;
+  /** What it looks like: src/lib/loadoutHolo.ts. */
+  holoUrl?: string | null;
 }
 export interface Slot {
   name: string;
@@ -87,6 +89,13 @@ export function put(fit: Fit, { path, slot, part }: Place, id: string | null): F
   return next;
 }
 
+/** A slot and all that sits in it as they were in another fit. */
+export function revert(fit: Fit, to: Fit, path: string): Fit {
+  const here = (p: string) => p === path || p.startsWith(`${path}/`);
+  const mix = <T>(now: Record<string, T>, was: Record<string, T>) => Object.fromEntries([...Object.entries(now).filter(([p]) => !here(p)), ...Object.entries(was).filter(([p]) => here(p))]);
+  return { modules: mix(fit.modules, to.modules), parts: mix(fit.parts, to.parts), crafted: mix(fit.crafted, to.crafted) };
+}
+
 /** What is known of the ship: each part, and the slots each brings where it sits. */
 export class Known {
   private parts = new Map<string, Part>();
@@ -97,7 +106,7 @@ export class Known {
   ) {
     this.learn(hull);
     for (const m of modules) {
-      this.parts.set(m.id, { id: m.id, name: m.name, category: MODULE, type: "Module" });
+      this.parts.set(m.id, { id: m.id, name: m.name, category: MODULE, type: "Module", scKey: m.scKey });
       if (m.slot) this.below(m.slot, m.id, (m.hardpoints ?? []).map((p) => this.slotOf(p)));
     }
   }
@@ -215,6 +224,65 @@ export function groupsOf(tree: Place[]): Group[] {
   return [{ id: "modules", title: "Modules", places: modules }, ...GROUPS.map(({ id, title, categories }) => ({ id, title, places: all.filter((p) => categories.includes(filedUnder(p) ?? "")) }))].filter((g) => g.places.length);
 }
 
+/** `one` names a slot of the group, `colour` marks it, and `holo` is that on the website's hologram. */
+export interface Kind { one: string; colour: string; holo?: string }
+export const KINDS: Record<string, Kind> = {
+  modules: { one: "Module", colour: "#6ea9dc" },
+  weapons: { one: "Weapon", colour: "#d9716d", holo: "#c25450" },
+  missiles: { one: "Missiles and bombs", colour: "#d88a50", holo: "#c9783f" },
+  shields: { one: "Shield generator", colour: "#a797f3", holo: "#9a86f0" },
+  power: { one: "Power plant", colour: "#c9a83a", holo: "#c9a83a" },
+  coolers: { one: "Cooler", colour: "#46a9b8", holo: "#46a9b8" },
+  quantum: { one: "Quantum drive", colour: "#d07fd2", holo: "#c25ec4" },
+  radar: { one: "Radar", colour: "#5fb57a", holo: "#4f9e66" },
+  life: { one: "Life support", colour: "#d287b0", holo: "#c06a96" },
+  blades: { one: "Flight blade", colour: "#a8b3c2", holo: "#a8b3c2" },
+  auxiliary: { one: "Tractor beams and pods", colour: "#8fae4a", holo: "#8fae4a" },
+};
+/** The group of each slot, by path. One that has none by itself belongs to what it sits in: a missile to its rack. */
+export function kindsOf(places: Place[], above?: string, found = new Map<string, string>()): Map<string, string> {
+  for (const p of places) {
+    const category = filedUnder(p) ?? "";
+    const kind = isModule(p) ? "modules" : (GROUPS.find((g) => g.categories.includes(category))?.id ?? above);
+    if (kind) found.set(p.path, kind);
+    kindsOf(p.below, kind === "modules" ? undefined : kind, found);
+  }
+  return found;
+}
+
+const SECTIONS: { id: string; title: string; groups: string[] }[] = [
+  { id: "modules", title: "Modules", groups: ["modules"] },
+  { id: "travel", title: "Travel and sensors", groups: ["quantum", "radar"] },
+  { id: "weapons", title: "Weapons", groups: ["weapons", "auxiliary"] },
+  { id: "systems", title: "Shield, power and cooling", groups: ["shields", "coolers", "power", "life", "blades"] },
+  { id: "missiles", title: "Missiles and bombs", groups: ["missiles"] },
+];
+/** The groups that are shown together. */
+export function sectionsOf(tree: Place[]): Group[] {
+  const groups = groupsOf(tree);
+  return SECTIONS.map(({ id, title, groups: held }) => ({ id, title, places: held.flatMap((h) => groups.find((g) => g.id === h)?.places ?? []) })).filter((s) => s.places.length);
+}
+
+/** Slots shown as one: the same room with the same in it. `holds`: a mount, listed below what it carries. */
+export interface Row { place: Place; places: Place[]; holds: boolean; /** The mount on the hull it is on. */ on?: Place[] }
+export function clusters(places: Place[]): Place[][] {
+  const found = new Map<string, Place[]>();
+  for (const p of places) {
+    const key = JSON.stringify(whole(p));
+    found.set(key, [...(found.get(key) ?? []), p]);
+  }
+  return [...found.values()];
+}
+const MOUNTS = new Set(["Turret", "TurretBase", "UtilityTurret", "MissileLauncher", "BombLauncher"]);
+export function rowsOf(places: Place[], on?: Place[]): Row[] {
+  const [place] = places;
+  const mount = MOUNTS.has(place.part?.type ?? "");
+  const inside = clusters(places.flatMap((p) => p.below)).flatMap((c) => rowsOf(c, mount ? (on ?? places) : undefined));
+  const holds = mount && inside.some((r) => r.place.part);
+  const self = { place, places, holds, on };
+  return holds ? [...inside, self] : [self, ...inside];
+}
+
 export const locked = ({ slot }: Place) => !slot.editable || slot.swappable === false;
 export const isModule = ({ slot }: Place) => slot.category === MODULE;
 export const slotTitle = (name: string) =>
@@ -223,13 +291,20 @@ export const slotTitle = (name: string) =>
     .replace(/_/g, " ")
     .trim()
     .replace(/\b\w/g, (c) => c.toUpperCase());
+/** A gun goes by where its mount is: its own slot is the "class 2" of that. Of slots shown as one, what tells them apart is left out. */
+export const rowTitle = ({ places, on }: Row) => {
+  const all = on ?? places;
+  const title = slotTitle(all[0].slot.name);
+  return all.length < 2 ? title : title.replace(/\b(Left|Right|Port|Starboard|Attach|\d+)\b/g, "").replace(/\s+/g, " ").trim() || title;
+};
 export const slotSize = ({ minSize, maxSize }: Slot) => (maxSize === undefined ? "" : minSize !== undefined && minSize !== maxSize ? `S${minSize}–${maxSize}` : `S${maxSize}`);
 export const partNote = (p: Part) => [p.size ? `S${p.size}` : null, p.itemClassLabel, p.gradeLabel ? `Grade ${p.gradeLabel}` : null].filter(Boolean).join(" · ");
 
+const room = ({ slot, part }: Place) => [slot.category, [...slot.types].sort(), slot.minSize, slot.maxSize, slot.editable, slot.swappable, part?.name];
+const whole = (p: Place): unknown => [room(p), p.crafted, p.below.map(whole)];
+
 /** The slots that are the same as one, itself first: the same room for the same parts, with the same in them and in the same surroundings. */
 export function alike(tree: Place[], place: Place): Place[] {
-  const room = ({ slot, part }: Place) => [slot.category, [...slot.types].sort(), slot.minSize, slot.maxSize, slot.editable, slot.swappable, part?.name];
-  const whole = (p: Place): unknown => [room(p), p.crafted, p.below.map(whole)];
   const keys = new Map<string, Place[]>();
   let mine: Place[] = [];
   const walk = (places: Place[], above: unknown[]) => {

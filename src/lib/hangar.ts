@@ -10,6 +10,8 @@ export interface HangarShip {
   model: string;
   slug: string;
   image: string | null;
+  /** The picture of it in its surroundings. */
+  art: string | null;
   /** In SCU: the cargo grid, and the storage for personal things. */
   cargo: number;
   storage: number;
