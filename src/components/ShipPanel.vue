@@ -3,8 +3,9 @@
 import { computed, ref } from "vue";
 import { faArrowsRotate } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
+import ShipCargoGrid from "./ShipCargoGrid.vue";
 import ShipInventory from "./ShipInventory.vue";
-import { carries, shipDetails, shipTitle, useHangar } from "../lib/hangar";
+import { carries, shipDetails, shipTitle, useHangar, type HangarShip } from "../lib/hangar";
 
 const emit = defineEmits<{ openSync: [] }>();
 
@@ -15,6 +16,15 @@ const shown = computed(() => {
   const q = filter.value.trim().toLowerCase();
   return ships.value.filter((s) => `${s.name ?? ""}\n${s.model}\n${s.serial ?? ""}`.toLowerCase().includes(q));
 });
+type View = "inventory" | "grid";
+const VIEWS: { id: View; title: string; has: (s: HangarShip) => boolean }[] = [
+  { id: "inventory", title: "Inventory", has: carries },
+  { id: "grid", title: "Cargo grid", has: (s) => s.cargo > 0 },
+];
+const wanted = ref<View>("inventory");
+const views = computed(() => VIEWS.filter((v) => ship.value && v.has(ship.value)));
+/** The view chosen last, if this ship has it. */
+const view = computed(() => (views.value.find((v) => v.id === wanted.value) ?? views.value[0])?.id);
 const listed = computed(() => picking.value || !ship.value);
 
 function choose(id: string) {
@@ -61,7 +71,11 @@ function choose(id: string) {
       </div>
 
       <template v-else-if="ship">
-        <ShipInventory v-if="carries(ship)" :key="ship.id" :ship="ship" />
+        <div v-if="views.length > 1" class="views" role="group" aria-label="Show">
+          <button v-for="v in views" :key="v.id" class="btn btn--xs" :class="{ active: v.id === view }" :aria-pressed="v.id === view" @click="wanted = v.id">{{ v.title }}</button>
+        </div>
+        <ShipInventory v-if="view === 'inventory'" :key="ship.id" :ship="ship" />
+        <ShipCargoGrid v-else-if="view === 'grid'" :key="ship.id" :ship="ship" />
         <p v-else class="sub">This ship has no cargo grid and no storage.</p>
       </template>
     </template>
@@ -76,6 +90,7 @@ function choose(id: string) {
 .head__text { flex: 1; min-width: 0; }
 .head h2 { margin: 0; overflow: hidden; font-size: 1.0625rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; color: var(--color-lifted); }
 .head p { margin: 2px 0 0; }
+.views { display: flex; gap: 6px; margin-bottom: 16px; }
 .picker__filter { width: 100%; max-width: 360px; margin-bottom: 10px; }
 .picker ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
 .pick { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 6px 10px; font: inherit; text-align: left; color: inherit; background: var(--color-well); border: 1px solid var(--color-edge-faint); border-radius: 6px; cursor: pointer; }

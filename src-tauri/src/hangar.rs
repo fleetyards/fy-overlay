@@ -1,6 +1,7 @@
 //! The ships of the player's hangar for the Ship tab, and what each one carries: its
 //! inventory on Fleetyards, read and changed as on the website.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use reqwest::Method;
@@ -297,6 +298,105 @@ pub async fn ship_cargo_undo(app: AppHandle, vehicle_id: String, entry_id: Strin
 pub async fn ship_cargo_clear(app: AppHandle, vehicle_id: String) -> Result<(), String> {
     let path = format!("vehicles/{}/inventory", id(&vehicle_id)?);
     call(&app, Method::DELETE, &path, None).await.map(|_| ()).map_err(Problem::text)
+}
+
+// ---- The cargo grid -----------------------------------------------------------
+
+#[derive(Serialize)]
+pub struct Holds {
+    /// The hull's own, and those of each module it can be fitted with.
+    hull: Value,
+    modules: Vec<ModuleHolds>,
+}
+
+#[derive(Serialize)]
+struct ModuleHolds {
+    id: Value,
+    holds: Value,
+}
+
+#[tauri::command]
+pub async fn ship_holds(slug: String) -> Result<Holds, String> {
+    if !holo::valid_slug(&slug) {
+        return Err("unknown ship".into());
+    }
+    let (ship, modules) = (format!("models/{slug}"), format!("models/{slug}/modules"));
+    let (mut ship, mut modules) = tokio::try_join!(public(&ship, &[]), public(&modules, &[])).map_err(Problem::text)?;
+    let modules = modules["items"].as_array_mut().map(std::mem::take).unwrap_or_default();
+    Ok(Holds { hull: ship["cargoHolds"].take(), modules: modules.into_iter().map(|mut m| ModuleHolds { id: m["id"].take(), holds: m["cargoHolds"].take() }).collect() })
+}
+
+/// What stands on a grid as itself, by "component/<slug>" or "equipment/<slug>".
+#[derive(Serialize)]
+pub struct Shape {
+    name: Value,
+    /// A component's cells, or the SCU of a storage container.
+    cells: Value,
+    volume: Value,
+}
+
+#[derive(Serialize)]
+pub struct Shapes {
+    /// The containers each commodity comes in, by slug.
+    sizes: HashMap<String, Value>,
+    things: HashMap<String, Shape>,
+}
+
+fn catalogue_slug(slug: &str) -> bool {
+    !slug.is_empty() && slug.len() <= 200 && slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+#[tauri::command]
+pub async fn cargo_shapes(commodities: Vec<String>, things: Vec<String>) -> Result<Shapes, String> {
+    let mut sizes = HashMap::new();
+    for slugs in commodities.chunks(48) {
+        let mut query = vec![("perPage", "96")];
+        query.extend(slugs.iter().map(|s| ("q[slugIn][]", s.as_str())));
+        let mut list = public("commodities", &query).await.map_err(Problem::text)?;
+        for c in list["items"].as_array_mut().into_iter().flatten() {
+            if let Some(slug) = c["slug"].as_str().map(str::to_string) {
+                sizes.insert(slug, c["containerSizes"].take());
+            }
+        }
+    }
+    let mut shapes = HashMap::new();
+    for thing in things {
+        let path = match thing.split_once('/') {
+            Some(("component", slug)) if catalogue_slug(slug) => format!("components/{slug}"),
+            Some(("equipment", slug)) if catalogue_slug(slug) => format!("equipment/{slug}"),
+            _ => return Err("unknown goods".into()),
+        };
+        let mut found = public(&path, &[]).await.map_err(Problem::text)?;
+        shapes.insert(thing, Shape { name: found["name"].take(), cells: found["gridCells"].take(), volume: found["volume"].take() });
+    }
+    Ok(Shapes { sizes, things: shapes })
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Placement {
+    position_id: String,
+    hold: String,
+    x: u16,
+    y: u16,
+    z: u16,
+    rotated: bool,
+    size: u16,
+}
+
+/// Where the crates stand. The positions named keep only what is sent for them, all others what they have.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Layout {
+    position_ids: Vec<String>,
+    placements: Vec<Placement>,
+}
+
+#[tauri::command]
+pub async fn ship_cargo_arrange(app: AppHandle, vehicle_id: String, layout: Layout) -> Result<(), String> {
+    let body = serde_json::to_value(&layout).map_err(|e| e.to_string())?;
+    let path = format!("vehicles/{}/inventory/stock-layout", id(&vehicle_id)?);
+    call(&app, Method::PUT, &path, Some(&body)).await.map(|_| ()).map_err(Problem::text)
 }
 
 // ---- The catalogues -----------------------------------------------------------
