@@ -15,8 +15,9 @@ import HeartTrace from "./components/HeartTrace.vue";
 import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
 import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
-import { FOOT_TILES, PANELS, PRESETS, TILES, VIEWS, defaultBoard, presetBoard, readBoard, type Board, type PanelId, type Preset } from "./lib/board";
+import { FOOT_TILES, PANELS, PRESETS, TILES, VIEWS, isUntouched, presetBoard, readBoard, startBoard, type Board, type PanelId, type Preset } from "./lib/board";
 import { useContracts } from "./lib/contracts";
+import { edge as edgeShape } from "./lib/edge";
 import { popOut, useLive } from "./lib/live";
 import { SCENES, sampleFleets, sampleSnapshot, type Scene } from "./lib/sample";
 import { DASHBOARD_SCREEN, loadScreens, type Screen } from "./lib/screens";
@@ -130,9 +131,22 @@ function declineEdge() {
   } catch {
     /* then it asks again next time */
   }
+  startOnEdge();
 }
 // Once they arrange it themselves, there is nothing left to offer.
 watch([board, fullScreen], () => (offer.value = null), { deep: true });
+
+/** On an Edge, a layout nobody arranged becomes the one for that screen. As long as there is an offer to answer, that comes first. */
+function startOnEdge() {
+  if (!edgeShape.value || editing.value || !isUntouched(board.value)) return;
+  try {
+    if (![LAYOUT, OFFER].some((key) => localStorage.getItem(key) !== null)) return;
+  } catch {
+    return;
+  }
+  board.value = startBoard(edgeShape.value);
+}
+watch(edgeShape, startOnEdge, { immediate: true });
 
 /** The preset's layout; full screen on a screen of its shape if there is one. */
 async function applyPreset(id: Preset) {
@@ -472,7 +486,7 @@ onUnmounted(() => {
 
 <template>
   <!-- The main window itself only takes the look's lettering. -->
-  <div class="board" :class="{ 'board--jump': jump, 'board--fit': board.fit }" :style="{ '--bar': `${barHeight}px` }" :data-shape="page ? look.shape : undefined">
+  <div class="board" :class="{ 'board--jump': jump, 'board--fit': !board.free }" :style="{ '--bar': `${barHeight}px` }" :data-shape="page ? look.shape : undefined">
     <Transition name="fade">
       <div v-if="jump" class="board__stars"><WarpField /></div>
     </Transition>
@@ -534,7 +548,7 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <PanelBoard v-model="board.cells" :panels="panels" :editing="editing" :fit="board.fit">
+      <PanelBoard v-model="board.cells" :panels="panels" :editing="editing" :fit="!board.free">
         <template #holo>
           <template v-if="ship && vehicle">
             <div class="stage">
@@ -674,7 +688,7 @@ onUnmounted(() => {
         <span class="row__label">Example</span>
         <button v-for="s in SCENES" :key="s.id" class="chip" :class="scene === s.id ? 'chip--on' : 'chip--off'" :aria-pressed="scene === s.id" @click="scene = s.id">{{ s.title }}</button>
         <p class="edit__help">The panels stand as they do in game. Both share one layout: check the other after a change. Drag a panel to move it, pull its corner to size it. In a narrow window, only the height can change.</p>
-        <button class="btn btn--xs" @click="board = defaultBoard()">Reset</button>
+        <button class="btn btn--xs" @click="board = startBoard(edgeShape)">Reset</button>
         <button class="btn btn--xs" @click="cancelEdit">Cancel</button>
         <button class="btn btn--xs active" @click="editing = false">Done</button>
       </div>
@@ -684,7 +698,7 @@ onUnmounted(() => {
       </div>
       <div class="edit__line">
         <span class="row__label">Height</span>
-        <button class="chip" :class="board.fit ? 'chip--on' : 'chip--off'" :aria-pressed="board.fit" title="The panels share the height of the screen: a third, half or all of it, so nothing has to scroll" @click="board.fit = !board.fit">Fit to screen</button>
+        <button class="chip" :class="board.free ? 'chip--off' : 'chip--on'" :aria-pressed="!board.free" title="The panels share the height of the screen: a third, half or all of it, so nothing has to scroll" @click="board.free = !board.free">Fit to screen</button>
         <span class="row__label edit__next">Presets</span>
         <button v-for="p in PRESETS" :key="p.id" class="chip" @click="applyPreset(p.id)">{{ p.title }}</button>
         <span class="edit__help">Lays the panels out for the CORSAIR Xeneon Edge, and fills it if it's connected.</span>
