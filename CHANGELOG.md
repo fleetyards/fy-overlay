@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.17.0](https://github.com/fleetyards/fy-overlay/compare/v0.16.0...v0.17.0) (2026-12-31)
+
+
+### Features
+
+* **dashboard:** lay the dashboard out like a cockpit ([#113](https://github.com/fleetyards/fy-overlay/issues/113)) ([89131a2](https://github.com/fleetyards/fy-overlay/commit/89131a2f99274ae34208f921d65b5509c4b5f22b))
+* **dashboard:** show the name and serial of your own ship ([#118](https://github.com/fleetyards/fy-overlay/issues/118)) ([fed6da5](https://github.com/fleetyards/fy-overlay/commit/fed6da5395cca255f88c428192fed97984d8dc44))
+* **dashboard:** show the warnings as an annunciator panel ([#114](https://github.com/fleetyards/fy-overlay/issues/114)) ([627ce81](https://github.com/fleetyards/fy-overlay/commit/627ce819a0e65b3b90e2856222fa7b8a9f186697))
+* **dashboard:** switch parts of the ship by tapping their tiles ([#115](https://github.com/fleetyards/fy-overlay/issues/115)) ([9ddfdc9](https://github.com/fleetyards/fy-overlay/commit/9ddfdc9e3c07b46b016271f5e2c758f1c6be3e4e))
+* **dashboard:** take the frames off the instruments ([#117](https://github.com/fleetyards/fy-overlay/issues/117)) ([b803043](https://github.com/fleetyards/fy-overlay/commit/b803043382c7e1dbad92a07869cbc2046a437d27))
+* **hud:** show warnings, beacons and fleet events as toasts at the top of the screen ([#116](https://github.com/fleetyards/fy-overlay/issues/116)) ([c8bd977](https://github.com/fleetyards/fy-overlay/commit/c8bd977adcce685d9016b0c19521fdd3c8794255))
+
+
+### Bug Fixes
+
+* **dashboard:** fit the panels to the screen without being asked ([#111](https://github.com/fleetyards/fy-overlay/issues/111)) ([b58e4db](https://github.com/fleetyards/fy-overlay/commit/b58e4db234d335bcd8ce6f2111e0d1cde49f53aa))
+
+
+### Chores
+
+* **deps:** bump tauri-winrt-notification in /src-tauri ([#95](https://github.com/fleetyards/fy-overlay/issues/95)) ([751c2ba](https://github.com/fleetyards/fy-overlay/commit/751c2ba3db316bc794d34547fff5f463cfd1561f))
+* **deps:** bump the cargo group in /src-tauri with 3 updates ([#94](https://github.com/fleetyards/fy-overlay/issues/94)) ([d14aaaa](https://github.com/fleetyards/fy-overlay/commit/d14aaaa950ffc6a685d676e75fac25a562c48fc0))
+* **deps:** bump the npm group with 4 updates ([#96](https://github.com/fleetyards/fy-overlay/issues/96)) ([f6c891b](https://github.com/fleetyards/fy-overlay/commit/f6c891bb702d96033928951a7f704e61e2f1d504))
+
 ## [0.16.0](https://github.com/fleetyards/fy-overlay/compare/v0.15.0...v0.16.0) (2026-12-30)
 
 
