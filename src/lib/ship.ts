@@ -14,3 +14,6 @@ export const shieldLevel = (v: number | null): Level => (v === null || v > 0.3 ?
 export const pulseLevel = (bpm: number | null): Level => ((bpm ?? 0) > 170 ? "bad" : (bpm ?? 0) > 140 ? "warn" : "");
 /** The more worrying of two levels. */
 export const worse = (a: Level, b: Level): Level => (a === "bad" || b === "bad" ? "bad" : a || b);
+
+/** The hit light blinks while hits land: hold the warning 10 s after the last one. */
+export const isUnderFire = (lastHit: string | null | undefined, now: number) => !!lastHit && now - new Date(lastHit).getTime() < 10_000;

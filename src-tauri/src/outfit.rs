@@ -6,7 +6,7 @@
 //! same entity landing on another port, a helmet on its hook or in a hand, or
 //! in the request to store it.
 //!
-//! Only the dashboard's hologram shows it. Nothing here is uploaded.
+//! The dashboard's hologram shows it, and the HUD warns of a missing helmet. Nothing here is uploaded.
 
 use std::collections::BTreeMap;
 use std::io::BufRead;
@@ -19,12 +19,13 @@ const SLOTS: [(&str, &str); 6] = [
     ("Armor_Torso", TORSO),
     ("Armor_Arms", "arms"),
     ("Armor_Legs", "legs"),
-    ("Armor_Helmet", "helmet"),
+    ("Armor_Helmet", HELMET),
     ("backpack", BACKPACK),
 ];
 const UNDERSUIT: &str = "undersuit";
 const TORSO: &str = "torso";
 const BACKPACK: &str = "backpack";
+const HELMET: &str = "helmet";
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -64,15 +65,18 @@ fn parse(line: &str) -> Option<Change<'_>> {
 #[derive(Default)]
 pub struct Worn {
     slots: BTreeMap<&'static str, (String, String)>,
+    /// The log has said something about what is worn.
+    known: bool,
     version: u64,
 }
 
 impl Worn {
     pub const fn new() -> Self {
-        Worn { slots: BTreeMap::new(), version: 0 }
+        Worn { slots: BTreeMap::new(), known: false, version: 0 }
     }
 
     pub fn clear(&mut self) {
+        self.known = false;
         if !self.slots.is_empty() {
             self.slots.clear();
             self.version += 1;
@@ -106,6 +110,7 @@ impl Worn {
         if let (Some(slot), Change::On { class_name, .. }) = (slot, change) {
             // After a respawn too: the new undersuit is noted before what is worn over it.
             self.take_off(slot);
+            self.known = true;
             self.slots.insert(slot, (class_name.to_string(), entity.to_string()));
         }
     }
@@ -120,6 +125,11 @@ impl Worn {
             buf.clear();
         }
         read
+    }
+
+    /// Whether the helmet is on; `None` while the log hasn't told.
+    pub fn helmet(&self) -> Option<bool> {
+        self.known.then(|| self.slots.contains_key(HELMET))
     }
 
     /// What is worn, and a number that changes with it.
@@ -175,6 +185,20 @@ mod tests {
             w.line(&on("kap_helmet_01", 4, "persistent", "Armor_Helmet"));
             assert_eq!(slots(&w).len(), 4);
         }
+    }
+
+    #[test]
+    fn a_helmet_is_only_missing_once_the_log_told_of_clothes() {
+        let mut w = Worn::default();
+        assert_eq!(w.helmet(), None);
+        w.line(&on("hdtc_undersuit_01_01_01", 1, "persistent", "Armor_Undersuit"));
+        assert_eq!(w.helmet(), Some(false));
+        w.line(&on("kap_helmet_01", 4, "persistent", "Armor_Helmet"));
+        assert_eq!(w.helmet(), Some(true));
+        w.line(&on("kap_helmet_01", 4, "persistent", "helmethook_attach"));
+        assert_eq!(w.helmet(), Some(false));
+        w.clear();
+        assert_eq!(w.helmet(), None);
     }
 
     #[test]

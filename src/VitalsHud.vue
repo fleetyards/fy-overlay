@@ -2,7 +2,8 @@
 // The vitals HUD window (src-tauri/src/vitals.rs): the player's own health,
 // oxygen and condition, and the hull and shields of their ship. Health comes
 // first: it is the one big value, oxygen and the ship are below it in size.
-// The squad has a window of its own, SquadHud.vue.
+// The squad has a window of its own, SquadHud.vue, and so do the notifications,
+// ToastHud.vue.
 import { computed, onMounted, onUnmounted, shallowRef, useTemplateRef } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -10,33 +11,13 @@ import { faBurst, faDroplet, faHeartPulse, faTemperatureHalf, faTowerBroadcast, 
 import FaIcon from "./components/FaIcon.vue";
 import HudBeacon from "./components/HudBeacon.vue";
 import HudGauge from "./components/HudGauge.vue";
-import HudEvent from "./components/HudEvent.vue";
 import HudGuide from "./components/HudGuide.vue";
 import HudFrame from "./components/HudFrame.vue";
 import { useHudWindow } from "./lib/hudWindow";
-import { level, shieldLevel, shipLabel } from "./lib/ship";
-import { elapsed as since, remaining, type Place, type SquadStatus } from "./lib/squad";
+import { isUnderFire, level, shieldLevel, shipLabel } from "./lib/ship";
+import { remaining, type SquadStatus } from "./lib/squad";
+import type { Vitals, VitalsGauge as Gauge } from "./lib/vitals";
 import "./hud.css";
-
-interface Gauge { current: number; max: number }
-interface Vitals {
-  live: boolean;
-  reason: string | null;
-  condition: "unknown" | "ok" | "downed" | "dead";
-  since: string | null;
-  health: Gauge | null;
-  oxygen: Gauge | null;
-  hunger: Gauge | null;
-  thirst: Gauge | null;
-  bodyTemperature: Gauge | null;
-  heartRate: number | null;
-  breathable: boolean | null;
-  radiation: number | null;
-  ship: { className: string; hull: number | null; shields: number | null; lastHit: string | null } | null;
-  /** Only on this HUD, never sent to the squad. */
-  jump: { destination: Place | null; started: string; arrives: string | null } | null;
-  place: string | null;
-}
 
 // Shown while the HUD is moved without the game, so its size can be seen.
 const EXAMPLE: Vitals = {
@@ -55,6 +36,8 @@ const EXAMPLE: Vitals = {
   ship: { className: "ANVL_Carrack", hull: 1, shields: 1, lastHit: null },
   jump: null,
   place: null,
+  helmet: null,
+  leftSeat: null,
 };
 
 const frame = useTemplateRef<{ root: HTMLElement | null }>("frame");
@@ -87,13 +70,6 @@ const waiting = computed(() => {
   } as Record<string, string>)[r ?? ""] ?? "Waiting for telemetry…";
 });
 
-// Only said when something is wrong.
-const condition = computed(() => {
-  const c = v.value?.condition;
-  return c === "downed" ? { text: "Downed", level: "warn" } : c === "dead" ? { text: "Dead", level: "bad" } : null;
-});
-const elapsed = computed(() => since(v.value?.since, now.value));
-
 const shipName = computed(() => shipLabel(v.value?.ship?.className ?? ""));
 
 const jump = computed(() => {
@@ -111,19 +87,15 @@ const jump = computed(() => {
   };
 });
 
-// The hit light blinks while hits land: hold the warning 5 s after the last one.
-const underFire = computed(() => {
-  const at = v.value?.ship?.lastHit;
-  return !!at && now.value - new Date(at).getTime() < 5000;
-});
+const underFire = computed(() => isUnderFire(v.value?.ship?.lastHit, now.value));
 
 // The end-caps say at a glance whether the player or their ship is in trouble.
 const trouble = computed(() => {
   const s = v.value;
   if (!s || waiting.value) return "";
-  const levels = [level(health.value), level(oxygen.value), level(s.ship?.hull ?? null), shieldLevel(s.ship?.shields ?? null), condition.value?.level];
-  if (underFire.value || levels.includes("bad")) return "bad";
-  return airless.value || (s.radiation ?? 0) > 0 || levels.includes("warn") ? "warn" : "";
+  const levels = [level(health.value), level(oxygen.value), level(s.ship?.hull ?? null), shieldLevel(s.ship?.shields ?? null)];
+  if (s.condition === "dead" || underFire.value || levels.includes("bad")) return "bad";
+  return s.condition === "downed" || airless.value || (s.radiation ?? 0) > 0 || levels.includes("warn") ? "warn" : "";
 });
 
 const squad = shallowRef<SquadStatus | null>(null);
@@ -139,19 +111,12 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 
 <template>
   <HudFrame ref="frame" :hud="hud" title="Vitals" hint="Drag it, or pull a corner to size it. Keys: arrows, + and −, Tab for the squad, Enter when done" :level="trouble">
-    <HudEvent v-if="squad" :squad="squad" :now="now" />
     <HudBeacon v-if="!waiting" :now="now" />
     <HudGuide v-if="!waiting" :now="now" />
 
     <p v-if="waiting" class="own own--idle">{{ waiting }}</p>
     <div v-else-if="v" class="own">
       <!-- What comes and goes is above what stays, so nothing below it moves; from the top, the other way round. -->
-      <p v-if="condition" class="condition" :class="`is-${condition.level}`" role="status">{{ condition.text }} <span>{{ elapsed }}</span></p>
-      <p v-if="airless || (v.radiation ?? 0) > 0" class="alerts is-warn">
-        <span v-if="airless">No breathable air</span>
-        <span v-if="(v.radiation ?? 0) > 0">Radiation {{ v.radiation?.toFixed(2) }}</span>
-      </p>
-
       <div v-if="jump" class="jump" title="Quantum travel">
         <div class="jump__line"><span class="jump__name">{{ jump.name }}</span><span class="jump__left">{{ jump.left }}</span></div>
         <div v-if="jump.done !== null" class="jump__track"><div class="jump__fill" :style="{ width: `${jump.done * 100}%` }" /></div>
@@ -195,11 +160,6 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 .body { display: grid; gap: 8px; }
 p.own { margin: 0; }
 .own--idle { font-size: 13px; line-height: 17px; text-align: center; color: var(--hud-dim); }
-
-.condition { font-family: var(--display); font-size: 24px; text-align: center; white-space: nowrap; }
-.condition.is-warn { animation: hud-breathe 1.4s ease-in-out infinite; }
-.condition span { color: var(--hud-ink); }
-.alerts { display: flex; justify-content: center; gap: 14px; font-size: 13px; line-height: 17px; white-space: nowrap; }
 
 .jump { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .jump__line { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; line-height: 17px; white-space: nowrap; }

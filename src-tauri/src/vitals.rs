@@ -9,11 +9,15 @@
 //! its own. The vitals are as big as their content; the squad list has a frame
 //! the player sizes, and shows as much as fits.
 //!
+//! What needs saying right now is in a third one, see [`toasts`].
+//!
 //! Window settings (shown, position, size) live in `<config>/vitals.json`.
 //!
 //! The HUD hotkey unlocks both and gives them the keyboard, so they can be moved
 //! and sized in game without a mouse cursor (arrow keys, + and −, Tab for the
 //! other one); pressed again, it locks them and gives the keyboard back to the game.
+
+pub mod toasts;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -122,12 +126,17 @@ pub struct Jump {
 
 /// What the HUD window gets: the vitals and what only the player themselves sees.
 #[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct Hud {
     #[serde(flatten)]
     vitals: Vitals,
     jump: Option<Jump>,
     /// The place and the one around it, "Area18 · ArcCorp".
     place: Option<String>,
+    /// Whether the helmet is on; `None` if the game's log hasn't told.
+    helmet: Option<bool>,
+    /// When the player last got up from a seat, while they are up.
+    left_seat: Option<DateTime<Utc>>,
 }
 
 /// What there is to share with a squad. The places in it need the player's consent.
@@ -143,7 +152,7 @@ pub struct Own {
     pub shard: Option<String>,
 }
 
-/// One of the HUD's two windows.
+/// One of the HUD's two windows that can be moved and sized.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Part {
     Vitals,
@@ -258,6 +267,8 @@ struct State {
     shield_max: f32,
     locked: bool,
     frames: [Frame; 2],
+    /// How tall the notifications are, in CSS pixels.
+    toasts: f64,
     /// The innermost named place the player is in. Not part of [`Vitals`]:
     /// it only leaves this module for a squad the player shares it with.
     place: Option<LocName>,
@@ -266,6 +277,9 @@ struct State {
     /// The same place for the HUD, see [`Hud::place`].
     place_label: Option<String>,
     jump: Option<Jump>,
+    helmet: Option<bool>,
+    seated: bool,
+    left_seat: Option<DateTime<Utc>>,
     /// The game server (shard) the player is on.
     shard: Option<String>,
     /// Star Citizen is running: the HUD only shows then.
@@ -304,6 +318,8 @@ impl State {
             vitals: self.vitals.clone(),
             jump: self.jump.clone().filter(|_| !self.settings.hide_quantum),
             place: self.place_label.clone().filter(|_| self.settings.show_place),
+            helmet: self.helmet,
+            left_seat: self.left_seat,
         }
     }
 
@@ -326,6 +342,18 @@ impl State {
             if jump.arrives.is_none_or(|old| (at - old).abs() >= ARRIVAL_STEP) {
                 jump.arrives = Some(at);
             }
+        }
+    }
+
+    /// Notes when the player gets up from a seat, a bed's too. Dying in one doesn't count.
+    fn sit(&mut self, locomotion: i32, now: DateTime<Utc>) {
+        use pb::ActorLocomotionState as L;
+        if self.vitals.condition == Condition::Dead {
+            (self.seated, self.left_seat) = (false, None);
+        } else if locomotion == L::Seated as i32 {
+            (self.seated, self.left_seat) = (true, None);
+        } else if locomotion != L::Unspecified as i32 && std::mem::take(&mut self.seated) {
+            self.left_seat = Some(now);
         }
     }
 
@@ -612,7 +640,8 @@ pub fn start(app: &AppHandle) {
             let Some(h) = HUD.get() else { continue };
             let v = with(|s| std::mem::take(&mut s.dirty).then(|| s.hud())).flatten();
             if let Some(v) = v {
-                let _ = h.app.emit_to(WINDOW, "vitals", v);
+                // For the vitals and the notifications.
+                let _ = h.app.emit("vitals", v);
             }
         }
     });
@@ -646,6 +675,7 @@ pub fn status(status: &TelemetryStatus) {
             s.path.clear();
             s.place_label = None;
             s.jump = None;
+            (s.seated, s.left_seat) = (false, None);
             s.shard = None;
             s.dirty = true;
         } else if s.vitals.reason.as_deref() != Some("menu") && !s.vitals.live {
@@ -667,8 +697,10 @@ fn ratio(raw: f32, max_seen: &mut f32) -> f32 {
 
 pub fn frame(frame: &pb::TelemetryStreamResponse) {
     let now = Utc::now();
+    let helmet = crate::injuries::helmet();
     with(|s| {
-        let before = (s.vitals.clone(), s.jump.clone(), s.place_label.clone());
+        let before = (s.vitals.clone(), s.jump.clone(), s.place_label.clone(), s.helmet, s.left_seat);
+        s.helmet = helmet;
         let v = &mut s.vitals;
 
         if let Some(g) = &frame.game {
@@ -715,6 +747,11 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
         } else {
             s.jump = None;
         }
+        if !s.vitals.live {
+            (s.seated, s.left_seat) = (false, None);
+        } else if let Some(state) = frame.actor.as_ref().and_then(|a| a.state.as_ref()) {
+            s.sit(state.locomotion, now);
+        }
         let v = &mut s.vitals;
 
         let seated = frame
@@ -748,7 +785,7 @@ pub fn frame(frame: &pb::TelemetryStreamResponse) {
             _ => {}
         }
 
-        if (&s.vitals, &s.jump, &s.place_label) != (&before.0, &before.1, &before.2) {
+        if (&s.vitals, &s.jump, &s.place_label, s.helmet, s.left_seat) != (&before.0, &before.1, &before.2, before.3, before.4) {
             s.dirty = true;
         }
     });
@@ -907,6 +944,7 @@ pub fn set_scale(app: &AppHandle, part: Part, scale: f64) -> Size {
             place(&w, part, anchor, content.min(size.height));
         }
     }
+    toasts::follow(app);
     let _ = app.emit_to(part.label(), "vitals-size", size);
     crate::window::changed(app);
     size
@@ -957,6 +995,7 @@ fn sync_window(app: &AppHandle) {
             let _ = w.hide();
         }
     }
+    toasts::sync(app);
     crate::update_tray_vitals(app);
 }
 
@@ -1043,6 +1082,7 @@ pub fn set_locked(app: &AppHandle, locked: bool) {
     for part in Part::ALL {
         let _ = app.emit_to(part.label(), "vitals-locked", locked);
     }
+    toasts::tell_locked(app);
     sync_window(app);
 }
 
@@ -1149,6 +1189,7 @@ pub fn vitals_pull_end(app: AppHandle, window: WebviewWindow) {
     if let Some(content) = with(|s| s.frame(part).content) {
         fit(&window, part, content);
     }
+    toasts::follow(&app);
     crate::window::changed(&app);
 }
 
@@ -1338,6 +1379,28 @@ mod tests {
         assert!(s.jump.is_some());
         s.travel(Some(&quantum(Cooldown, None)), at(71));
         assert_eq!(s.jump, None);
+    }
+
+    #[test]
+    fn getting_up_is_noted_but_not_dying_in_a_seat() {
+        use pb::ActorLocomotionState as L;
+        let now = Utc::now();
+        let mut s = State::default();
+        s.sit(L::OnFoot as i32, now);
+        assert_eq!(s.left_seat, None);
+        s.sit(L::Seated as i32, now);
+        s.sit(L::Unspecified as i32, now);
+        assert_eq!(s.left_seat, None);
+        s.sit(L::Eva as i32, now);
+        s.sit(L::OnFoot as i32, now + chrono::Duration::seconds(3));
+        assert_eq!(s.left_seat, Some(now));
+        s.sit(L::Seated as i32, now);
+        assert_eq!(s.left_seat, None);
+        s.vitals.condition = Condition::Dead;
+        s.sit(L::Seated as i32, now);
+        s.vitals.condition = Condition::Ok;
+        s.sit(L::OnFoot as i32, now);
+        assert_eq!(s.left_seat, None);
     }
 
     #[test]
