@@ -944,6 +944,11 @@ pub enum TokenError {
     Other(String),
 }
 
+/// The hangar ship the player picked for a class name.
+pub async fn vehicle_choice(app: &AppHandle, class_name: &str) -> Option<String> {
+    app.state::<SyncState>().0.lock().await.settings.vehicle_choices.get(class_name).cloned()
+}
+
 /// `fresh`: the last token was refused, get a new one.
 pub async fn token(app: &AppHandle, fresh: bool) -> Result<Token, TokenError> {
     let state = app.state::<SyncState>();

@@ -81,7 +81,7 @@ pub struct Contracts {
 }
 
 #[derive(Debug, Clone)]
-enum Problem {
+pub(crate) enum Problem {
     Unlinked,
     NoScope,
     /// The token has ended.
@@ -100,7 +100,7 @@ async fn token(app: &AppHandle, fresh: bool) -> Result<String, Problem> {
     }
 }
 
-async fn get<T: serde::de::DeserializeOwned>(token: &str, path: &str) -> Result<T, Problem> {
+pub(crate) async fn get<T: serde::de::DeserializeOwned>(token: &str, path: &str) -> Result<T, Problem> {
     let res = reqwest::Client::new()
         .get(format!("{}/{path}", auth::api_base()))
         .header("User-Agent", auth::user_agent())

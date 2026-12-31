@@ -151,6 +151,7 @@ What the overlay does with each:
 
 - **`logged`:** removes the session from its queue. Fleetyards should also set the
   vehicle's `location` from `endLocation` when it can resolve it.
+- **On the dashboard:** `ships.rs` reads the hangar ships of the flown model (`GET /v1/hangar`, `modelSlugIn`) for their name and serial, and shares the remembered choice with the sync.
 - **`ambiguous`:** holds the session and asks the user which hangar ship it was.
   It then resends with `vehicleId` and remembers the pick for that class name.
 - **`notInHangar`:** with a `model`, offers "Add as in-game ship". That calls

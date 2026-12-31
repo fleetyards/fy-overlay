@@ -5,7 +5,7 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { faArrowUpRightFromSquare, faCompress, faExpand, faHandPeace, faPlus, faSliders, faThumbtack, faTriangleExclamation, faCrosshairs } from "@fortawesome/free-solid-svg-icons";
+import { faArrowUpRightFromSquare, faCompress, faExpand, faHandPeace, faPlus, faRightLeft, faSliders, faThumbtack, faTriangleExclamation, faCrosshairs } from "@fortawesome/free-solid-svg-icons";
 import AnnunciatorPanel from "./components/AnnunciatorPanel.vue";
 import DashBar from "./components/DashBar.vue";
 import HealthRing from "./components/HealthRing.vue";
@@ -28,6 +28,7 @@ import { useContracts } from "./lib/contracts";
 import { edge as edgeShape } from "./lib/edge";
 import { heightOf } from "./lib/flight";
 import { popOut, useLive } from "./lib/live";
+import { labelOf, useOwnShip } from "./lib/ownShip";
 import { shipAction } from "./lib/shipActions";
 import { SCENES, sampleFleets, sampleSnapshot, type Scene } from "./lib/sample";
 import { DASHBOARD_SCREEN, loadScreens, type Screen } from "./lib/screens";
@@ -231,6 +232,24 @@ watch(
     if (vehicle.value?.class_name === className) ship.value = found;
   },
 );
+
+/** The ship the player took the controls of, also while they walk around in it. */
+const piloted = ref<string | null>(null);
+watch(
+  () => [ownShip.value, snap.value?.sections.actor?.state?.crew_role] as const,
+  ([className, role]) => {
+    if (className && role === "ACTOR_CREW_ROLE_PILOT") piloted.value = className;
+    else if (className !== piloted.value) piloted.value = null;
+  },
+  { immediate: true },
+);
+const { own, ships: ownShips, several, asking, problem: ownProblem, pick } = useOwnShip(
+  computed(() => (piloted.value && ship.value && vehicle.value?.class_name === piloted.value ? { className: piloted.value, slug: ship.value.slug } : null)),
+);
+const model = computed(() => (vehicle.value ? shipLabel(vehicle.value.class_name) : null));
+const title = computed(() => alarm.value ?? (vehicle.value ? (own.value?.name ?? model.value) : actor.value ? (stance.value === "EVA" ? "EVA" : "On foot") : "Dashboard"));
+/** Under the title: what its name leaves out, and where it is. */
+const about = computed(() => [own.value?.name && !alarm.value ? model.value : null, own.value?.serial, actor.value ? place.value.name : null].filter(Boolean).join(" · "));
 
 const landed = computed(() => !!vehicle.value?.flight?.state?.is_landed);
 const views = shallowRef<Record<string, string>>({});
@@ -568,9 +587,12 @@ onUnmounted(() => {
       <header class="board__head" :class="{ 'board__head--tabs': inTabs }" :data-shape="page ? look.shape : undefined">
         <img v-if="!page" :src="logo" alt="" />
         <div class="board__what">
-          <h1 :class="{ bad: alarm }" :role="alarm ? 'alert' : undefined">{{ alarm ?? (vehicle ? shipLabel(vehicle.class_name) : actor ? (stance === "EVA" ? "EVA" : "On foot") : "Dashboard") }}</h1>
-          <span v-if="actor" class="board__place" :title="place.path">{{ place.name }}</span>
+          <h1 :class="{ bad: alarm }" :role="alarm ? 'alert' : undefined">{{ title }}</h1>
+          <span v-if="about" class="board__place" :title="place.path">{{ about }}</span>
         </div>
+        <button v-if="several && !editing" class="btn btn--xs" :class="{ active: asking }" :aria-expanded="asking" title="Which of your ships is it?" aria-label="Which of your ships is it?" @click="asking = !asking">
+          <FaIcon :icon="faRightLeft" />
+        </button>
         <span class="board__spacer" />
         <span v-if="state.tone !== 'success' && !sample" class="status" :class="`status--${state.tone}`">{{ state.label }}</span>
         <button class="btn btn--xs" :class="{ active: editing }" :aria-pressed="editing" title="Customize the dashboard" @click="editing ? (editing = false) : edit()">
@@ -594,6 +616,12 @@ onUnmounted(() => {
         <button class="btn btn--xs active" @click="applyPreset(offer)">Use it</button>
         <button class="btn btn--xs" @click="declineEdge">No thanks</button>
       </section>
+      <section v-if="asking && !editing" class="offer offer--ships" aria-label="Your ships">
+        <p>Which {{ ship?.name ?? model }} are you flying? The game doesn't tell. Your flights are logged on it too.</p>
+        <button v-for="(s, i) in ownShips" :key="s.id" class="btn btn--xs" :class="{ active: s.id === own?.id }" @click="pick(s.id)">{{ labelOf(s, i) }}</button>
+        <button class="btn btn--xs" @click="asking = false">{{ own ? "Close" : "Not now" }}</button>
+      </section>
+      <p v-if="ownProblem && !editing" class="warn" role="alert">{{ ownProblem }}</p>
       <p v-if="screenError && !editing" class="warn" role="alert">{{ screenError }}</p>
 
       <div v-if="hint && !editing" class="notice" role="status"><FaIcon :icon="faTriangleExclamation" class="notice__icon" /> {{ hint }}</div>
@@ -948,6 +976,7 @@ button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 /* base/Alert, warning */
 .offer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 21px; padding: 10px 14px; background: var(--color-field); border: 1px solid var(--color-edge); border-radius: 8px; }
 .offer p { flex: 1 1 260px; margin: 0; }
+.offer.offer--ships p { flex: 0 1 auto; margin-right: 8px; }
 .notice {
   position: relative;
   display: flex;

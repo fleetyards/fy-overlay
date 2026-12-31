@@ -18,6 +18,7 @@ mod markers;
 mod notify;
 mod popout;
 mod session;
+mod ships;
 mod squad;
 mod starmap;
 mod startup;
@@ -200,6 +201,7 @@ pub fn run() {
             dashboard::dashboard_snapshot,
             dashboard::dashboard_screens,
             dashboard::dashboard_full_screen,
+            ships::own_ships,
             starmap::map_here,
             starmap::map_places,
             holo::holo_ship,

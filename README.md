@@ -114,12 +114,14 @@ The status only says which type of ship a member is in: two ships of the same ty
 
 The first tab of the overlay's window, laid out like a cockpit: flight instruments, warning lights, a hologram of the ship you're in with its shields around it, what is switched on, fuel or the quantum route,
 weapons, your vitals, location and contract, and how the game runs. The arrow button moves it to a window of its own for a second screen, where the pin
-keeps it on top; **Bring it back here** on the page, or closing that window, moves it back. It reads the same telemetry as the HUD, needs no Fleetyards account except for the fleet contracts, and nothing on it is uploaded; for a contract you accept, it looks up on Fleetyards what it can bring, without your account. Move, size and hide its
+keeps it on top; **Bring it back here** on the page, or closing that window, moves it back. It reads the same telemetry as the HUD, needs no Fleetyards account except for the fleet contracts and the names of your ships, and nothing on it is uploaded; for a contract you accept, it looks up on Fleetyards what it can bring, without your account. Move, size and hide its
 panels, and choose what each one shows, with the sliders button. While you do, the panels are filled with example data and stand where they do in game, so you can
 arrange them without it running. Switch between **In a ship**, **Route set** and **On foot** to see them all: they share one layout. A panel that
 has something to show in both can be kept to one of them in its options.
 
 The flight instruments, the hologram, the warnings and your body stand without a frame, as they show what they are. The square button on them gives them one while you customize.
+
+With a connected Fleetyards account, the dashboard shows the name and serial your ship has in your hangar while you fly it. The game only tells the model, so if you have several of one, it asks once which it is. The button with the two arrows beside the name changes that. Your flights are logged on the same ship.
 
 **Flight** has a compass between scales for your speed and height, with boost, vertical speed and g-force. The height is the one over the
 ground, with the altitude under it. A ship's radar finds the ground up to about 500 m below; higher up, the scale is named **Altitude** and shows that, and in space
