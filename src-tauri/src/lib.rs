@@ -213,7 +213,6 @@ pub fn run() {
             hangar::ship_holds,
             hangar::cargo_shapes,
             hangar::catalogue_search,
-            hangar::ship_page,
             starmap::map_here,
             starmap::map_places,
             holo::holo_ship,

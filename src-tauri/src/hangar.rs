@@ -460,12 +460,6 @@ pub async fn catalogue_search(category: String, text: String) -> Result<Vec<Foun
     public(path, &query).await.map(|list| found(kind, &list)).map_err(Problem::text)
 }
 
-/// A ship's page on the website.
-#[tauri::command]
-pub fn ship_page(slug: String) -> Result<String, String> {
-    if holo::valid_slug(&slug) { Ok(format!("{}/ships/{slug}", auth::site())) } else { Err("unknown ship".into()) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
