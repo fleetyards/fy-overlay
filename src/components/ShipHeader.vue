@@ -3,6 +3,7 @@
 import { faArrowsRotate, faRightLeft } from "@fortawesome/free-solid-svg-icons";
 import DuotoneGlyph from "./DuotoneGlyph.vue";
 import FaIcon from "./FaIcon.vue";
+import { vFade } from "../lib/fade";
 import { shipDetails, shipTitle, type HangarShip } from "../lib/hangar";
 import type { Glyph } from "../lib/glyphs";
 
@@ -13,7 +14,7 @@ const emit = defineEmits<{ change: []; back: []; reload: []; view: [id: string] 
 <template>
   <header class="ship-head" :class="{ 'ship-head--column': column }">
     <div class="ship-head__top">
-      <img v-if="ship.art ?? ship.image" :src="(ship.art ?? ship.image)!" alt="" class="ship-head__art" :class="{ 'ship-head__art--drawn': !ship.art }" />
+      <img v-if="ship.art ?? ship.image" v-fade :src="(ship.art ?? ship.image)!" alt="" class="ship-head__art" :class="{ 'ship-head__art--drawn': !ship.art }" />
       <div class="ship-head__name">
         <h1>{{ shipTitle(ship) }}</h1>
         <p>{{ [shipDetails(ship), ship.cargo ? `${ship.cargo.toLocaleString("en")} SCU` : null].filter(Boolean).join(" · ") }}</p>
@@ -23,7 +24,7 @@ const emit = defineEmits<{ change: []; back: []; reload: []; view: [id: string] 
     <div class="ship-head__tools">
       <button v-if="away" class="btn btn--md" @click="emit('back')">The ship I'm in</button>
       <button class="btn btn--md ship-head__change" @click="emit('change')"><FaIcon :icon="faRightLeft" /> Change ship</button>
-      <button class="btn btn--md btn--icon" aria-label="Load the hangar again" title="Load the hangar again" :disabled="loading" @click="emit('reload')"><FaIcon :icon="faArrowsRotate" /></button>
+      <button class="btn btn--md btn--icon" aria-label="Load the hangar again" title="Load the hangar again" :disabled="loading" @click="emit('reload')"><FaIcon :icon="faArrowsRotate" :class="{ turning: loading }" /></button>
     </div>
     <div v-if="views.length > 1" class="seg ship-head__views" role="group" aria-label="Show">
       <button v-for="v in views" :key="v.id" :class="{ on: v.id === view }" :aria-pressed="v.id === view" @click="emit('view', v.id)"><DuotoneGlyph :glyph="v.icon" /> {{ v.title }}</button>

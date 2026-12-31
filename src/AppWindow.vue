@@ -262,7 +262,9 @@ html.app-window body { background: var(--color-background); }
 }
 .tab:hover { background: color-mix(in srgb, var(--color-gray-light) 12%, transparent); }
 .tab.on { color: var(--color-strong); }
-.tab.on::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px; background: var(--color-primary); border-radius: 3px 3px 0 0; }
+.tab::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px; background: var(--color-primary); border-radius: 3px 3px 0 0; transform: scaleX(0); transition: transform 180ms ease; }
+.tab.on::after { transform: none; }
+@media (prefers-reduced-motion: reduce) { .tab::after { transition: none; } }
 .tab:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -3px; }
 .tabs__tools { display: flex; flex: 1 1 0; min-width: 0; }
 .tab__icon { font-size: 18px; }

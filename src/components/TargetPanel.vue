@@ -120,14 +120,14 @@ function onKey(e: KeyboardEvent) {
       <p v-else-if="query.trim() && ships.length" class="sub" role="status">No ship matches.</p>
 
       <p v-if="error" class="warn" role="alert">{{ error }} <button class="btn btn--xs" @click="load">Try again</button></p>
-      <p v-else-if="loading && !ships.length" class="sub" role="status">Loading ships…</p>
+      <p v-else-if="loading && !ships.length" class="sub waiting" role="status">Loading ships…</p>
 
       <template v-if="targets.length">
         <div class="head">
           <span class="label">{{ targets.length }} {{ targets.length === 1 ? "target" : "targets" }}</span>
           <button v-if="targets.length > 1" class="btn btn--xs" @click="clear">Clear all</button>
         </div>
-        <ul class="list">
+        <TransitionGroup tag="ul" name="list" class="list">
           <li v-for="t in targets" :key="t.slug" class="target" :class="{ on: t === ship }">
             <button class="target__show" :aria-pressed="t === ship" @click="show(t)">
               <span class="target__top">
@@ -140,7 +140,7 @@ function onKey(e: KeyboardEvent) {
             </button>
             <button class="btn btn--xs btn--bare" :title="`Remove ${t.name}`" :aria-label="`Remove ${t.name}`" @click="remove(t)"><FaIcon :icon="faXmark" /></button>
           </li>
-        </ul>
+        </TransitionGroup>
       </template>
     </div>
 

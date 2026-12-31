@@ -110,7 +110,7 @@ onUnmounted(() => {
       </div>
     </template>
     <img v-else-if="state === 'failed' && image" :src="image" :alt="name" />
-    <p v-else class="lholo__note" role="status">{{ state === "loading" ? "Loading the hologram…" : "No hologram of this ship." }}</p>
+    <p v-else class="lholo__note" :class="{ 'waiting waiting--middle': state === 'loading' }" role="status">{{ state === "loading" ? "Loading the hologram…" : "No hologram of this ship." }}</p>
     <slot />
   </div>
 </template>

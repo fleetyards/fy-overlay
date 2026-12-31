@@ -9,6 +9,7 @@ import ShipLoadout from "./ShipLoadout.vue";
 import { CARGO_GLYPH, INVENTORY_GLYPH, WEAPONS_GLYPH, type Glyph } from "../lib/glyphs";
 import { carries, shipDetails, shipTitle, useHangar, type HangarShip } from "../lib/hangar";
 import { isEditing } from "../lib/loadout";
+import { vFade } from "../lib/fade";
 import { dropModels } from "../lib/loadoutScene";
 
 const emit = defineEmits<{ openSync: [] }>();
@@ -62,7 +63,7 @@ function choose(id: string) {
       <p v-if="access === 'unlinked'">Your ships come from your Fleetyards hangar. <button class="btn btn--md btn--primary" @click="emit('openSync')">Connect</button></p>
       <p v-else-if="access === 'no-scope'">Your Fleetyards login needs a new permission for your hangar. <button class="btn btn--md btn--primary" @click="emit('openSync')">Update permissions</button></p>
       <p v-if="problem" class="warn" role="alert">{{ problem }} <button class="btn btn--md" :disabled="loading" @click="load">Try again</button></p>
-      <p v-else-if="loading && !ships.length" class="sub" role="status">Loading your hangar…</p>
+      <p v-else-if="loading && !ships.length" class="sub waiting" role="status">Loading your hangar…</p>
       <p v-else-if="access === 'ready' && !ships.length" class="sub">There are no ships in your hangar yet.</p>
     </div>
 
@@ -73,13 +74,13 @@ function choose(id: string) {
         <span class="sub">{{ ships.length }} {{ ships.length === 1 ? "ship" : "ships" }}</span>
         <span class="spacer" />
         <input v-model="filter" class="text" placeholder="Filter by name, model or serial" aria-label="Filter ships" spellcheck="false" autocomplete="off" />
-        <button class="btn btn--md btn--icon" aria-label="Load the hangar again" title="Load the hangar again" :disabled="loading" @click="load"><FaIcon :icon="faArrowsRotate" /></button>
+        <button class="btn btn--md btn--icon" aria-label="Load the hangar again" title="Load the hangar again" :disabled="loading" @click="load"><FaIcon :icon="faArrowsRotate" :class="{ turning: loading }" /></button>
       </header>
       <div class="cards">
         <ul>
-          <li v-for="s in shown" :key="s.id">
+          <li v-for="(s, i) in shown" :key="s.id" class="settle" :style="{ '--i': i }">
             <button class="card" :class="{ on: s.id === ship?.id }" @click="choose(s.id)">
-              <span class="card__art"><img v-if="s.art ?? s.image" :src="(s.art ?? s.image)!" alt="" loading="lazy" :class="{ drawn: !s.art }" /><span v-if="s.id === flown" class="card__in">You're in it</span></span>
+              <span class="card__art"><img v-if="s.art ?? s.image" v-fade :src="(s.art ?? s.image)!" alt="" loading="lazy" :class="{ drawn: !s.art }" /><span v-if="s.id === flown" class="card__in">You're in it</span></span>
               <span class="card__text"><b>{{ shipTitle(s) }}</b><span>{{ shipDetails(s) || "No name yet" }}</span></span>
               <span class="card__cargo">{{ s.cargo ? `${s.cargo.toLocaleString("en")} SCU` : "No cargo" }}</span>
             </button>

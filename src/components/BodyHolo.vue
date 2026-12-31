@@ -441,7 +441,7 @@ onUnmounted(() => stop?.());
       role="img"
       :aria-label="dead ? 'Hologram of you: dead' : injuries.length ? `Hologram of you, injured: ${injuries.map((i) => i.part.replace('_', ' ')).join(', ')}` : 'Hologram of you'"
     />
-    <p v-if="state !== 'ready'" class="holo__note">{{ state === "loading" ? "Loading the hologram…" : "No hologram: Fleetyards can't be reached." }}</p>
+    <p v-if="state !== 'ready'" class="holo__note" :class="{ 'waiting waiting--middle': state === 'loading' }">{{ state === "loading" ? "Loading the hologram…" : "No hologram: Fleetyards can't be reached." }}</p>
   </div>
 </template>
 

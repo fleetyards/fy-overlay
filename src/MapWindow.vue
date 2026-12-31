@@ -269,7 +269,7 @@ onUnmounted(() => {
       <StarmapView v-if="map" ref="view" :map="map" :pins="pins" :lines="lines" :selected="selected?.id ?? null" :name="systemName" :covered="260" @select="selected = $event" @pin="goToPin" />
       <p v-else class="map__note">
         <template v-if="problem">{{ problem }} <button class="btn btn--xs" @click="load">Try again</button></template>
-        <template v-else>Loading the map…</template>
+        <span v-else class="waiting">Loading the map…</span>
       </p>
 
       <aside class="side">

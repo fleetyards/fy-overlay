@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // The slots of a ship with what is in them. Those that are the same are shown as one.
-import { computed } from "vue";
+import { computed, shallowRef, watch } from "vue";
 import { faChevronRight, faLock } from "@fortawesome/free-solid-svg-icons";
 import DuotoneGlyph from "./DuotoneGlyph.vue";
 import FaIcon from "./FaIcon.vue";
 import { figuresOf, type Figure } from "../lib/figures";
-import { clusters, locked, partNote, rowsOf, rowTitle, slotSize, type Group, type Place, type Row } from "../lib/fitting";
+import { clusters, everyPlace, locked, partNote, rowsOf, rowTitle, slotSize, type Group, type Place, type Row } from "../lib/fitting";
 import { MISSILES_GLYPH, MODULE_GLYPH, QUANTUM_GLYPH, SHIELD_GLYPH, WEAPONS_GLYPH, type Glyph } from "../lib/glyphs";
 
 const props = defineProps<{ sections: Group[]; open?: string | null; /** Marked with a dot. */ marked: (p: Place) => boolean; mark: string }>();
@@ -21,6 +21,20 @@ const shown = computed(() =>
     }),
   })),
 );
+/** How often the part of a slot has changed while it shows: those light up. */
+const filled = shallowRef(new Map<string, number>());
+const partsIn = () => new Map(props.sections.flatMap((s) => everyPlace(s.places)).map((p) => [p.path, p.part?.id]));
+let before = partsIn();
+watch(() => props.sections, () => {
+  const now = partsIn();
+  const changed = [...now].filter(([path, id]) => id && before.has(path) && before.get(path) !== id);
+  before = now;
+  if (changed.length) filled.value = new Map([...filled.value, ...changed.map(([path]) => [path, (filled.value.get(path) ?? 0) + 1] as const)]);
+});
+const filling = (r: Row) => {
+  const times = filled.value.get(r.place.path);
+  return times === undefined ? undefined : times % 2;
+};
 const isOpen = (r: Row) => r.places.some((p) => p.path === props.open);
 /** The figure in two parts: the number, and what it counts. */
 function headline(r: Row, f: Figure | undefined) {
@@ -44,6 +58,7 @@ const row = (r: Row) => ({ size: slotSize(r.place.slot), title: rowTitle(r), not
               class="slot"
               :class="{ on: isOpen(r), 'slot--mount': r.holds }"
               :data-slot="r.place.path"
+              :data-filled="filling(r)"
               :disabled="locked(r.place)"
               :aria-expanded="locked(r.place) ? undefined : isOpen(r)"
               :title="locked(r.place) ? `${r.place.part?.name ?? 'Empty'}: nothing else fits here` : `${r.place.part?.name ?? 'Empty'}${v.note ? ` · ${v.note}` : ''}`"

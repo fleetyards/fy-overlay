@@ -130,7 +130,7 @@ async function addTheirs() {
             <button class="btn btn--xs head__map" @click="invoke('app_open', { page: 'map' })">Open the map</button>
             <input v-model="filter" class="text head__filter" placeholder="Filter" aria-label="Filter markers" spellcheck="false" autocomplete="off" />
           </div>
-          <ul>
+          <TransitionGroup tag="ul" name="list">
             <li v-for="m in shown" :key="m.id" :class="{ on: status?.guiding === m.id }">
               <label class="kind" :title="kindOf(m.kind).title">
                 <FaIcon :icon="kindOf(m.kind).icon" />
@@ -156,7 +156,7 @@ async function addTheirs() {
                 <FaIcon v-else :icon="faTrash" />
               </button>
             </li>
-          </ul>
+          </TransitionGroup>
           <p v-if="!shown.length" class="sub">No marker matches.</p>
         </template>
         <p v-else class="sub none">No markers yet.</p>

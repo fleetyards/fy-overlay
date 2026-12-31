@@ -109,8 +109,8 @@ function saved(id: string) {
         <button class="btn btn--md" :disabled="busy" @click="((first = null), edit(null))"><FaIcon :icon="faPlus" /> New loadout</button>
       </div>
       <p v-if="problem" class="warn" role="alert">{{ problem }} <button v-if="!loadouts" class="btn btn--sm" @click="((problem = null), load())">Try again</button></p>
-      <p v-else-if="!loadouts" class="sub" role="status">Loading…</p>
-      <ul v-if="loadouts" class="rail__list">
+      <p v-else-if="!loadouts" class="sub waiting" role="status">Loading…</p>
+      <TransitionGroup v-if="loadouts" tag="ul" name="list" class="rail__list">
         <li v-for="l in loadouts" :key="l.id" class="entry" :class="{ on: selected?.id === l.id }">
           <button class="entry__pick" :aria-pressed="selected?.id === l.id" @click="chosen = l.id">
             <span class="entry__icon"><FaIcon v-if="l.kind === 'link'" :icon="faArrowUpRightFromSquare" /><DuotoneGlyph v-else :glyph="WEAPONS_GLYPH" /></span>
@@ -119,7 +119,7 @@ function saved(id: string) {
           <span v-if="l.active" class="tag tag--ok">Active</span>
           <button v-else class="btn btn--sm" :disabled="busy" @click="andTell(fly(l, true))">Make active</button>
         </li>
-        <li class="entry" :class="{ on: !selected }">
+        <li key="stock" class="entry" :class="{ on: !selected }">
           <button class="entry__pick" :aria-pressed="!selected" @click="chosen = STOCK">
             <span class="entry__icon"><DuotoneGlyph :glyph="SHIP_GLYPH" /></span>
             <span class="entry__text"><b>As it comes</b><span>Stock parts</span></span>
@@ -127,7 +127,7 @@ function saved(id: string) {
           <span v-if="!flown" class="tag tag--ok">Active</span>
           <button v-else class="btn btn--sm" :disabled="busy" @click="andTell(fly(flown, false))">Make active</button>
         </li>
-      </ul>
+      </TransitionGroup>
     </div>
 
     <section v-if="loadouts" class="shown pane" :aria-label="title">
@@ -148,7 +148,7 @@ function saved(id: string) {
       </div>
       <p v-if="linked" class="sub">This loadout is on another site. The overlay can't show what is in it.</p>
       <p v-else-if="unread" class="warn" role="alert">{{ unread }} <button class="btn btn--sm" @click="read">Try again</button></p>
-      <p v-else-if="!opened" class="sub" role="status">Loading the parts…</p>
+      <p v-else-if="!opened" class="sub waiting" role="status">Loading the parts…</p>
       <template v-else>
         <p v-if="opened.refused.length" class="warn shown__refused">{{ opened.refused.length === 1 ? "One part no longer fits" : `${opened.refused.length} parts no longer fit` }} since a game update. Edit the loadout to see which.</p>
         <LoadoutHolo class="shown__holo" :slug="ship.slug" :name="ship.model" :image="ship.image" :tree="opened.tree" :picks="picks" @pick="change" />

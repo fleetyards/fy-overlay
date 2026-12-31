@@ -123,11 +123,11 @@ async function twice(key: string, act: () => Promise<unknown>) {
         <button class="btn btn--md btn--bare btn--icon" aria-label="Load again" title="Load again" :disabled="busy" @click="load"><FaIcon :icon="faArrowsRotate" /></button>
         <button v-if="cargo?.inventory.entriesCount" class="btn btn--md btn--bare" :disabled="busy" @click="twice('clear', clear)" @blur="sure = null"><FaIcon :icon="faTrash" /> {{ sure === "clear" ? "Remove everything and its log?" : "Clear" }}</button>
       </div>
-      <p v-if="!cargo && !problem" class="sub" role="status">Loading…</p>
+      <p v-if="!cargo && !problem" class="sub waiting" role="status">Loading…</p>
       <p v-else-if="cargo && !cargo.stock.length" class="sub">Nothing on board.</p>
       <table v-if="cargo?.stock.length">
         <thead><tr><th scope="col">Goods</th><th scope="col" class="kind">Kind</th><th scope="col" class="right quality">Quality</th><th scope="col" class="right">Amount</th><th><span class="unseen">Take out</span></th></tr></thead>
-        <tbody>
+        <TransitionGroup tag="tbody" name="list">
           <tr v-for="l in stock" :key="lotKey(l)">
             <th scope="row"><div class="goods"><i :style="{ background: colour(l.name) }" /><span :title="l.name">{{ l.name }}</span><span v-if="l.crafted" class="tag">{{ lotNote(l) }}</span></div></th>
             <td v-if="taking?.key === lotKey(l)" colspan="4">
@@ -144,8 +144,8 @@ async function twice(key: string, act: () => Promise<unknown>) {
               <td class="right"><button class="btn btn--sm btn--icon" :disabled="busy" :aria-label="`Take out ${l.name}`" title="Take out" @click="taking = { key: lotKey(l), quantity: l.netQuantity }"><FaIcon :icon="faArrowUp" /></button></td>
             </template>
           </tr>
-          <tr v-if="!stock.length"><td colspan="5" class="sub">Nothing matches.</td></tr>
-        </tbody>
+          <tr v-if="!stock.length" key="none"><td colspan="5" class="sub">Nothing matches.</td></tr>
+        </TransitionGroup>
       </table>
     </div>
 
@@ -176,7 +176,7 @@ async function twice(key: string, act: () => Promise<unknown>) {
 
       <section v-if="cargo?.entries.length" class="log">
         <h2 class="label">Log</h2>
-        <ul>
+        <TransitionGroup tag="ul" name="list">
           <li v-for="e in cargo.entries" :key="e.id">
             <FaIcon :icon="e.entryType === 'deposit' ? faArrowDown : faArrowUp" class="way" :class="`way--${e.entryType}`" />
             <div class="what">
@@ -186,7 +186,7 @@ async function twice(key: string, act: () => Promise<unknown>) {
             <span class="count">{{ amount(e.quantity, e.unit) }}</span>
             <button v-if="!e.transferId" class="btn btn--sm btn--bare" :class="{ 'btn--icon': sure !== e.id }" :disabled="busy" :aria-label="sure === e.id ? `Confirm: undo ${e.name}` : `Undo: ${e.name}`" title="Undo: takes this entry out of the log" @click="twice(e.id, () => undo(e.id))" @blur="sure = null"><template v-if="sure === e.id">Undo?</template><FaIcon v-else :icon="faRotateLeft" /></button>
           </li>
-        </ul>
+        </TransitionGroup>
       </section>
     </div>
   </section>

@@ -162,7 +162,7 @@ const blueprintSync = computed(() => {
       <a v-if="game.problem" href="#" @click.prevent="emit('openGame')">Set up the connection</a>
     </p>
   </section>
-  <p v-else class="state">Loading…</p>
+  <p v-else class="state waiting">Loading…</p>
 </template>
 
 <style scoped>

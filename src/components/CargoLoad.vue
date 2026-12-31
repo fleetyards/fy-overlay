@@ -30,7 +30,8 @@ const parts = computed(() => {
 h2, p { margin: 0; }
 .num { font-size: 1.0625rem; }
 .load__bar { display: flex; gap: 2px; height: 14px; overflow: hidden; background: var(--color-well); border: 1px solid var(--color-edge-faint); border-radius: 4px; }
-.load__bar span { flex: none; min-width: 2px; }
+.load__bar span { flex: none; min-width: 2px; transition: width 250ms ease; }
+@media (prefers-reduced-motion: reduce) { .load__bar span { transition: none; } }
 p { font-size: 0.75rem; }
 html.edge p, html.edge .load__head { font-size: 0.875rem; }
 </style>

@@ -28,6 +28,7 @@ import {
   type BufferGeometry,
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { BUILD_SECONDS, buildUp, type BuildUp } from "../lib/materialize";
 import { pinchZoom } from "../lib/pinch";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -44,6 +45,9 @@ const FRAME_MS = 1000 / 30;
 const EDGE_ANGLE = 20;
 /** Finding the edges of a larger mesh would hold up the window. */
 const EDGE_POINT_LIMIT = 500_000;
+
+/** The ships that were built up already: back on another tab, or picked again, they are just there. */
+const built = new Set<string>();
 
 /** Where the camera stands. The nose points to -Z; from above and below it is to the left, as in the pictures. */
 const FROM: Record<View, [number, number, number]> = {
@@ -115,7 +119,15 @@ function start(el: HTMLCanvasElement) {
   let geometries: BufferGeometry[] = [];
   let request = 0;
 
+  let build: BuildUp | null = null;
+  let since = 0;
+  function endBuild() {
+    build?.finish();
+    build = null;
+  }
+
   function clear() {
+    endBuild();
     if (ship) scene.remove(ship);
     for (const g of geometries) g.dispose();
     ship = null;
@@ -162,6 +174,13 @@ function start(el: HTMLCanvasElement) {
       scene.add(ship);
       shield.scale.copy(size).multiplyScalar(scale * 0.72);
       shield.visible = true;
+      if (!built.has(props.slug) && !still.matches) {
+        since = 0;
+        renderer.localClippingEnabled = true;
+        build = buildUp(ship, meshes, paint.value[props.hull], getComputedStyle(el).colorScheme === "light");
+        scene.add(build.root);
+      }
+      built.add(props.slug);
       state.value = "ready";
     } catch (e) {
       if (mine !== request) return;
@@ -209,6 +228,12 @@ function start(el: HTMLCanvasElement) {
     wire.color.copy(color).offsetHSL(0, 0, 0.15);
     bubble.uniforms.color.value.lerp(bubbleTarget.set(low ? paint.value[low] : paint.value.tint), ease);
     bubble.uniforms.strength.value = glow * (1 + flash);
+    if (build) {
+      // No more than a frame: the first one of a large ship would swallow the whole run.
+      since += Math.min(passed, FRAME_MS / 1000);
+      if (since < BUILD_SECONDS) build.update(since / BUILD_SECONDS);
+      else endBuild();
+    }
     renderer.render(scene, camera);
   };
   raf = requestAnimationFrame(step);
@@ -253,7 +278,7 @@ onUnmounted(() => stop?.());
   <div class="holo">
     <canvas v-show="state === 'ready'" ref="canvas" class="holo__canvas" role="img" :aria-label="`Hologram of the ${name}`" />
     <img v-if="state === 'failed' && image" :src="image" :alt="name" class="holo__image" />
-    <p v-else-if="state !== 'ready'" class="holo__note">{{ state === "loading" ? "Loading the hologram…" : "No hologram of this ship." }}</p>
+    <p v-else-if="state !== 'ready'" class="holo__note" :class="{ 'waiting waiting--middle': state === 'loading' }">{{ state === "loading" ? "Loading the hologram…" : "No hologram of this ship." }}</p>
   </div>
 </template>
 

@@ -78,7 +78,7 @@ async function confirmRemove(enemy: Enemy) {
         <span class="label">{{ enemies.length }} {{ enemies.length === 1 ? "player" : "players" }}</span>
         <input v-model="filter" class="text head__filter" placeholder="Filter by name or note" aria-label="Filter by name or note" spellcheck="false" autocomplete="off" />
       </div>
-      <ul>
+      <TransitionGroup tag="ul" name="list">
         <li v-for="e in shown" :key="e.name">
           <span class="name" :title="e.name">{{ e.name }}</span>
           <input
@@ -103,7 +103,7 @@ async function confirmRemove(enemy: Enemy) {
             <FaIcon v-else :icon="faTrash" />
           </button>
         </li>
-      </ul>
+      </TransitionGroup>
       <p v-if="!shown.length" class="sub">Nobody on the list matches.</p>
     </template>
     <p v-else-if="!error" class="sub">Nobody on the list yet.</p>
