@@ -399,6 +399,110 @@ pub async fn ship_cargo_arrange(app: AppHandle, vehicle_id: String, layout: Layo
     call(&app, Method::PUT, &path, Some(&body)).await.map(|_| ()).map_err(Problem::text)
 }
 
+// ---- Loadouts -----------------------------------------------------------------
+
+/// The slots of a hull with its stock parts, and the modules that go into it.
+#[derive(Serialize)]
+pub struct Fitting {
+    slots: Value,
+    modules: Value,
+}
+
+#[tauri::command]
+pub async fn ship_fitting(slug: String) -> Result<Fitting, String> {
+    if !holo::valid_slug(&slug) {
+        return Err("unknown ship".into());
+    }
+    let (slots, modules) = (format!("models/{slug}/loadout-slots"), format!("models/{slug}/modules"));
+    let (slots, mut modules) = tokio::try_join!(public(&slots, &[]), public(&modules, &[])).map_err(Problem::text)?;
+    Ok(Fitting { slots, modules: modules["items"].take() })
+}
+
+/// The parts a slot takes. `above` are the slots it sits in, from the hull down.
+#[tauri::command]
+pub async fn slot_parts(slug: String, slot: String, stock: Option<String>, above: Vec<String>) -> Result<Value, String> {
+    if !holo::valid_slug(&slug) {
+        return Err("unknown ship".into());
+    }
+    let mut query = vec![("model_slug", slug.as_str())];
+    query.extend(stock.as_deref().map(|s| ("stock_id", s)));
+    query.extend(above.iter().map(|a| ("ancestor_ids[]", a.as_str())));
+    public(&format!("hardpoints/{}/loadout-options", id(&slot)?), &query).await.map_err(Problem::text)
+}
+
+#[tauri::command]
+pub async fn ship_loadouts(app: AppHandle, vehicle_id: String) -> Result<Value, String> {
+    let path = format!("vehicles/{}/loadouts", id(&vehicle_id)?);
+    call(&app, Method::GET, &path, None).await.map_err(Problem::text)
+}
+
+/// The slots with what one loadout has in them, and what no longer fits the ship.
+#[derive(Serialize)]
+pub struct Fitted {
+    slots: Value,
+    problems: Value,
+}
+
+#[tauri::command]
+pub async fn ship_loadout(app: AppHandle, vehicle_id: String, loadout_id: String) -> Result<Fitted, String> {
+    let base = format!("vehicles/{}/loadouts/{}", id(&vehicle_id)?, id(&loadout_id)?);
+    let load = async {
+        // One after the other: each renewing an ended token would end that of the others.
+        let slots = call(&app, Method::GET, &format!("{base}/slots"), None).await?;
+        let problems = call(&app, Method::GET, &format!("{base}/problems"), None).await?;
+        Ok(Fitted { slots, problems })
+    };
+    load.await.map_err(Problem::text)
+}
+
+/// What is left out stays as it is on Fleetyards, like the paint and the power presets.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Loadout {
+    name: String,
+    items: Vec<Item>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    slot_path: String,
+    /// "Component", "ModelModule", or "Empty" for a stock part taken out.
+    item_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    item_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crafted: Option<Value>,
+}
+
+/// Saves a loadout, or creates one without an id. Fleetyards checks that everything fits.
+#[tauri::command]
+pub async fn ship_loadout_save(app: AppHandle, vehicle_id: String, loadout_id: Option<String>, loadout: Loadout) -> Result<Value, String> {
+    let base = format!("vehicles/{}/loadouts", id(&vehicle_id)?);
+    let mut body = serde_json::to_value(&loadout).map_err(|e| e.to_string())?;
+    let saved = match loadout_id {
+        Some(loadout) => call(&app, Method::PUT, &format!("{base}/{}", id(&loadout)?), Some(&body)).await,
+        None => {
+            body["kind"] = "fleetyards".into();
+            call(&app, Method::POST, &base, Some(&body)).await
+        }
+    };
+    saved.map_err(Problem::text)
+}
+
+/// Flies the loadout, or the stock parts again.
+#[tauri::command]
+pub async fn ship_loadout_fly(app: AppHandle, vehicle_id: String, loadout_id: String, on: bool) -> Result<(), String> {
+    let path = format!("vehicles/{}/loadouts/{}/activate", id(&vehicle_id)?, id(&loadout_id)?);
+    call(&app, if on { Method::PUT } else { Method::DELETE }, &path, None).await.map(|_| ()).map_err(Problem::text)
+}
+
+#[tauri::command]
+pub async fn ship_loadout_delete(app: AppHandle, vehicle_id: String, loadout_id: String) -> Result<(), String> {
+    let path = format!("vehicles/{}/loadouts/{}", id(&vehicle_id)?, id(&loadout_id)?);
+    call(&app, Method::DELETE, &path, None).await.map(|_| ()).map_err(Problem::text)
+}
+
 // ---- The catalogues -----------------------------------------------------------
 
 /// Where a category's goods are listed, with the filter that searches their names.

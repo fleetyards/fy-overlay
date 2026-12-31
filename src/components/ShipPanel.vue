@@ -5,6 +5,7 @@ import { faArrowsRotate } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
 import ShipCargoGrid from "./ShipCargoGrid.vue";
 import ShipInventory from "./ShipInventory.vue";
+import ShipLoadout from "./ShipLoadout.vue";
 import { carries, shipDetails, shipTitle, useHangar, type HangarShip } from "../lib/hangar";
 
 const emit = defineEmits<{ openSync: [] }>();
@@ -16,12 +17,13 @@ const shown = computed(() => {
   const q = filter.value.trim().toLowerCase();
   return ships.value.filter((s) => `${s.name ?? ""}\n${s.model}\n${s.serial ?? ""}`.toLowerCase().includes(q));
 });
-type View = "inventory" | "grid";
+type View = "loadout" | "inventory" | "grid";
 const VIEWS: { id: View; title: string; has: (s: HangarShip) => boolean }[] = [
+  { id: "loadout", title: "Loadout", has: (s) => s.flightReady },
   { id: "inventory", title: "Inventory", has: carries },
   { id: "grid", title: "Cargo grid", has: (s) => s.cargo > 0 },
 ];
-const wanted = ref<View>("inventory");
+const wanted = ref<View>("loadout");
 const views = computed(() => VIEWS.filter((v) => ship.value && v.has(ship.value)));
 /** The view chosen last, if this ship has it. */
 const view = computed(() => (views.value.find((v) => v.id === wanted.value) ?? views.value[0])?.id);
@@ -74,9 +76,10 @@ function choose(id: string) {
         <div v-if="views.length > 1" class="views" role="group" aria-label="Show">
           <button v-for="v in views" :key="v.id" class="btn btn--xs" :class="{ active: v.id === view }" :aria-pressed="v.id === view" @click="wanted = v.id">{{ v.title }}</button>
         </div>
-        <ShipInventory v-if="view === 'inventory'" :key="ship.id" :ship="ship" />
+        <ShipLoadout v-if="view === 'loadout'" :key="ship.id" :ship="ship" @changed="load" />
+        <ShipInventory v-else-if="view === 'inventory'" :key="ship.id" :ship="ship" />
         <ShipCargoGrid v-else-if="view === 'grid'" :key="ship.id" :ship="ship" />
-        <p v-else class="sub">This ship has no cargo grid and no storage.</p>
+        <p v-else class="sub">This ship can't be flown yet and has no room for cargo.</p>
       </template>
     </template>
   </section>
