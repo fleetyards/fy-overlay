@@ -189,6 +189,7 @@ impl Tracker {
         self.aboard().map(|s| s.name.as_str())
     }
 
+    /// Its class name, as the item data knows it.
     pub fn current_class(&self) -> Option<&str> {
         self.aboard().map(|s| s.class_name.as_str())
     }

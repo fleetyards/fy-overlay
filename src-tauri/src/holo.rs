@@ -121,6 +121,7 @@ const VIEWS: [(&str, &str); 7] = [
 ];
 
 /// The address of each side's picture. Not every ship has all of them, landed or in color.
+/// "clay" is the one from above without the paint, for the compass to colour.
 fn views(media: &Media, landed: bool) -> BTreeMap<&'static str, String> {
     let url = |key: &str| {
         let file = media.others.get(key)?;
@@ -130,7 +131,11 @@ fn views(media: &Media, landed: bool) -> BTreeMap<&'static str, String> {
         let on_gear = format!("landed{}{}Colored", key[..1].to_uppercase(), &key[1..]);
         landed.then(|| url(&on_gear)).flatten().or_else(|| url(&format!("{key}Colored"))).or_else(|| url(key))
     };
-    VIEWS.iter().filter_map(|(view, key)| Some((*view, picture(key)?))).collect()
+    let mut found: BTreeMap<_, _> = VIEWS.iter().filter_map(|(view, key)| Some((*view, picture(key)?))).collect();
+    if let Some(clay) = landed.then(|| url("landedTopView")).flatten().or_else(|| url("topView")).or_else(|| picture("topView")) {
+        found.insert("clay", clay);
+    }
+    found
 }
 
 pub(crate) fn valid_slug(slug: &str) -> bool {
@@ -478,8 +483,9 @@ mod tests {
         }))
         .unwrap();
         let of = |landed| views(&media, landed).into_iter().collect::<Vec<_>>();
-        assert_eq!(of(false), [("side", "side".to_string()), ("top", "top-large".to_string())]);
-        assert_eq!(of(true), [("side", "side".to_string()), ("top", "top-landed".to_string())]);
+        let is = |list: [(&'static str, &str); 3]| list.map(|(view, url)| (view, url.to_string()));
+        assert_eq!(of(false), is([("clay", "top"), ("side", "side"), ("top", "top-large")]));
+        assert_eq!(of(true), is([("clay", "top"), ("side", "side"), ("top", "top-landed")]));
     }
 
     #[test]

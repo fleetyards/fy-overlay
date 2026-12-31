@@ -130,9 +130,11 @@ The flight instruments, the hologram, the warnings and your body stand without a
 
 With a connected Fleetyards account, the dashboard shows the name and serial your ship has in your hangar while you fly it. The game only tells the model, so if you have several of one, it asks once which it is. The button with the two arrows beside the name changes that. Your flights are logged on the same ship.
 
-**Flight** has a compass between scales for your speed and height, with boost, vertical speed and g-force. The height is the one over the
+**Flight** has a compass, with your ship from above in the look's color, between scales for your speed and height, with boost, vertical speed and g-force. The height is the one over the
 ground, with the altitude under it. A ship's radar finds the ground up to about 500 m below; higher up, the scale is named **Altitude** and shows that, and in space
 there is neither. The game tells no pitch or roll, so there is no artificial horizon. In a low or narrow panel, the compass becomes a strip with the figures under it.
+
+![The compass with a Carrack from above](docs/images/compass-ship.png)
 
 **Warnings** is the annunciator panel from the ships: ten lamps in two rows, each always in its place. Outlined in the look's colour is normal, filled orange a caution, filled red a warning, grey off. What can't wait blinks: a hit, or on foot health at 30 % or less. Shields that are down and weapons that are offline don't. Nothing blinks if Windows' animation effects are off. A missile or a hit
 also takes the place of the ship's name beside the tabs. In the **Hologram**, the ship is orange or red when its hull is low. So is each part of the ring around it when the shields are at 30 % or 5 %, and the bubble with all of them; shields that are off are grey. **Ship** shows what is out or switched on: gear, doors, lights, VTOL and the flight assists. Its tiles are buttons: tap one to raise the gear, close the doors or switch the lights. For that, switch on **Game Telemetry Actions** in the game's options, under
@@ -188,7 +190,7 @@ itself** in their options makes them turn. On a touch screen, two fingers zoom t
 
 On an Edge, the tabs, buttons and other things to tap are larger in every tab, to fit a finger.
 
-In a wide window, **Squad**, **Beacons**, **Markers** and **KOS** use the full width too: their lists stand beside the settings and forms, in several columns if there is room.
+In a wide window, **Squad**, **Beacons**, **Markers**, **KOS** and **Targets** use the full width too: their lists stand beside the settings and forms, in several columns if there is room.
 
 ![The Beacons tab on a Xeneon Edge](docs/images/edge-beacons.png)
 
@@ -330,6 +332,19 @@ The list works without an account. With a connected Fleetyards account it is sav
 it on every computer. Only you see it, and you can switch the syncing off on the **Fleetyards sync**
 page. Changes made offline are sent later. A login from before this feature needs
 **Update permissions** on that page once.
+
+## Target info
+
+Pick the ships you're up against on the **Targets** tab, as many as you like. They stay in a list with their hull, DPS and speed next to each other.
+Click one for its hologram, how much each part of the hull takes, its guns and its turn rates. Star Citizen doesn't tell the
+overlay what you have targeted, so you pick the ships yourself and nothing about them is live.
+
+While you're in a ship, each target also says how dangerous it is to that ship, from **Very low** to **Extreme**. That weighs its
+guns and hull against yours, and how fast both ships turn. It is an estimate: it takes the standard guns with
+a full crew aboard, and leaves out shields, missiles and how well anybody flies. Ground vehicles and ships without figures
+aren't rated. On foot, the last ship you were in counts.
+
+![Three targets on the Targets tab](docs/images/targets.png)
 
 ## Appearance
 
