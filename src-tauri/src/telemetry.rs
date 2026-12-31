@@ -36,6 +36,8 @@ pub struct TelemetryStatus {
     pub game_version: Option<String>,
     pub channel: Option<String>,
     pub ship: Option<String>,
+    /// The game's name for its model.
+    pub ship_class: Option<String>,
     /// Where the passphrase came from: "env", "pasted", "user.cfg" or "profile".
     pub passphrase_source: Option<String>,
 }
@@ -308,10 +310,11 @@ async fn stream(mut client: Client, pass: Option<&str>, build: Build, port: u16,
                     if !out.is_empty() {
                         let _ = tx.send(Event::Records(out)).await;
                     }
-                    let now_ship = tracker.current_ship().map(str::to_string);
+                    let now_ship = tracker.current_class().map(str::to_string);
                     if now_ship != ship {
                         ship = now_ship;
-                        let s = TelemetryStatus { state: "connected".into(), port: Some(port), ship: ship.clone(), ..base.clone() };
+                        let name = tracker.current_ship().map(str::to_string);
+                        let s = TelemetryStatus { state: "connected".into(), port: Some(port), ship: name, ship_class: ship.clone(), ..base.clone() };
                         crate::inspector::status(&s);
                         let _ = tx.send(Event::Status(s)).await;
                     }

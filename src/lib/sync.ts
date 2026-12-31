@@ -18,6 +18,7 @@ export interface SyncStatus {
     gameVersion: string | null;
     channel: string | null;
     ship: string | null;
+    shipClass: string | null;
     passphraseSource: "env" | "pasted" | "user.cfg" | "profile" | null;
   };
   player: string;

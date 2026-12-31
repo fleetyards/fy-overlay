@@ -186,7 +186,15 @@ impl Tracker {
 
     /// The ship currently flown, for the status line.
     pub fn current_ship(&self) -> Option<&str> {
-        self.open.as_ref().filter(|o| o.left_at.is_none()).map(|o| o.session.name.as_str())
+        self.aboard().map(|s| s.name.as_str())
+    }
+
+    pub fn current_class(&self) -> Option<&str> {
+        self.aboard().map(|s| s.class_name.as_str())
+    }
+
+    fn aboard(&self) -> Option<&Session> {
+        self.open.as_ref().filter(|o| o.left_at.is_none()).map(|o| &o.session)
     }
 
     fn seat<'a>(frame: &'a pb::TelemetryStreamResponse) -> Seat<'a> {
