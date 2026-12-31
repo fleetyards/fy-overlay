@@ -123,8 +123,8 @@ has something to show in both can be kept to one of them in its options.
 ground, with the altitude under it. A ship's radar finds the ground up to about 500 m below; higher up, the scale is named **Altitude** and shows that, and in space
 there is neither. The game tells no pitch or roll, so there is no artificial horizon. In a low or narrow panel, the compass becomes a strip with the figures under it.
 
-The ten **warning lights** at the top always stay in their place: orange is a caution, red a warning, dim means off. A missile or a hit
-also takes the place of the ship's name. **Ship** shows what is out or switched on: gear, doors, lights, VTOL and the flight assists.
+**Warnings** is the annunciator panel from the ships: ten lamps in two rows, each always in its place. Outlined in the look's colour is normal, filled orange a caution, filled red a warning, grey off. What can't wait blinks: a hit, or on foot health at 30 % or less. Shields that are down and weapons that are offline don't. Nothing blinks if Windows' animation effects are off. A missile or a hit
+also takes the place of the ship's name beside the tabs. In the **Hologram**, the ship is orange or red when its hull is low. So is each part of the ring around it when the shields are at 30 % or 5 %, and the bubble with all of them; shields that are off are grey. **Ship** shows what is out or switched on: gear, doors, lights, VTOL and the flight assists.
 **Fuel** makes way for **Quantum travel** while a route is set, which has the fuel too.
 
 ![Customizing the dashboard with example data in a ship](docs/images/dashboard-customize.png)
@@ -140,7 +140,7 @@ It is on unless you pulled a panel to a height of your own in an earlier version
 
 ![The Dash tab while the dashboard is in a window of its own](docs/images/dashboard-moved.png)
 
-Out of a ship, the lights are about you: health, oxygen, food, water, body heat, air, radiation, injuries, armistice zones and your crime stat. **Surroundings** shows the
+Out of a ship, the lamps are about you: health, oxygen, food, water, body heat, air, radiation, injuries, armistice zones and your crime stat. **Surroundings** shows the
 temperatures, pressure, gravity and radiation, and the Heartbeat panel traces your pulse, in orange or red when your
 health is low or your pulse is too high. The Body panel shows you as a hologram in
 the armour you wear, with the parts the game reports as injured in orange or red;
@@ -171,7 +171,7 @@ game; if the overlay's window is already open on that screen, it shows its Dash 
 Xeneon Edge (2560×720), wide or tall, and fill it if it's connected. With an Edge connected, the dashboard
 offers this by itself until you answer or arrange it yourself. On an Edge, a layout you never changed becomes the one for that screen, and **Reset** goes back to it. Wide, the hologram or the
 body stands on the left at the screen's full height, with the flight instruments next to it; tall, the instruments are on top
-with the rest in two columns under them. Both use **Fit to screen**. If you used one of them, or the usual layout, without moving anything, it becomes the new one by itself; one you arranged keeps its places and gets the **Flight** panel on top of the middle column. The holograms hold still until dragged; **Turn by
+with the rest in two columns under them. Both use **Fit to screen**. If you used one of them, or the usual layout, without moving anything, it becomes the new one by itself; one you arranged keeps its places and gets the **Flight** and **Warnings** panels added. The holograms hold still until dragged; **Turn by
 itself** in their options makes them turn. On a touch screen, two fingers zoom them, and the map too.
 
 On an Edge, the tabs, buttons and other things to tap are larger in every tab, to fit a finger.

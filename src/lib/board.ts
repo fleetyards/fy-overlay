@@ -24,12 +24,6 @@ const SHARES = 12;
 export const slotsFor = (height: number) => SLOTS.filter((s) => height > 1400 || s.share >= 4);
 const MIN_WIDTH = 220;
 
-/** The warning lights at the top, by what the game calls them. */
-export const SHIP_LIGHTS = { pwr: "Power", wpn: "Weapons", thr: "Thrust", shld: "Shields", cool: "Cooling", qdrv: "Quantum", radr: "Radar", prox: "Proximity", hit: "Hit", misl: "Missile" } as const;
-export const LIGHTS: string[] = Object.values(SHIP_LIGHTS);
-/** The ones in their place while the player is out of a ship. */
-export const FOOT_LIGHTS = ["Health", "Oxygen", "Food", "Water", "Body heat", "Air", "Radiation", "Injury", "Armistice", "Crime stat"];
-
 /** Pictures of the ship come from Fleetyards. */
 const PICTURE = "Shows up while you're in a ship that Fleetyards has a picture of.";
 const SHIP = "Shows up while you're in a ship.";
@@ -50,6 +44,7 @@ export type View = (typeof VIEWS)[number]["view"];
 /** `items` can be switched off one by one; `empty` says when there is something to show. */
 export const PANELS = [
   { id: "flight", title: "Flight", x: 4, items: ["Heading", "Speed", "Height", "Vertical", "G-force", "Boost"], empty: SHIP },
+  { id: "lights", title: "Warnings", x: 8, items: [], empty: GAME },
   { id: "holo", title: "Hologram", x: 0, items: ["Shield ring", "Hull and shields"], empty: PICTURE },
   { id: "body", title: "Body", x: 0, items: [], empty: "Shows up while you're out of a ship." },
   { id: "ship", title: "Ship", x: 0, items: ["Hull", "Shields", "Shield sides", "Gear", "Doors", "Lights", "VTOL", "Coupled", "G-safe", "Cruise", "Limiter"], empty: SHIP },
@@ -112,8 +107,6 @@ export interface Cell {
 export interface Board {
   /** The panels are as high as their content or as pulled. Otherwise they fill the height of the screen, by their shares. */
   free: boolean;
-  /** The warning lights that are switched off. */
-  tilesOff: string[];
   cells: Cell[];
 }
 
@@ -129,7 +122,7 @@ function build(rows: Row[]): Board {
   const cell = (id: PanelId, x: number, w = 4, share = 4): Cell => ({ id, x, w, h: null, share, hidden: false, when: "always", bare: false, view: null, spin: false, off: [] });
   const cells = rows.map(([id, x, w, share, more]) => ({ ...cell(id, x, w, share), ...more }));
   const rest = PANELS.filter((p) => !cells.some((c) => c.id === p.id)).map((p) => ({ ...cell(p.id, p.x), hidden: true }));
-  return { free: false, tilesOff: [], cells: [...cells, ...rest] };
+  return { free: false, cells: [...cells, ...rest] };
 }
 
 /** The hologram has them already. */
@@ -143,6 +136,7 @@ export const defaultBoard = (): Board =>
     ["holo", 0, 4, 6],
     ["body", 0, 4, 6],
     ["ship", 0, 4, 6, STATES_ONLY],
+    ["location", 0, 4, 4, FOOT],
     ["performance", 0, 4, 4, FOOT],
     ["flight", 4, 4, 6],
     ["pulse", 4, 4, 6, FOOT],
@@ -150,8 +144,8 @@ export const defaultBoard = (): Board =>
     ["fuel", 4, 4, 4, TANKS_ONLY],
     ["weapons", 4, 4, 4],
     ["surroundings", 4, 4, 6, FOOT],
+    ["lights", 8, 4, 4],
     ["you", 8, 4, 4],
-    ["location", 8, 4, 4, FOOT],
     ["contract", 8, 4, 4],
     ["fleet-contracts", 8, 4, 4],
   ]);
@@ -166,9 +160,11 @@ const FORMER: Record<"default" | "edge-wide" | "edge-tall", string> = {
     "holo:0+12/6 body:0+12/6 ship:0+6/2 power:0+6/2 weapons:0+6/2 pulse:0+6/2 location:0+6/2 you:6+6/3 quantum:6+6/2 fuel:6+6/2 contract:6+6/3 fleet-contracts:6+6/2",
 };
 
+const NEW: readonly PanelId[] = ["flight", "lights", "surroundings"];
+
 /** Takes a layout from before the flight panel along: one nobody arranged becomes what it is now. */
 function renew(board: Board): Board {
-  const old = board.cells.filter((c) => c.id !== "flight" && c.id !== "surroundings");
+  const old = board.cells.filter((c) => !NEW.includes(c.id));
   const print = old.filter((c) => !c.hidden).map((c) => `${c.id}:${c.x}+${c.w}/${c.share}`).join(" ");
   const former = (Object.keys(FORMER) as (keyof typeof FORMER)[]).find((k) => FORMER[k] === print);
   if (former && !board.free) {
@@ -177,18 +173,17 @@ function renew(board: Board): Board {
     return { ...now, cells: now.cells.map((c) => { const o = old.find((p) => p.id === c.id); return o ? { ...c, bare: o.bare, view: o.view, spin: o.spin } : c; }) };
   }
   // An arranged one gets the instruments on top of their column, where the row of figures was.
-  const flight = board.cells.find((c) => c.id === "flight")!;
-  const around = board.cells.find((c) => c.id === "surroundings")!;
+  const added = NEW.map((id) => ({ ...board.cells.find((c) => c.id === id)!, hidden: false }));
   return {
     ...board,
-    cells: [{ ...flight, hidden: false }, { ...around, hidden: false }, ...old.map((c) => (c.id === "holo" ? { ...c, off: ["Hull and shields"] } : c))],
+    cells: [...added, ...old.map((c) => (c.id === "holo" ? { ...c, off: ["Hull and shields"] } : c))],
   };
 }
 
 /** A saved layout. What it doesn't know, such as a panel added since, is as in the default one. */
 export function readBoard(json: string | null): Board {
   const board = defaultBoard();
-  let saved: { free?: unknown; fit?: unknown; tilesOff?: unknown; cells?: unknown } | null = null;
+  let saved: { free?: unknown; fit?: unknown; cells?: unknown } | null = null;
   try {
     saved = JSON.parse(json ?? "null");
   } catch {
@@ -217,7 +212,7 @@ export function readBoard(json: string | null): Board {
   }
   // Up to 0.16.0, `fit` was off unless asked for: only heights the player pulled show that they want it so.
   const free = typeof saved.free === "boolean" ? saved.free : saved.fit !== true && cells.some((c) => c.h !== null);
-  const read: Board = { free, tilesOff: known(saved.tilesOff, [...LIGHTS, ...FOOT_LIGHTS]), cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
+  const read: Board = { free, cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
   return cells.length && !cells.some((c) => c.id === "flight") ? renew(read) : read;
 }
 
@@ -230,8 +225,8 @@ export type Preset = (typeof PRESETS)[number]["id"];
 
 /**
  * A layout for a CORSAIR Xeneon Edge, 2560×720, that fills it without scrolling.
- * Wide, the flight instruments stand in the middle of the ship's panels, with
- * the hologram or the body on the left. Tall, they are on top and the rest
+ * Wide, the flight instruments stand between the hologram or the body and the
+ * warning lights. Tall, they are on top and the rest
  * stand in two columns under them.
  */
 export function presetBoard(preset: Preset): Board {
@@ -243,13 +238,13 @@ export function presetBoard(preset: Preset): Board {
           ["flight", 2, 4, 12],
           ["pulse", 2, 4, 6, FOOT],
           ["surroundings", 2, 4, 6, FOOT],
+          ["lights", 6, 2, 4],
           ["ship", 6, 2, 8, STATES_ONLY],
-          ["power", 6, 2, 4],
+          ["location", 6, 2, 4, FOOT],
+          ["performance", 6, 2, 4, FOOT],
           ["quantum", 8, 2, 6],
           ["fuel", 8, 2, 6, TANKS_ONLY],
           ["weapons", 8, 2, 6],
-          ["location", 8, 2, 6, FOOT],
-          ["performance", 8, 2, 6, FOOT],
           ["you", 10, 2, 6],
           ["contract", 10, 2, 6],
           ["fleet-contracts", 10, 2, 4],
@@ -263,11 +258,12 @@ export function presetBoard(preset: Preset): Board {
           ["surroundings", 6, 6, 4, FOOT],
           ["quantum", 0, 6, 2],
           ["fuel", 0, 6, 2, TANKS_ONLY],
+          ["lights", 6, 6, 2],
           ["weapons", 6, 6, 2],
           ["you", 0, 6, 2],
-          ["location", 0, 6, 2],
+          ["location", 0, 6, 2, FOOT],
           ["contract", 6, 6, 2],
-          ["fleet-contracts", 6, 6, 2],
+          ["fleet-contracts", 0, 6, 2],
         ],
   );
 }

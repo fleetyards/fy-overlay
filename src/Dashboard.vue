@@ -6,6 +6,7 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { faArrowUpRightFromSquare, faCompress, faExpand, faHandPeace, faPlus, faSliders, faThumbtack, faTriangleExclamation, faCrosshairs } from "@fortawesome/free-solid-svg-icons";
+import AnnunciatorPanel from "./components/AnnunciatorPanel.vue";
 import DashBar from "./components/DashBar.vue";
 import HealthRing from "./components/HealthRing.vue";
 import FaIcon from "./components/FaIcon.vue";
@@ -17,10 +18,11 @@ import HeartTrace from "./components/HeartTrace.vue";
 import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
 import ScaleBar from "./components/ScaleBar.vue";
 import ShieldRing from "./components/ShieldRing.vue";
-import StatusLights, { type Light } from "./components/StatusLights.vue";
+import TileIcon, { type TileName } from "./components/TileIcon.vue";
 import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
-import { FOOT_LIGHTS, LIGHTS, PANELS, PRESETS, SHIP_LIGHTS, VIEWS, isUntouched, presetBoard, readBoard, startBoard, type Board, type PanelId, type Preset } from "./lib/board";
+import { PANELS, PRESETS, VIEWS, isUntouched, presetBoard, readBoard, startBoard, type Board, type PanelId, type Preset } from "./lib/board";
+import { shipLamps, type Lamp } from "./lib/annunciator";
 import { useContracts } from "./lib/contracts";
 import { edge as edgeShape } from "./lib/edge";
 import { heightOf } from "./lib/flight";
@@ -169,6 +171,18 @@ async function applyPreset(id: Preset) {
   } else if (edge && fullScreen.value !== edge.id) await fill(edge.id);
 }
 
+/** Room for the name and the buttons beside the tabs. */
+const TABS_ROOM = 340;
+const inTabs = ref(false);
+const tabsWatcher = new ResizeObserver(([e]) => (inTabs.value = e.contentRect.width >= TABS_ROOM));
+onMounted(() => {
+  const tools = props.page && document.getElementById("tab-tools");
+  if (!tools) return;
+  inTabs.value = tools.clientWidth >= TABS_ROOM;
+  tabsWatcher.observe(tools);
+});
+onUnmounted(() => tabsWatcher.disconnect());
+
 /** How high the customize bar is: the panels are placed as if it weren't there. */
 const bar = useTemplateRef<HTMLElement>("bar");
 const barHeight = ref(0);
@@ -183,10 +197,6 @@ watch(bar, (el) => {
 const hidden = computed(() => PANELS.filter((p) => (panels.value[p.id].shown || panels.value[p.id].missing) && board.value.cells.some((c) => c.id === p.id && c.hidden)));
 function showPanel(id: PanelId) {
   board.value.cells = board.value.cells.map((c) => (c.id === id ? { ...c, hidden: false } : c));
-}
-function toggleLight(label: string) {
-  const off = board.value.tilesOff;
-  board.value.tilesOff = off.includes(label) ? off.filter((t) => t !== label) : [...off, label];
 }
 /** Whether the player wants to see this in the panel. */
 const on = (id: PanelId, item: string) => !board.value.cells.find((c) => c.id === id)?.off.includes(item);
@@ -270,31 +280,26 @@ const surroundings = computed(() => {
   ].filter((r) => on("surroundings", r.label));
 });
 
-const TONES: Record<Level, Light["tone"]> = { "": "ok", warn: "warn", bad: "bad" };
-const lights = computed<Light[]>(() => {
-  const shown = (l: Light) => !board.value.tilesOff.includes(l.label);
-  if (vehicle.value) {
-    const all = vehicle.value.annunciators ?? {};
-    return Object.entries(SHIP_LIGHTS).map(([key, label]): Light => {
-      const s = all[key] ?? "";
-      return { label, tone: s.includes("_MAJOR_") ? "bad" : s.includes("_MINOR_") ? "warn" : s.endsWith("_NOMINAL") && !["prox", "hit", "misl"].includes(key) ? "ok" : "off", flash: s.endsWith("_FLASHING") };
-    }).filter(shown);
-  }
+const TONES: Record<Level, Lamp["tone"]> = { "": "ok", warn: "warn", bad: "bad" };
+/** The ship's own, or in the same way the player's when they are out of it. */
+const lamps = computed<Lamp[]>(() => {
+  if (vehicle.value) return vehicle.value.annunciators ? shipLamps(vehicle.value.annunciators) : [];
   if (!actor.value) return [];
   const v = actor.value.vitals;
-  const vital = (label: string, g: Parameters<typeof share>[0]): Light => ({ label, tone: share(g) === null ? "off" : TONES[level(share(g))] });
-  return [
-    vital("Health", v?.health),
-    vital("Oxygen", v?.oxygen),
-    vital("Food", v?.hunger),
-    vital("Water", v?.thirst),
-    { label: "Body heat", tone: bodyHeat.value === undefined ? "off" : offHeat.value ? "warn" : "ok" } as Light,
-    { label: "Air", tone: !env.value ? "off" : env.value.breathable_atmosphere ? "ok" : "warn" } as Light,
-    { label: "Radiation", tone: (env.value?.ambient_radiation_rate ?? 0) > 0 ? "warn" : "off" } as Light,
-    { label: "Injury", tone: injuries.value.some((i) => i.bad) ? "bad" : injuries.value.length ? "warn" : "off" } as Light,
-    { label: "Armistice", tone: place.value.armistice ? "on" : "off" } as Light,
-    { label: "Crime stat", tone: (actor.value.state?.crime_stat ?? 0) > 0 ? "warn" : "off" } as Light,
-  ].filter(shown);
+  const vital = (label: string, title: string, g: Parameters<typeof share>[0]): Lamp => ({ label, title, tone: share(g) === null ? "off" : TONES[level(share(g))] });
+  const all: Lamp[] = [
+    vital("HLTH", "Health", v?.health),
+    vital("O2", "Oxygen", v?.oxygen),
+    vital("FOOD", "Food", v?.hunger),
+    vital("WATR", "Water", v?.thirst),
+    { label: "TEMP", title: "Body heat", tone: bodyHeat.value === undefined ? "off" : offHeat.value ? "warn" : "ok" },
+    { label: "AIR", title: "Air outside", tone: !env.value ? "off" : env.value.breathable_atmosphere ? "ok" : "warn" },
+    { label: "RAD", title: "Radiation", tone: !env.value ? "off" : env.value.ambient_radiation_rate > 0 ? "warn" : "ok" },
+    { label: "INJ", title: "Injury", tone: injuries.value.some((i) => i.bad) ? "bad" : injuries.value.length ? "warn" : "ok" },
+    { label: "ARMI", title: "Armistice zone", tone: place.value.armistice ? "on" : "off" },
+    { label: "CRIM", title: "Crime stat", tone: (actor.value.state?.crime_stat ?? 0) > 0 ? "warn" : "ok" },
+  ];
+  return all.map((l) => ({ ...l, flash: l.tone === "bad" }));
 });
 
 /** What can't wait, in place of the ship's name. */
@@ -335,6 +340,14 @@ const condition = computed(() => {
   const f = vehicle.value?.flight?.state;
   return f ? (f.is_landed ? "Landed" : "In flight") : null;
 });
+/** Shut down, or in navigation mode: then the game sends 0, which is nothing to worry about. */
+const shieldsOff = computed(() => vehicle.value?.annunciators?.shld?.endsWith("_OFF") || vehicle.value?.power?.shield_generators === false);
+const shieldBar = computed(() => {
+  const s = vehicle.value?.shields;
+  if (!s) return null;
+  const value = fraction(s.level);
+  return shieldsOff.value ? { label: "Shields", value: 0, text: "Off" } : { label: "Shields", value, level: shieldLevel(value) };
+});
 /** What the ship has switched on or out. One that the ship doesn't have is left out. */
 const parts = computed(() => {
   const v = vehicle.value;
@@ -358,7 +371,7 @@ const parts = computed(() => {
     { label: "G-safe", ...assist("ifcs_g_safe") },
     { label: "Cruise", ...assist("ifcs_cruise_mode") },
     { label: "Limiter", ...assist("ifcs_speed_limiter") },
-  ].filter((r): r is { label: string; value: string; tone: string } => !!r.value && on("ship", r.label));
+  ].filter((r): r is { label: TileName; value: string; tone: string } => !!r.value && on("ship", r.label));
 });
 
 const quantum = computed(() => {
@@ -491,6 +504,7 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
   // A route takes its place, and has the fuel too.
   fuel: { shown: fuel.value.length > 0 && (!onRoute.value || !!jump.value) },
   flight: { shown: !!instruments.value, meta: mode.value },
+  lights: { shown: lamps.value.length > 0 },
   surroundings: { shown: !!actor.value, meta: env.value ? (env.value.breathable_atmosphere ? "Air is breathable" : "No air to breathe") : null },
   pulse: { shown: !!heart.value },
   body: { shown: onFoot.value, meta: dead.value ? "Dead" : injuries.value.length ? `${injuries.value.length} injured` : "Unhurt" },
@@ -533,32 +547,34 @@ onUnmounted(() => {
 
 <template>
   <!-- The main window itself only takes the look's lettering. -->
-  <div class="board" :class="{ 'board--jump': jump, 'board--fit': !board.free }" :style="{ '--bar': `${barHeight}px` }" :data-shape="page ? look.shape : undefined">
+  <div class="board" :class="{ 'board--jump': jump, 'board--fit': !board.free, 'board--tabs': inTabs }" :style="{ '--bar': `${barHeight}px` }" :data-shape="page ? look.shape : undefined">
     <Transition name="fade">
       <div v-if="jump" class="board__stars"><WarpField /></div>
     </Transition>
-    <header class="board__head">
-      <img v-if="!page" :src="logo" alt="" />
-      <div class="board__what">
-      <h1 :class="{ bad: alarm }" :role="alarm ? 'alert' : undefined">{{ alarm ?? (vehicle ? shipLabel(vehicle.class_name) : actor ? (stance === "EVA" ? "EVA" : "On foot") : "Dashboard") }}</h1>
-      <span v-if="actor" class="board__place" :title="place.path">{{ place.name }}</span>
-      </div>
-      <StatusLights v-if="lights.length" class="board__lights" :lights="lights" />
-      <span v-else class="board__spacer" />
-      <span v-if="state.tone !== 'success' && !sample" class="status" :class="`status--${state.tone}`">{{ state.label }}</span>
-      <button class="btn btn--xs" :class="{ active: editing }" :aria-pressed="editing" title="Customize the dashboard" @click="editing ? (editing = false) : edit()">
-        <FaIcon :icon="faSliders" />
-      </button>
-      <button v-if="page" class="btn btn--xs" title="Open in a window of its own, for a second screen" aria-label="Open in a window of its own" @click="moveOut">
-        <FaIcon :icon="faArrowUpRightFromSquare" />
-      </button>
-      <button v-if="!page" class="btn btn--xs" :class="{ active: !!fullScreen }" :aria-pressed="!!fullScreen" :title="fullScreen ? 'Leave full screen' : 'Full screen'" @click="fill(fullScreen ? null : 'current')">
-        <FaIcon :icon="fullScreen ? faCompress : faExpand" />
-      </button>
-      <button v-if="!page" class="btn btn--xs" :class="{ active: onTop }" :aria-pressed="onTop" title="Always on top" @click="toggleTop">
-        <FaIcon :icon="faThumbtack" />
-      </button>
-    </header>
+    <!-- Beside the tabs it takes no height from the panels. -->
+    <Teleport to="#tab-tools" :disabled="!inTabs">
+      <header class="board__head" :class="{ 'board__head--tabs': inTabs }" :data-shape="page ? look.shape : undefined">
+        <img v-if="!page" :src="logo" alt="" />
+        <div class="board__what">
+          <h1 :class="{ bad: alarm }" :role="alarm ? 'alert' : undefined">{{ alarm ?? (vehicle ? shipLabel(vehicle.class_name) : actor ? (stance === "EVA" ? "EVA" : "On foot") : "Dashboard") }}</h1>
+          <span v-if="actor" class="board__place" :title="place.path">{{ place.name }}</span>
+        </div>
+        <span class="board__spacer" />
+        <span v-if="state.tone !== 'success' && !sample" class="status" :class="`status--${state.tone}`">{{ state.label }}</span>
+        <button class="btn btn--xs" :class="{ active: editing }" :aria-pressed="editing" title="Customize the dashboard" @click="editing ? (editing = false) : edit()">
+          <FaIcon :icon="faSliders" />
+        </button>
+        <button v-if="page" class="btn btn--xs" title="Open in a window of its own, for a second screen" aria-label="Open in a window of its own" @click="moveOut">
+          <FaIcon :icon="faArrowUpRightFromSquare" />
+        </button>
+        <button v-if="!page" class="btn btn--xs" :class="{ active: !!fullScreen }" :aria-pressed="!!fullScreen" :title="fullScreen ? 'Leave full screen' : 'Full screen'" @click="fill(fullScreen ? null : 'current')">
+          <FaIcon :icon="fullScreen ? faCompress : faExpand" />
+        </button>
+        <button v-if="!page" class="btn btn--xs" :class="{ active: onTop }" :aria-pressed="onTop" title="Always on top" @click="toggleTop">
+          <FaIcon :icon="faThumbtack" />
+        </button>
+      </header>
+    </Teleport>
 
     <component :is="page ? 'div' : 'main'" class="board__body" data-scroll>
       <section v-if="offer && !editing" class="offer" aria-label="Xeneon Edge">
@@ -605,6 +621,9 @@ onUnmounted(() => {
             :on="(item) => on('flight', item)"
           />
         </template>
+        <template #lights>
+          <AnnunciatorPanel :lamps="lamps" />
+        </template>
         <template #surroundings>
           <div class="scales"><ScaleBar v-for="r in surroundings" :key="r.label" v-bind="r" /></div>
         </template>
@@ -617,14 +636,14 @@ onUnmounted(() => {
                 :view="holoView"
                 :spin="spins('holo')"
                 :hull="level(fraction(vehicle.health))"
-                :shields="fraction(vehicle.shields?.level)"
+                :shields="shieldsOff ? 0 : fraction(vehicle.shields?.level)"
                 :hit="/_M(AJ|IN)OR_/.test(vehicle.annunciators?.hit ?? '')"
               />
-              <ShieldRing v-if="vehicle.shields?.faces.length && on('holo', 'Shield ring')" :faces="vehicle.shields.faces" />
+              <ShieldRing v-if="vehicle.shields?.faces.length && on('holo', 'Shield ring')" :faces="vehicle.shields.faces" :off="shieldsOff" />
             </div>
             <div v-if="on('holo', 'Hull and shields')" class="under slot-more">
               <DashBar label="Hull" :value="fraction(vehicle.health)" :level="level(fraction(vehicle.health))" />
-              <DashBar v-if="vehicle.shields" label="Shields" :value="fraction(vehicle.shields.level)" :level="shieldLevel(fraction(vehicle.shields.level))" />
+              <DashBar v-if="shieldBar" v-bind="shieldBar" />
             </div>
           </template>
         </template>
@@ -637,12 +656,12 @@ onUnmounted(() => {
         <template #ship>
           <template v-if="vehicle">
             <DashBar v-if="on('ship', 'Hull')" label="Hull" :value="fraction(vehicle.health)" :level="level(fraction(vehicle.health))" />
-            <DashBar v-if="vehicle.shields && on('ship', 'Shields')" label="Shields" :value="fraction(vehicle.shields.level)" :level="shieldLevel(fraction(vehicle.shields.level))" />
-            <div v-if="(vehicle.shields?.faces.length ?? 0) > 1 && on('ship', 'Shield sides')" class="faces slot-more" title="Each side of the shields">
+            <DashBar v-if="shieldBar && on('ship', 'Shields')" v-bind="shieldBar" />
+            <div v-if="!shieldsOff && (vehicle.shields?.faces.length ?? 0) > 1 && on('ship', 'Shield sides')" class="faces slot-more" title="Each side of the shields">
               <DashBar v-for="(f, i) in vehicle.shields!.faces" :key="i" :label="`${i + 1}`" :value="fraction(f)" :level="shieldLevel(fraction(f))" />
             </div>
             <div v-if="parts.length" class="switches">
-              <div v-for="r in parts" :key="r.label" class="switch" :class="r.tone && `switch--${r.tone}`"><span class="switch__name">{{ r.label }}</span><span class="switch__state">{{ r.value }}</span></div>
+              <div v-for="r in parts" :key="r.label" class="switch" :class="r.tone && `switch--${r.tone}`"><TileIcon :name="r.label" /><span class="switch__text"><span class="switch__name">{{ r.label }}</span><span class="switch__state">{{ r.value }}</span></span></div>
             </div>
           </template>
         </template>
@@ -757,10 +776,6 @@ onUnmounted(() => {
         <button class="btn btn--xs active" @click="editing = false">Done</button>
       </div>
       <div class="edit__line">
-        <span class="row__label">Lights</span>
-        <button v-for="t in scene === 'foot' ? FOOT_LIGHTS : LIGHTS" :key="t" class="chip" :class="board.tilesOff.includes(t) ? 'chip--off' : 'chip--on'" :aria-pressed="!board.tilesOff.includes(t)" @click="toggleLight(t)">{{ t }}</button>
-      </div>
-      <div class="edit__line">
         <span class="row__label">Height</span>
         <button class="chip" :class="board.free ? 'chip--off' : 'chip--on'" :aria-pressed="!board.free" title="The panels share the height of the screen: a third, half or all of it, so nothing has to scroll" @click="board.free = !board.free">Fit to screen</button>
         <span class="row__label edit__next">Presets</span>
@@ -791,7 +806,7 @@ html.dashboard #app {
 </style>
 
 <style scoped>
-.board { container: board / inline-size; position: relative; display: flex; flex-direction: column; height: 100%; color: var(--color-text); background: var(--color-background); }
+.board { position: relative; display: flex; flex-direction: column; height: 100%; color: var(--color-text); background: var(--color-background); }
 .board p { margin: 0; }
 .board__stars { position: absolute; top: 0; left: 0; right: 0; height: min(560px, 100%); }
 .board__head,
@@ -810,18 +825,12 @@ html.dashboard #app {
 
 .board__what { display: flex; flex: 0 1 auto; align-items: baseline; gap: 12px; min-width: 0; }
 .board__head h1.bad { color: var(--color-danger-text); }
-.board__lights { flex: 1; }
-/* The lights stay in one place, however long the name of the place is. */
-@container board (min-width: 1500px) {
-  .board__what { flex: none; flex-direction: column; gap: 0; width: calc((100% - 60px) / 6); }
-  .board__place { max-width: 100%; font-size: 0.8125rem; }
-}
-@container board (max-width: 1499px) {
-  .board__head { flex-wrap: wrap; row-gap: 8px; }
-  .board__what { flex: 1 1 0; }
-  .board__lights { flex: 1 0 100%; order: 1; }
-}
-@container board (max-width: 900px) { .board__lights { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.board__head h1 { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.board__head.board__head--tabs { flex: 1; flex-wrap: nowrap; min-width: 0; padding: 0 14px 0 20px; }
+.board__head--tabs .board__what { flex-direction: column; gap: 0; line-height: 1.25; }
+.board__head--tabs h1 { font-size: 1rem; }
+.board__head--tabs .board__place { max-width: 100%; font-size: 0.75rem; }
+.board--tabs .board__body { padding-top: 14px; }
 
 .edit { position: relative; display: grid; flex: none; gap: 8px; max-height: 45%; padding: 12px 21px; overflow-y: auto; background: var(--color-surface); border-top: 1px solid color-mix(in srgb, var(--color-primary) 50%, transparent); }
 .edit__line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -882,10 +891,11 @@ button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 .stage { position: relative; }
 .under { display: grid; flex: none; gap: 10px; padding: 4px 16px 14px; }
 .scales { display: grid; flex: 1; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-content: space-evenly; gap: 14px 24px; }
-.switches { display: grid; flex: 1; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); grid-auto-rows: minmax(36px, 84px); gap: 8px; min-height: 0; }
+.switches { display: grid; flex: 1; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); grid-auto-rows: minmax(36px, 84px); gap: 8px; min-height: 0; }
 .tanks { display: flex; flex: 1; gap: 12px; min-height: 0; }
 @container slot (max-height: 200px) { .tanks { flex-direction: column; justify-content: space-evenly; gap: 4px; } }
-.switch { display: grid; align-content: center; min-width: 0; padding: 2px 12px; line-height: 1.3; background: var(--color-gray-black); border: 1px solid var(--color-edge-soft); border-radius: 6px; }
+.switch__text { display: grid; min-width: 0; }
+.switch { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 2px 12px; line-height: 1.3; background: var(--color-gray-black); border: 1px solid var(--color-edge-soft); border-radius: 6px; }
 .switch__name { font-size: 0.875rem; font-weight: 600; color: var(--color-lifted); }
 .switch__state { font-size: 0.8125rem; color: var(--color-text-dim); }
 .switch--on { background: color-mix(in srgb, var(--color-primary) 28%, var(--color-gray-black)); border-color: var(--color-primary); }
