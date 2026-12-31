@@ -4,8 +4,9 @@ import { computed } from "vue";
 import { faChevronRight, faLock } from "@fortawesome/free-solid-svg-icons";
 import DuotoneGlyph from "./DuotoneGlyph.vue";
 import FaIcon from "./FaIcon.vue";
+import { useChanged } from "../lib/changed";
 import { figuresOf, type Figure } from "../lib/figures";
-import { clusters, locked, partNote, rowsOf, rowTitle, slotSize, type Group, type Place, type Row } from "../lib/fitting";
+import { clusters, everyPlace, locked, partNote, rowsOf, rowTitle, slotSize, type Group, type Place, type Row } from "../lib/fitting";
 import { MISSILES_GLYPH, MODULE_GLYPH, QUANTUM_GLYPH, SHIELD_GLYPH, WEAPONS_GLYPH, type Glyph } from "../lib/glyphs";
 
 const props = defineProps<{ sections: Group[]; open?: string | null; /** Marked with a dot. */ marked: (p: Place) => boolean; mark: string }>();
@@ -21,6 +22,8 @@ const shown = computed(() =>
     }),
   })),
 );
+/** A slot lights up when another part goes in while it shows. */
+const changed = useChanged(() => props.sections.flatMap((s) => everyPlace(s.places)).map((p) => [p.path, p.part?.id] as const));
 const isOpen = (r: Row) => r.places.some((p) => p.path === props.open);
 /** The figure in two parts: the number, and what it counts. */
 function headline(r: Row, f: Figure | undefined) {
@@ -44,6 +47,7 @@ const row = (r: Row) => ({ size: slotSize(r.place.slot), title: rowTitle(r), not
               class="slot"
               :class="{ on: isOpen(r), 'slot--mount': r.holds }"
               :data-slot="r.place.path"
+              :data-filled="changed(r.place.path)"
               :disabled="locked(r.place)"
               :aria-expanded="locked(r.place) ? undefined : isOpen(r)"
               :title="locked(r.place) ? `${r.place.part?.name ?? 'Empty'}: nothing else fits here` : `${r.place.part?.name ?? 'Empty'}${v.note ? ` · ${v.note}` : ''}`"

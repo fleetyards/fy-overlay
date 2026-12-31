@@ -26,6 +26,7 @@ import { PANELS, PRESETS, VIEWS, isUntouched, presetBoard, readBoard, startBoard
 import { shipLamps, type Lamp } from "./lib/annunciator";
 import { useContracts } from "./lib/contracts";
 import { edge as edgeShape } from "./lib/edge";
+import { vFade } from "./lib/fade";
 import { heightOf } from "./lib/flight";
 import { popOut, useLive } from "./lib/live";
 import { labelOf, useOwnShip } from "./lib/ownShip";
@@ -618,7 +619,7 @@ onUnmounted(() => {
         <button class="btn btn--xs active" @click="applyPreset(offer)">Use it</button>
         <button class="btn btn--xs" @click="declineEdge">No thanks</button>
       </section>
-      <section v-if="asking && !editing" class="offer offer--ships" aria-label="Your ships">
+      <section v-if="asking && !editing" class="offer offer--ships arrive" aria-label="Your ships">
         <p>Which {{ ship?.name ?? model }} are you flying? The game doesn't tell. Your flights are logged on it too.</p>
         <button v-for="(s, i) in ownShips" :key="s.id" class="btn btn--xs" :class="{ active: s.id === own?.id }" @click="pick(s.id)">{{ labelOf(s, i) }}</button>
         <button class="btn btn--xs" @click="asking = false">{{ own ? "Close" : "Not now" }}</button>
@@ -695,7 +696,7 @@ onUnmounted(() => {
           <div v-if="actor" class="stage stage--body"><BodyHolo :spin="spins('body')" :health="level(share(actor.vitals?.health))" :dead="dead" :injuries="shownData?.injuries ?? []" :outfit="shownData?.outfit ?? []" /></div>
         </template>
         <template v-for="v in VIEWS" :key="v.id" #[v.id]>
-          <img class="picture" :src="views[v.view]" :alt="`${ship?.name}, ${v.title.toLowerCase()}`" draggable="false" />
+          <img v-fade class="picture" :src="views[v.view]" :alt="`${ship?.name}, ${v.title.toLowerCase()}`" draggable="false" />
         </template>
         <template #ship>
           <template v-if="vehicle">
@@ -764,11 +765,13 @@ onUnmounted(() => {
             <div v-if="on('you', 'Injuries')" class="injuries" :class="{ 'slot-large': !injuries.length }">
               <span class="row__label">Injuries</span>
               <p v-if="!injuries.length" class="sub">{{ dead ? "–" : "None noted since the game or the overlay started." }}</p>
-              <div v-for="i in injuries" :key="i.part" class="injury" :class="i.bad ? 'injury--bad' : 'injury--warn'">
-                <span class="injury__part">{{ i.name }}</span>
-                <span class="injury__what">{{ i.severityLabel }} · tier {{ i.tier }}</span>
-                <span class="injury__ago">{{ i.ago }}</span>
-              </div>
+              <TransitionGroup name="list" appear>
+                <div v-for="i in injuries" :key="i.part" class="injury" :class="i.bad ? 'injury--bad' : 'injury--warn'">
+                  <span class="injury__part">{{ i.name }}</span>
+                  <span class="injury__what">{{ i.severityLabel }} · tier {{ i.tier }}</span>
+                  <span class="injury__ago">{{ i.ago }}</span>
+                </div>
+              </TransitionGroup>
             </div>
             <div v-if="on('you', 'Outside') || on('you', 'Intoxication') || on('you', 'Crime stat')" class="list slot-more">
               <!-- On foot the surroundings say it. -->

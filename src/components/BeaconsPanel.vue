@@ -82,7 +82,7 @@ const member = (b: Beacon) => {
   <section class="beacons">
     <p class="intro">Call your squad, fleets and friends for help, with a reward if you like, and answer their calls.</p>
 
-    <p v-if="status?.access === 'loading'" class="ask" role="status">{{ status.problem ?? "Loading the beacons…" }}</p>
+    <p v-if="status?.access === 'loading'" class="ask" :class="{ waiting: !status.problem }" role="status">{{ status.problem ?? "Loading the beacons…" }}</p>
     <p v-else-if="status?.access === 'unlinked'" class="ask">Beacons need your Fleetyards account. <button class="btn btn--xs" @click="emit('openSync')">Connect</button></p>
     <p v-else-if="status?.access === 'no-scope'" class="ask">Your Fleetyards login needs a new permission for beacons. <button class="btn btn--xs" @click="emit('openSync')">Update permissions</button></p>
     <p v-else-if="status?.access === 'unavailable'" class="ask">Fleetyards doesn't offer beacons yet.</p>
@@ -98,13 +98,13 @@ const member = (b: Beacon) => {
               <span class="sub">{{ left(own) }}</span>
             </div>
             <p class="own__what">{{ [own.note, own.reward && money(own.reward), placeName(own.place), `to ${to(own)}`].filter(Boolean).join(" · ") }}</p>
-            <ul v-if="own.helpers.length" class="helpers">
+            <TransitionGroup v-if="own.helpers.length" tag="ul" name="list" appear class="helpers">
               <li v-for="h in own.helpers" :key="h.id">
                 <span>{{ h.username }} is on the way</span>
                 <button class="btn btn--xs btn--bare" :title="`Send ${h.username} away`" :aria-label="`Send ${h.username} away`" :disabled="busy" @click="decline(own.id, h.id)"><FaIcon :icon="faXmark" /></button>
               </li>
-            </ul>
-            <p v-else class="own__what">Nobody is on the way yet.</p>
+            </TransitionGroup>
+            <p v-else class="own__what arrive">Nobody is on the way yet.</p>
             <div class="buttons">
               <button class="btn btn--xs" :disabled="busy" @click="close(own.id, true)">I've been helped</button>
               <button class="btn btn--xs" :disabled="busy" @click="close(own.id, false)">Cancel the beacon</button>
@@ -145,7 +145,7 @@ const member = (b: Beacon) => {
 
         <div>
           <h2>Open beacons</h2>
-          <ul v-if="others.length" class="list">
+          <TransitionGroup v-if="others.length" tag="ul" name="list" appear class="list">
             <li v-for="b in others" :key="b.id" :class="{ on: b.helping }">
               <FaIcon :icon="kindOf(b.kind).icon" class="list__icon" />
               <div class="list__what">
@@ -161,8 +161,8 @@ const member = (b: Beacon) => {
               <span v-else-if="full(b)" class="sub">Enough helpers</span>
               <button v-else class="btn btn--xs go" :disabled="busy" @click="respond(b.id)">I'm on my way</button>
             </li>
-          </ul>
-          <p v-else class="sub none">Nobody needs help right now.</p>
+          </TransitionGroup>
+          <p v-else class="sub none arrive">Nobody needs help right now.</p>
         </div>
 
         <div>

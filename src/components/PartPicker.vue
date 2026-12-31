@@ -92,7 +92,7 @@ onUnmounted(() => (gone = true));
       </li>
     </ul>
     <p v-else-if="problem" class="warn note" role="alert">{{ problem }} <button class="btn btn--sm" @click="look">Try again</button></p>
-    <p v-else-if="!options" class="sub note" role="status">Loading the parts…</p>
+    <p v-else-if="!options" class="sub note waiting" role="status">Loading the parts…</p>
     <template v-else>
       <div v-if="options.length > 8 || sorts.length > 1" class="picker__tools">
         <input v-if="options.length > 8" v-model="filter" class="text" placeholder="Filter by name, class or grade" aria-label="Filter parts" spellcheck="false" autocomplete="off" />
@@ -102,7 +102,7 @@ onUnmounted(() => (gone = true));
         </div>
       </div>
       <ul @pointerleave="pointed = null">
-        <li v-for="r in rows" :key="r.part.id">
+        <li v-for="(r, i) in rows" :key="r.part.id" class="settle" :style="{ '--i': i }">
           <button :class="{ on: r.here }" :aria-pressed="r.here" @click="pick(r.option)" @pointerenter="pointed = r.part" @focus="pointed = r.part">
             <span class="name"><b>{{ r.part.name }}</b><span>{{ [partNote(r.part), isStock(r.part) ? "Stock" : null].filter(Boolean).join(" · ") }}</span></span>
             <span v-if="r.figure" class="value">{{ r.figure.text }}</span>

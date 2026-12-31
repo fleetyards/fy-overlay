@@ -16,15 +16,17 @@ const events = computed(() => eventViews(props.status, props.now));
   <div class="events">
     <div class="label">Fleet events</div>
     <p v-if="!events.length" class="sub">Events you're confirmed for show up here shortly before they start.</p>
-    <div v-for="e in events" :key="e.key" class="event">
-      <span class="event__text">
-        <span class="event__title" :title="e.title">{{ e.title }}</span>
-        <span class="sub">{{ e.fleet }} · {{ e.running ? "running now" : `starts ${e.when}` }}</span>
-      </span>
-      <span v-if="e.joined" class="sub">You're in its squad</span>
-      <button v-else-if="e.open" class="btn btn--xs" :disabled="busy" @click="emit('join', e.id)"><FaIcon :icon="faRightToBracket" /> Join squad</button>
-      <span v-else class="sub">Its squad opens 15 min before</span>
-    </div>
+    <TransitionGroup name="list" appear>
+      <div v-for="e in events" :key="e.key" class="event">
+        <span class="event__text">
+          <span class="event__title" :title="e.title">{{ e.title }}</span>
+          <span class="sub">{{ e.fleet }} · {{ e.running ? "running now" : `starts ${e.when}` }}</span>
+        </span>
+        <span v-if="e.joined" class="sub">You're in its squad</span>
+        <button v-else-if="e.open" class="btn btn--xs" :disabled="busy" @click="emit('join', e.id)"><FaIcon :icon="faRightToBracket" /> Join squad</button>
+        <span v-else class="sub">Its squad opens 15 min before</span>
+      </div>
+    </TransitionGroup>
     <SettingRow
       title="Join the squads of my events by itself"
       hint="While you play, from 15 minutes before the start, if you're confirmed and not in another squad. The members then see your live status."

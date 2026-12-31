@@ -307,7 +307,7 @@ const generated = computed(() => {
               <FaIcon :icon="faCrosshairs" />
               <span class="enemy__text"><b>{{ e.name }}</b> is on your kill on sight list<span v-if="e.note" class="sub enemy__note">{{ e.note }}</span></span>
             </button>
-            <p v-if="loading && !dataset" class="state">Loading data…</p>
+            <p v-if="loading && !dataset" class="state waiting waiting--middle">Loading data…</p>
             <p v-else-if="error && !dataset" class="state state--error">{{ error }}</p>
             <p v-else-if="!results.length" class="state">
               {{ query ? "No matches." : "Type a name, manufacturer or class name." }}

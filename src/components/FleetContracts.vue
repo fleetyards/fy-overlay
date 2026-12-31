@@ -24,7 +24,7 @@ const details = (c: Contract, mine: boolean) =>
       <h3 v-if="fleets.length > 1">{{ f.name }}</h3>
       <template v-for="g in groups(f)" :key="g.title">
         <div class="row__label">{{ g.title }}</div>
-        <ul>
+        <TransitionGroup tag="ul" name="list" appear>
           <li v-for="c in g.items" :key="c.id">
             <button class="job" title="Open on Fleetyards" @click="openUrl(c.url)">
               <FaIcon :icon="kindOf(c.kind).icon" class="job__icon" />
@@ -36,7 +36,7 @@ const details = (c: Contract, mine: boolean) =>
             </button>
             <DashBar v-if="g.mine && c.state === 'in_progress' && c.kind !== 'mission'" label="Delivered" :value="c.progress.fraction" :text="delivered(c)" />
           </li>
-        </ul>
+        </TransitionGroup>
       </template>
     </section>
     <p v-if="problem" class="sub" role="status">{{ fleets.length ? "This may be out of date" : "Couldn't load the contracts of your fleets" }}: {{ problem }}</p>

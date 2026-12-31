@@ -15,6 +15,7 @@ import "./style.css";
 import "./theme.css";
 import "./edge.css";
 import "./slots.css";
+import "./motion.css";
 
 // One bundle, seven windows: the main window ("app"), the quick search over the
 // game ("main"), the vitals HUD, its squad list and its notifications, and the

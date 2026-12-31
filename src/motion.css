@@ -1,0 +1,65 @@
+/* What moves, and how. Short, and only when something happened: the overlay shares the
+   graphics card with a game. With reduced motion everything is simply there. */
+@media (prefers-reduced-motion: no-preference) {
+  /* Another page, and another view within one. */
+  .content > *, .ship-page > :not(.ship-head), .cargo > *, .side > .card { animation: motion-in 160ms ease-out; }
+
+  /* A column that opens beside what it belongs to. On a small window it covers the page. */
+  .picker { animation: motion-aside 200ms ease-out; }
+  @media (max-width: 900px) { .picker { animation-name: motion-in; } }
+
+  /* Entries that arrive together settle in one after another: `--i` counts them. */
+  .settle { animation: motion-settle 220ms ease-out backwards; animation-delay: calc(min(var(--i, 0), 12) * 18ms); }
+
+  /* What opens in its place: found entries, choices, the words for an empty list. */
+  .arrive { animation: motion-settle 180ms ease-out; }
+
+  /* A list whose entries come and go: <TransitionGroup name="list">. */
+  .list-enter-active, .list-leave-active { transition: opacity 180ms ease, transform 180ms ease; }
+  .list-enter-from { opacity: 0; transform: translateY(-6px); }
+  .list-leave-to { opacity: 0; }
+  .list-move { transition: transform 200ms ease; }
+
+  /* What was just put in, and the figures it changed: src/lib/changed.ts. Two names for the same, so it runs again when it changes again. */
+  [data-filled="1"] { animation: motion-filled 900ms ease-out; }
+  [data-filled="0"] { animation: motion-refilled 900ms ease-out; }
+
+  [data-lit="1"] { animation: motion-lit 900ms ease-out; }
+  [data-lit="0"] { animation: motion-relit 900ms ease-out; }
+
+  /* Pictures: src/lib/fade.ts marks those that are not there yet. */
+  img[data-fade] { transition: opacity 250ms ease; }
+  .card__art:has(img[data-fade="waiting"]) {
+    background-image: linear-gradient(90deg, transparent 20%, color-mix(in srgb, var(--color-gray-light) 18%, transparent) 50%, transparent 80%);
+    background-size: 200% 100%;
+    animation: motion-sweep 1.5s ease-in-out infinite;
+  }
+
+  .fa-icon.turning { animation: motion-turn 900ms linear infinite; }
+
+  .waiting::after { animation: motion-slide 1.2s ease-in-out infinite; }
+}
+img[data-fade="waiting"] { opacity: 0; }
+
+/* Under the words that say what is being loaded. */
+.waiting::after {
+  content: "";
+  display: block;
+  width: 96px;
+  height: 2px;
+  margin-top: 8px;
+  background: linear-gradient(var(--color-primary), var(--color-primary)) 0 0 / 40% 100% no-repeat color-mix(in srgb, var(--color-gray-light) 18%, transparent);
+  border-radius: 1px;
+}
+.waiting--middle::after { margin-inline: auto; }
+
+@keyframes motion-in { from { opacity: 0; } }
+@keyframes motion-aside { from { opacity: 0; transform: translateX(14px); } }
+@keyframes motion-settle { from { opacity: 0; transform: translateY(4px); } }
+@keyframes motion-filled { from { box-shadow: inset 0 0 0 2px var(--color-success); } to { box-shadow: inset 0 0 0 2px transparent; } }
+@keyframes motion-refilled { from { box-shadow: inset 0 0 0 2px var(--color-success); } to { box-shadow: inset 0 0 0 2px transparent; } }
+@keyframes motion-lit { from { background: color-mix(in srgb, var(--color-primary) 55%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-primary) 55%, transparent); } }
+@keyframes motion-relit { from { background: color-mix(in srgb, var(--color-primary) 55%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-primary) 55%, transparent); } }
+@keyframes motion-sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes motion-turn { to { transform: rotate(360deg); } }
+@keyframes motion-slide { 0% { background-position-x: 0; } 50% { background-position-x: 100%; } 100% { background-position-x: 0; } }

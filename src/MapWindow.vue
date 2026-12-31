@@ -278,14 +278,14 @@ onUnmounted(() => {
       <StarmapView v-if="map" ref="view" :map="map" :pins="pins" :lines="lines" :selected="selected?.id ?? null" :name="systemName" :covered="260" @select="selected = $event" @pin="goToPin" />
       <p v-else class="map__note">
         <template v-if="problem">{{ problem }} <button class="btn btn--xs" @click="load">Try again</button></template>
-        <template v-else>Loading the map…</template>
+        <span v-else class="waiting">Loading the map…</span>
       </p>
 
       <aside class="side">
         <p v-if="moveError" class="card warn" role="alert">{{ moveError }}</p>
         <form class="find" role="search" @submit.prevent="found[0] && go(found[0])">
           <input v-model="query" class="text" placeholder="Find a place" aria-label="Find a place" spellcheck="false" autocomplete="off" />
-          <ul v-if="query.trim().length > 1">
+          <ul v-if="query.trim().length > 1" class="arrive">
             <li v-for="i in found" :key="i.id">
               <button type="button" @click="go(i)"><DuotoneGlyph :glyph="PLACE_GLYPHS[i.kind] ?? OTHER_PLACE_GLYPH" class="find__icon" /><b>{{ i.name }}</b><small>{{ [kindTitle(i.kind), i.body?.name].filter(Boolean).join(" · ") }}</small></button>
             </li>
@@ -302,33 +302,39 @@ onUnmounted(() => {
 
         <section v-if="beacons.length" class="card">
           <h2>Beacons</h2>
-          <div v-for="b in beacons" :key="b.id" class="line line--marker">
-            <button class="line" :disabled="!b.item && (!b.system || b.system === system)" @click="b.item ? go(b.item) : b.system && show(b.system)">
-              <span><FaIcon :icon="beaconKind(b.kind).icon" class="orange" /> {{ b.user.username }} {{ beaconKind(b.kind).needs }}</span><small>{{ placeName(b.place) ?? "Place not shared" }}</small>
-            </button>
-            <small v-if="b.helping">Going</small>
-            <button v-else-if="open(b)" class="btn btn--xs" :disabled="busy" title="I'm on my way" :aria-label="`On my way to ${b.user.username}`" @click="respond(b.id)">Go</button>
-          </div>
+          <TransitionGroup name="list" appear>
+            <div v-for="b in beacons" :key="b.id" class="line line--marker">
+              <button class="line" :disabled="!b.item && (!b.system || b.system === system)" @click="b.item ? go(b.item) : b.system && show(b.system)">
+                <span><FaIcon :icon="beaconKind(b.kind).icon" class="orange" /> {{ b.user.username }} {{ beaconKind(b.kind).needs }}</span><small>{{ placeName(b.place) ?? "Place not shared" }}</small>
+              </button>
+              <small v-if="b.helping">Going</small>
+              <button v-else-if="open(b)" class="btn btn--xs" :disabled="busy" title="I'm on my way" :aria-label="`On my way to ${b.user.username}`" @click="respond(b.id)">Go</button>
+            </div>
+          </TransitionGroup>
           <p v-if="beaconError" class="warn" role="alert">{{ beaconError }}</p>
         </section>
 
         <section v-if="mates.length" class="card">
           <h2>Squad</h2>
-          <button v-for="m in mates" :key="m.id" class="line" :disabled="!m.item && (!m.system || m.system === system)" @click="m.item ? go(m.item) : m.system && show(m.system)">
-            <span>{{ m.name }}</span><small>{{ m.jump ? `Jumping to ${m.jump.to ?? "?"}` : m.quiet ? m.state.text : (m.place ?? "Not shared") }}</small>
-          </button>
+          <TransitionGroup name="list" appear>
+            <button v-for="m in mates" :key="m.id" class="line" :disabled="!m.item && (!m.system || m.system === system)" @click="m.item ? go(m.item) : m.system && show(m.system)">
+              <span>{{ m.name }}</span><small>{{ m.jump ? `Jumping to ${m.jump.to ?? "?"}` : m.quiet ? m.state.text : (m.place ?? "Not shared") }}</small>
+            </button>
+          </TransitionGroup>
         </section>
 
         <section v-if="inSystem.length" class="card">
           <h2>Markers</h2>
-          <div v-for="m in listed" :key="m.id" class="line line--marker">
-            <button class="line" @click="goToMarker(m)">
-              <span><FaIcon :icon="kindOf(m.kind).icon" :class="m.from ? 'blue' : 'gold'" /> {{ m.name }}</span><small v-if="m.from || (m.near && m.near !== m.name)">{{ [m.from && `from ${m.from}`, m.near !== m.name && m.near].filter(Boolean).join(" · ") }}</small>
-            </button>
-            <button class="btn btn--xs" :class="{ active: marks?.guiding === m.id }" :aria-pressed="marks?.guiding === m.id" :title="marks?.guiding === m.id ? 'Stop guiding' : 'Guide me there in the HUD'" :aria-label="`Guide me to ${m.name}`" @click="guide(marks?.guiding === m.id ? null : m.id)">
-              <FaIcon :icon="faLocationDot" />
-            </button>
-          </div>
+          <TransitionGroup name="list" appear>
+            <div v-for="m in listed" :key="m.id" class="line line--marker">
+              <button class="line" @click="goToMarker(m)">
+                <span><FaIcon :icon="kindOf(m.kind).icon" :class="m.from ? 'blue' : 'gold'" /> {{ m.name }}</span><small v-if="m.from || (m.near && m.near !== m.name)">{{ [m.from && `from ${m.from}`, m.near !== m.name && m.near].filter(Boolean).join(" · ") }}</small>
+              </button>
+              <button class="btn btn--xs" :class="{ active: marks?.guiding === m.id }" :aria-pressed="marks?.guiding === m.id" :title="marks?.guiding === m.id ? 'Stop guiding' : 'Guide me there in the HUD'" :aria-label="`Guide me to ${m.name}`" @click="guide(marks?.guiding === m.id ? null : m.id)">
+                <FaIcon :icon="faLocationDot" />
+              </button>
+            </div>
+          </TransitionGroup>
           <button v-if="listed.length < inSystem.length || everything" class="btn btn--xs" :aria-expanded="everything" @click="everything = !everything">{{ everything ? "Show fewer" : `Show all ${inSystem.length}` }}</button>
           <p v-if="error" class="warn" role="alert">{{ error }}</p>
         </section>

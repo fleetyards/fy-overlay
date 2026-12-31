@@ -126,8 +126,8 @@ onUnmounted(() => {
               <th>Server</th>
             </tr>
           </thead>
-          <tbody v-for="g in groups" :key="g.key">
-            <tr class="ship">
+          <TransitionGroup v-for="g in groups" :key="g.key" tag="tbody" name="list" appear>
+            <tr key="ship" class="ship">
               <th colspan="7" scope="rowgroup">
                 {{ g.label }}
                 <span v-if="g.key" class="sub">{{ g.aboard }} of {{ g.members.length }} aboard</span>
@@ -150,7 +150,7 @@ onUnmounted(() => {
                 <span v-else class="sub">–</span>
               </td>
             </tr>
-          </tbody>
+          </TransitionGroup>
         </table>
       </template>
 
@@ -199,7 +199,7 @@ onUnmounted(() => {
 
     <p v-if="error" class="warn" role="alert">{{ error }}</p>
   </section>
-  <p v-else class="state">Loading…</p>
+  <p v-else class="state waiting">Loading…</p>
 </template>
 
 <style scoped>

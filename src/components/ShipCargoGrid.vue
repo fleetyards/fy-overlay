@@ -132,7 +132,7 @@ function again() {
   <section class="grid" :class="{ 'grid--wide': wide }" aria-label="Cargo grid">
     <div class="grid__view pane">
       <canvas ref="canvas" role="img" :aria-label="`Cargo grid of the ${ship.model}`" />
-      <p v-if="!packed && !failed && !problem" class="grid__note" role="status">Loading the cargo grid…</p>
+      <p v-if="!packed && !failed && !problem" class="grid__note waiting waiting--middle" role="status">Loading the cargo grid…</p>
       <p v-else-if="packed && !packed.holds.length" class="grid__note">Fleetyards doesn't know the shape of this ship's cargo grid.</p>
       <div class="grid__top">
         <div class="seg" role="group" aria-label="What dragging does">

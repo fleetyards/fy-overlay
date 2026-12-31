@@ -240,7 +240,7 @@ onUnmounted(() => watcher.disconnect());
           <slot v-if="state.shown" :name="panel.id" />
           <p v-else class="cell__empty" :class="{ 'cell__empty--picture': isPicture(panel.id) }">{{ panel.empty }}</p>
         </DashPanel>
-        <div v-if="editing && options === panel.id" class="cell__options" role="group" :aria-label="`What ${panel.title} shows`">
+        <div v-if="editing && options === panel.id" class="cell__options arrive" role="group" :aria-label="`What ${panel.title} shows`">
           <p class="cell__when">{{ panel.empty }}</p>
           <div v-if="slots" class="cell__slots" role="group" :aria-label="`Height of ${panel.title}`">
             <button v-for="s in slotSizes" :key="s.share" class="btn btn--xs" :class="{ active: cell.share === s.share }" :aria-pressed="cell.share === s.share" @click="change(panel.id, { share: s.share })">{{ s.title }}</button>
