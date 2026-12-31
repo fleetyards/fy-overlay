@@ -5,7 +5,7 @@
 //!
 //! The same lines say what the player wears, see [`crate::outfit`].
 //!
-//! Only the dashboard shows them. Nothing here is uploaded.
+//! Only the dashboard shows the injuries. Nothing here is uploaded.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -148,6 +148,11 @@ pub fn worn() -> (u64, Vec<Piece>) {
     with(|s| s.worn.current())
 }
 
+/// Whether the player's helmet is on; `None` if that isn't known.
+pub fn helmet() -> Option<bool> {
+    with(|s| s.worn.helmet())
+}
+
 /// Reads what the game added to its log since the last time.
 fn poll() {
     let Some(log) = with(|s| s.log.clone()) else { return };
@@ -201,8 +206,8 @@ pub fn start() {
         let mut tick = tokio::time::interval(POLL);
         loop {
             tick.tick().await;
-            // The dashboard is the only one to show them.
-            if crate::dashboard::busy() {
+            // For the dashboard, and the HUD's warning of a missing helmet.
+            if crate::dashboard::busy() || (crate::vitals::shown() && crate::vitals::game()) {
                 tauri::async_runtime::spawn_blocking(poll).await.ok();
             }
         }

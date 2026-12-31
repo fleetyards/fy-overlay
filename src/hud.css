@@ -28,6 +28,5 @@ html.hud #app {
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
-@keyframes hud-breathe { 50% { opacity: 0.6; } }
 @keyframes hud-blink { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .hud * { animation: none !important; } }
