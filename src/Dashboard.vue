@@ -253,7 +253,9 @@ const about = computed(() => [own.value?.name && !alarm.value ? model.value : nu
 
 const landed = computed(() => !!vehicle.value?.flight?.state?.is_landed);
 const views = shallowRef<Record<string, string>>({});
-const wantsViews = computed(() => VIEWS.some((v) => board.value.cells.some((c) => c.id === v.id && !c.hidden)));
+const shows = (id: PanelId) => board.value.cells.some((c) => c.id === id && !c.hidden);
+/** The compass has the ship from above in its middle. */
+const wantsViews = computed(() => VIEWS.some((v) => shows(v.id)) || (shows("flight") && on("flight", "Heading")));
 watch([ship, landed, wantsViews], async ([now, onGear, wanted], [before]) => {
   if (now?.slug !== before?.slug) views.value = {};
   if (!now || !wanted) return;
@@ -659,6 +661,7 @@ onUnmounted(() => {
             :boost="fraction(instruments.boost?.reserves)"
             :boost-low="instruments.boost?.critical"
             :mode="mode"
+            :picture="views.clay"
             :on="(item) => on('flight', item)"
           />
         </template>

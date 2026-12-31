@@ -2,7 +2,7 @@
 // The flight instruments: a compass between a scale for the speed and one for
 // the height, as in a cockpit. With less room it is a strip of the compass with
 // the figures around it.
-import { computed, onMounted, onUnmounted, ref, useId, useTemplateRef } from "vue";
+import { computed, onMounted, onUnmounted, ref, shallowRef, useId, useTemplateRef, watch } from "vue";
 import { compassPoint, compassTicks, type Height } from "../lib/flight";
 import type { Level } from "../lib/ship";
 import { distance } from "../lib/telemetry";
@@ -19,6 +19,8 @@ const props = defineProps<{
   boostLow?: boolean;
   /** The master mode. */
   mode?: string | null;
+  /** The address of a picture of the ship from above, with its nose to the left. */
+  picture?: string;
   /** Whether to show it: src/lib/board.ts has the names. */
   on: (item: string) => boolean;
 }>();
@@ -65,6 +67,29 @@ const point = (R: number, deg: number) => {
   const a = ((deg - 90) * Math.PI) / 180;
   return { x: box.value.cx + R * Math.cos(a), y: box.value.cy + R * Math.sin(a) };
 };
+/** The ship's picture once it is there. Until then, and without one, a plain craft stands in. */
+const ship = shallowRef<{ url: string; width: number; height: number } | null>(null);
+watch(
+  () => props.picture,
+  (url) => {
+    // With the gear out it is another picture, so the last one stays until that is there.
+    if (!url) return void (ship.value = null);
+    const image = new Image();
+    image.onload = () => {
+      if (props.picture === url) ship.value = { url, width: image.naturalWidth, height: image.naturalHeight };
+    };
+    image.src = url;
+  },
+  { immediate: true },
+);
+/** As large as fits between the numbers, whatever the ship's shape. */
+const craft = computed(() => {
+  if (!ship.value) return null;
+  const { url, width, height } = ship.value;
+  const scale = (2 * (box.value.R - (roomy.value ? 54 : 46))) / Math.hypot(width, height);
+  return { url, width: width * scale, height: height * scale };
+});
+
 /** Room for every number on the compass. */
 const roomy = computed(() => box.value.R >= 125);
 const rose = computed(() =>
@@ -121,6 +146,14 @@ const figures = computed(() =>
   <div ref="root" class="deck" role="img" :aria-label="spoken">
     <svg v-if="full" :width="w" :height="h" :viewBox="`0 0 ${w} ${h}`" aria-hidden="true">
       <defs>
+        <!-- The picture is grey clay, which takes the look's colour and keeps its shading. -->
+        <filter :id="`${id}-tint`" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
+          <feColorMatrix type="saturate" values="0" />
+          <feComponentTransfer result="clay"><feFuncR type="linear" slope="1.3" /><feFuncG type="linear" slope="1.3" /><feFuncB type="linear" slope="1.3" /></feComponentTransfer>
+          <feFlood class="tint" />
+          <feBlend in2="clay" mode="multiply" />
+          <feComposite in2="clay" operator="in" />
+        </filter>
         <clipPath :id="`${id}-tape`"><rect :width="box.tape" :height="box.tapeH" rx="7" /></clipPath>
       </defs>
 
@@ -130,9 +163,10 @@ const figures = computed(() =>
           <line :class="t.label ? 'mark mark--major' : 'mark'" :x1="t.x1" :y1="t.y1" :x2="t.x2" :y2="t.y2" />
           <text v-if="t.label" :class="['num', { 'num--cardinal': t.cardinal, 'num--north': t.north }]" :x="t.lx" :y="t.ly">{{ t.label }}</text>
         </g>
-        <path class="craft" :transform="`translate(${box.cx} ${box.cy}) scale(${roomy ? 1 : 0.75})`" d="M0-24 7 4 22 14v5L7 15 5 22H-5L-7 15-22 19v-5L-7 4Z" />
-        <text v-if="roomy" class="note" :x="box.cx" :y="box.cy + box.R * 0.36">{{ compassPoint(props.heading) }}</text>
-        <text v-if="roomy && mode" class="note" :x="box.cx" :y="box.cy - box.R * 0.36">{{ mode }}</text>
+        <image v-if="craft" class="ship" :filter="`url(#${id}-tint)`" :href="craft.url" :x="-craft.width / 2" :y="-craft.height / 2" :width="craft.width" :height="craft.height" :transform="`translate(${box.cx} ${box.cy}) rotate(90)`" />
+        <path v-else class="craft" :transform="`translate(${box.cx} ${box.cy}) scale(${roomy ? 1 : 0.75})`" d="M0-24 7 4 22 14v5L7 15 5 22H-5L-7 15-22 19v-5L-7 4Z" />
+        <text v-if="roomy" class="note note--start" :x="box.cx + 68" :y="box.top + 31">{{ compassPoint(props.heading) }}</text>
+        <text v-if="roomy && mode" class="note note--end" :x="box.cx - 68" :y="box.top + 31">{{ mode.replace(" mode", "") }}</text>
         <path class="pointer" :transform="`translate(${box.cx} ${box.cy - box.R + 3})`" d="M0 0-10-15H10Z" />
         <rect class="readout" :x="box.cx - 58" :y="box.top + 8" width="116" height="44" rx="6" />
         <text class="value" :x="box.cx" :y="box.top + 31">{{ heading }}°</text>
@@ -218,6 +252,8 @@ svg { display: block; overflow: visible; }
 .fill { fill: var(--tone); }
 .pointer { fill: var(--color-primary); }
 .craft { fill: none; stroke: var(--color-primary-tint); stroke-width: 2; stroke-linejoin: round; }
+/* The light looks have a softer one: their own colour is dark, for lettering. */
+.tint { flood-color: var(--craft, var(--color-primary)); }
 .readout { fill: var(--color-background); stroke: var(--color-primary); stroke-width: 2; }
 text { fill: var(--color-text); font-size: 16px; font-variant-numeric: tabular-nums; text-anchor: middle; dominant-baseline: central; }
 .num { font-weight: 600; }
@@ -226,6 +262,8 @@ text { fill: var(--color-text); font-size: 16px; font-variant-numeric: tabular-n
 .num--cardinal { font-size: 23px; font-weight: 700; fill: var(--color-lifted); }
 .num--north { fill: var(--color-primary-tint); }
 .note { font-size: 15px; fill: var(--color-text-dim); }
+.note--start { text-anchor: start; }
+.note--end { text-anchor: end; }
 .name { font-family: var(--display); font-size: 12px; letter-spacing: 0.06em; }
 .small { font-size: 15px; font-weight: 700; fill: var(--ink); }
 .small--end { font-weight: 600; text-anchor: end; fill: var(--color-text); }
