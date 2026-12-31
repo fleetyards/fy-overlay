@@ -34,6 +34,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Mount } from "./loadoutHolo";
+import { BUILD_SECONDS, buildUp, type BuildUp } from "./materialize";
 import { pinchZoom } from "./pinch";
 
 // ---- The files ------------------------------------------------------------------
@@ -54,11 +55,14 @@ function load(url: string): Promise<Group> {
   found.catch(() => models.delete(url));
   return found;
 }
+/** The hull that was built up last: it is not again when the editor opens or closes. */
+let built: string | null = null;
 export function dropModels() {
   for (const model of models.values()) {
     model.then((m) => meshesIn(m).forEach(({ geometry }) => (geometry.userData.edges?.dispose(), geometry.dispose())), () => {});
   }
   models.clear();
+  built = null;
 }
 
 const meshesIn = (o: Object3D) => {
@@ -117,6 +121,8 @@ export interface LoadoutScene {
 
 const MOST_PIXELS = 3_000_000;
 const FRAME_MS = 1000 / 30;
+const FADES_PER_SECOND = 4;
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const AZIMUTH = (-135 * Math.PI) / 180;
 const ELEVATION = (35 * Math.PI) / 180;
 /** Small parts are hard to hit: this near to one counts too, in pixels. */
@@ -142,7 +148,11 @@ export function loadoutScene(canvas: HTMLCanvasElement, hovered: (spot: Spot | n
   const step = (now: number) => {
     frame = 0;
     if (now - last < FRAME_MS - 2) return draw();
+    // No more than a frame: the first one after a pause, or of a large ship, would swallow the whole run.
+    const seconds = Math.min(now - last, FRAME_MS) / 1000;
     last = now;
+    const building = stepBuild(seconds);
+    if (fade(seconds) || building) draw();
     // While it still swings, the next frame follows by itself: the controls say so.
     controls.update();
     light.position.copy(camera.position);
@@ -152,6 +162,21 @@ export function loadoutScene(canvas: HTMLCanvasElement, hovered: (spot: Spot | n
     if (!gone) frame ||= requestAnimationFrame(step);
   };
   controls.addEventListener("change", draw);
+
+  // ---- Building it up ----
+  let build: BuildUp | null = null;
+  let since = 0;
+  function endBuild() {
+    build?.finish();
+    build = null;
+  }
+  function stepBuild(seconds: number): boolean {
+    if (!build) return false;
+    since += seconds;
+    if (since < BUILD_SECONDS) build.update(since / BUILD_SECONDS);
+    else endBuild();
+    return true;
+  }
 
   // ---- The hull ----
   const see = { transparent: true, depthWrite: false, side: DoubleSide } as const;
@@ -193,54 +218,75 @@ export function loadoutScene(canvas: HTMLCanvasElement, hovered: (spot: Spot | n
   }
 
   // ---- The parts ----
-  interface Look { body: MeshLambertMaterial; wire: LineBasicMaterial; glow: MeshBasicMaterial }
+  /** A part's own materials, eased between its colour and the light one it has when picked out. */
+  interface Look { base: Color; lit: Color; glow: number; target: number; body: MeshLambertMaterial; wire: LineBasicMaterial; shine: MeshBasicMaterial }
+  /** By slot and colour. */
   const looks = new Map<string, Look>();
-  function lookOf(colour: string, lit: boolean): Look {
-    const key = `${colour}${lit}`;
+  function lookOf(path: string, colour: string): Look {
+    const key = `${path} ${colour}`;
     let look = looks.get(key);
     if (!look) {
-      const color = new Color(colour);
-      if (lit) color.lerp(new Color("#ffffff"), 0.55);
+      const base = new Color(colour);
       look = {
-        body: new MeshLambertMaterial({ ...see, color, opacity: 0.8, depthTest: false, forceSinglePass: true, emissive: color.clone().multiplyScalar(0.15) }),
-        wire: new LineBasicMaterial({ color, transparent: true, opacity: lit ? 0.7 : 0.25, depthTest: false, depthWrite: false }),
-        glow: new MeshBasicMaterial({ ...see, color, opacity: 0.45, depthTest: false }),
+        base,
+        lit: base.clone().lerp(new Color("#ffffff"), 0.55),
+        glow: 0,
+        target: 0,
+        body: new MeshLambertMaterial({ ...see, opacity: 0.8, depthTest: false, forceSinglePass: true }),
+        wire: new LineBasicMaterial({ transparent: true, depthTest: false, depthWrite: false }),
+        shine: new MeshBasicMaterial({ ...see, depthTest: false }),
       };
+      look.shine.color.copy(look.lit);
+      shade(look);
       looks.set(key, look);
-      materials.push(look.body, look.wire, look.glow);
     }
     return look;
   }
-  interface Piece { mesh: Mesh; path: string; colour: string; lines: LineSegments | null; glow: Mesh }
+  function shade({ base, lit, glow, body, wire, shine }: Look) {
+    const eased = glow * glow * (3 - 2 * glow);
+    body.color.copy(base).lerp(lit, eased);
+    body.emissive.copy(body.color).multiplyScalar(0.15);
+    wire.color.copy(body.color);
+    wire.opacity = 0.25 + 0.45 * eased;
+    shine.opacity = 0.45 * eased;
+    shine.visible = eased > 0;
+  }
+  const dropLook = ({ body, wire, shine }: Look) => [body, wire, shine].forEach((m) => m.dispose());
+  /** Whether there is more to come. */
+  function fade(seconds: number): boolean {
+    let more = false;
+    for (const look of looks.values()) {
+      if (look.glow === look.target) continue;
+      const by = seconds * FADES_PER_SECOND;
+      look.glow = look.target > look.glow ? Math.min(1, look.glow + by) : Math.max(0, look.glow - by);
+      shade(look);
+      more ||= look.glow !== look.target;
+    }
+    return more;
+  }
+  interface Piece { mesh: Mesh; path: string; look: Look }
   let pieces: Piece[] = [];
   /** The middle of each slot's part, for those who miss it by a little. */
   let middles: { path: string; at: Vector3 }[] = [];
   let open: string | null = null;
   let under: string | null = null;
   function dressPart(o: Object3D, path: string, colour: string): Piece[] {
+    const look = lookOf(path, colour);
     return meshesIn(o).map((mesh) => {
-      const edges = edgesOf(mesh.geometry);
-      const lines = edges && new LineSegments(edges);
-      const glow = new Mesh(mesh.geometry);
-      if (lines) mesh.add(lines);
-      mesh.add(glow);
-      return { mesh, path, colour, lines, glow };
+      mesh.material = look.body;
+      mesh.renderOrder = 2;
+      outline(mesh, look.wire, 3);
+      over(mesh, look.shine, 4);
+      return { mesh, path, look };
     });
   }
   const within = (path: string, slot: string | null) => !!slot && (path === slot || path.startsWith(`${slot}/`));
-  function relight() {
-    for (const { mesh, path, colour, lines, glow } of pieces) {
-      const lit = within(path, open) || within(path, under);
-      const look = lookOf(colour, lit);
-      mesh.material = look.body;
-      mesh.renderOrder = lit ? 5 : 2;
-      if (lines) {
-        lines.material = look.wire;
-        lines.renderOrder = lit ? 6 : 3;
-      }
-      glow.material = look.glow;
-      glow.renderOrder = 7;
-      glow.visible = lit;
+  function relight(atOnce = still()) {
+    for (const { path, look } of pieces) {
+      look.target = within(path, open) || within(path, under) ? 1 : 0;
+      if (!atOnce || look.glow === look.target) continue;
+      look.glow = look.target;
+      shade(look);
     }
     draw();
   }
@@ -376,6 +422,14 @@ export function loadoutScene(canvas: HTMLCanvasElement, hovered: (spot: Spot | n
       box.setFromObject(shell);
       measure(solid);
       moved = false;
+      if (built !== url && !still()) {
+        endBuild();
+        since = 0;
+        renderer.localClippingEnabled = true;
+        build = buildUp(ship, solid, `#${body.color.getHexString()}`, getComputedStyle(canvas).colorScheme === "light");
+        scene.add(build.root);
+      }
+      built = url;
       frameShip();
     },
     async fit(mounts) {
@@ -414,10 +468,16 @@ export function loadoutScene(canvas: HTMLCanvasElement, hovered: (spot: Spot | n
       ship.add(root);
       ship.updateMatrixWorld(true);
       pieces = found;
+      const used = new Set(found.map((p) => p.look));
+      for (const [key, look] of looks) {
+        if (used.has(look)) continue;
+        dropLook(look);
+        looks.delete(key);
+      }
       const spots = new Map<string, Box3>();
       for (const p of pieces) spots.set(p.path, (spots.get(p.path) ?? new Box3()).expandByObject(p.mesh));
       middles = [...spots].map(([path, b]) => ({ path, at: b.getCenter(new Vector3()) }));
-      relight();
+      relight(true);
       return true;
     },
     light(path) {
@@ -445,6 +505,8 @@ export function loadoutScene(canvas: HTMLCanvasElement, hovered: (spot: Spot | n
       canvas.removeEventListener("pointerup", onUp);
       unpinch();
       controls.dispose();
+      endBuild();
+      looks.forEach(dropLook);
       for (const m of materials) m.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
