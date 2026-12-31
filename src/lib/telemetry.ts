@@ -32,6 +32,8 @@ export function connectionHint(t: TelemetryStatus | undefined): string | null {
 }
 
 export interface Gauge { current: number; max: number }
+/** Whether the ship can do it, and does. */
+export interface Availability { enabled: boolean; active: boolean }
 interface Place { id: string; display_name: string }
 
 export interface Vehicle {
@@ -42,6 +44,7 @@ export interface Vehicle {
   annunciators?: Record<string, string>;
   flight?: {
     state?: { is_landed: boolean; gear?: string; vtol?: string };
+    settings?: Record<string, Availability | boolean>;
     instruments?: {
       speed: number;
       hydrogen_fuel: number;
@@ -83,6 +86,7 @@ export interface Actor {
     body_temperature?: Gauge;
     heart_rate: number;
     gravity?: number;
+    pressure?: number;
     intoxication_level?: number;
   };
   state?: {

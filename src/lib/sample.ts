@@ -6,6 +6,7 @@ import type { Actor, DashboardSnapshot, OutfitPiece, Vehicle } from "./telemetry
 /** The dashboard shows other panels in a ship than out of one. */
 export const SCENES = [
   { id: "ship", title: "In a ship" },
+  { id: "route", title: "Route set" },
   { id: "foot", title: "On foot" },
 ] as const;
 export type Scene = (typeof SCENES)[number]["id"];
@@ -14,42 +15,44 @@ const HOUR = 3_600_000;
 const full = (current: number) => ({ current, max: 100 });
 const spot = (display_name: string) => ({ id: display_name, display_name });
 
-const vehicle = (className: string): Vehicle => ({
+const active = { enabled: true, active: true };
+const idle = { enabled: true, active: false };
+
+const vehicle = (className: string, route: boolean): Vehicle => ({
   name: className,
   class_name: className,
   lights_enabled: true,
   doors: { open_state: "DOOR_OPEN_STATE_CLOSED", lock_state: "DOOR_LOCK_STATE_LOCKED" },
-  annunciators: { prox: "ANNUNCIATOR_STATE_MINOR_ON" },
+  annunciators: Object.fromEntries(["pwr", "wpn", "thr", "shld", "cool", "qdrv", "radr", "prox", "hit", "misl"].map((l) => [l, `ANNUNCIATOR_STATE_${l === "prox" ? "MINOR_ON" : "NOMINAL"}`])),
   flight: {
-    state: { is_landed: false, gear: "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED" },
+    state: { is_landed: false, gear: "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED", vtol: "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED" },
+    settings: { ifcs_coupled: active, ifcs_g_safe: active, ifcs_cruise_mode: idle, ifcs_speed_limiter: idle },
     instruments: {
       speed: 214,
       hydrogen_fuel: 0.86,
       quantum_fuel: 0.72,
       g_meter: { current: 1.2, max: 10 },
       boost: { engaged: false, reserves: 0.94, critical: false },
-      altitude: 12_400,
-      radar_altitude: 12_400,
+      altitude: 2_480,
+      radar_altitude: 340,
       vertical_speed_indicator: 8,
       heading: 127,
     },
   },
-  power: { main: true, weapons: true, shields: true, thrusters: true, coolers: true, radar: true },
+  power: { powerplants: true, engines: true, weapons: true, coolers: true, life_support: true, gravity_generators: false, sensors: true, shield_generators: true, shield_emitters: true },
   shields: { level: 0.82, faces: [0.9, 0.74, 0.8, 0.84] },
   health: 0.96,
   master_mode: { mode: "VEHICLE_MASTER_MODE_NAVIGATION", spooled: true },
   quantum_travel: {
-    state: "QUANTUM_TRAVEL_STATE_ALIGNING",
+    state: route ? "QUANTUM_TRAVEL_STATE_ALIGNING" : "QUANTUM_TRAVEL_STATE_IDLE",
     spool_ratio: 1,
-    calibration_ratio: 0.64,
-    destination: spot("Hurston"),
-    eta_seconds: 194,
-    remaining_distance_m: 22_460_000_000,
+    calibration_ratio: route ? 0.64 : 0,
+    ...(route && { destination: spot("Hurston"), eta_seconds: 194, remaining_distance_m: 22_460_000_000 }),
   },
 });
 
 const actor = (scene: Scene, now: number): Actor => {
-  const ship = scene === "ship";
+  const ship = scene !== "foot";
   return {
     vitals: {
       health: full(ship ? 100 : 78),
@@ -59,6 +62,7 @@ const actor = (scene: Scene, now: number): Actor => {
       body_temperature: { current: 36.8, max: 60 },
       heart_rate: ship ? 74 : 96,
       gravity: 0.98,
+      pressure: 1,
       intoxication_level: 0,
     },
     state: {
@@ -88,13 +92,13 @@ const actor = (scene: Scene, now: number): Actor => {
 
 /** `own` is what is known of the player: their ship and armour look like themselves. */
 export function sampleSnapshot(scene: Scene, own: { ship?: string; outfit?: OutfitPiece[] }, now = Date.now()): DashboardSnapshot {
-  const ship = scene === "ship";
+  const ship = scene !== "foot";
   return {
     status: { state: "connected", detail: null, port: null, gameVersion: null, channel: null, ship: null },
     jump: null,
     sections: {
       ...(ship && {
-        vehicle: { state: vehicle(own.ship ?? "ANVL_Carrack") },
+        vehicle: { state: vehicle(own.ship ?? "ANVL_Carrack", scene === "route") },
         weapons: {
           preset_name: "",
           weapons: [
