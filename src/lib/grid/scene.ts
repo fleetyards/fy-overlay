@@ -28,6 +28,7 @@ import {
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { SCU_UNIT } from "./containers";
+import { boxOf, GLIDE_SECONDS, glide, kindOf, stand, type Stand } from "./glide";
 import { aim, canLift, lift, spotBox, type Crate, type Hold, type Lifted, type Packed, type Target } from "./pack";
 
 export interface GridScene {
@@ -40,6 +41,8 @@ export interface GridScene {
 }
 
 const SOLID = 0.88;
+/** Between two crates that touch, in metres. */
+const GAP = 0.06;
 
 /** `moved`: a crate was let go where it fits. */
 export function gridScene(canvas: HTMLCanvasElement, moved: (lifted: Lifted, target: Target) => void): GridScene {
@@ -54,13 +57,38 @@ export function gridScene(canvas: HTMLCanvasElement, moved: (lifted: Lifted, tar
   const controls = new OrbitControls(camera, canvas);
 
   let frame = 0;
+  let last = 0;
   const draw = () => {
-    frame ||= requestAnimationFrame(() => {
+    frame ||= requestAnimationFrame((now) => {
       frame = 0;
+      // No more than a slow frame: the first one after a pause would swallow the whole way.
+      const seconds = Math.min(now - last, 1000 / 30) / 1000;
+      last = now;
+      if (gliding < GLIDE_SECONDS) {
+        gliding += seconds;
+        moveOn();
+        draw();
+      }
       renderer.render(scene, camera);
     });
   };
   controls.addEventListener("change", draw);
+
+  // ---- Crates on their way to another place ----
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let stands: Stand[] = [];
+  let colours: string[] = [];
+  /** Draws a crate where it is now. */
+  let put = new Map<Stand, () => void>();
+  /** How long they have been on their way. */
+  let gliding = GLIDE_SECONDS;
+  function moveOn() {
+    for (const s of stands) {
+      if (!s.from) continue;
+      glide(s, gliding / GLIDE_SECONDS);
+      put.get(s)!();
+    }
+  }
 
   let packed: Packed = { holds: [], left: [] };
   let groups: Group[] = [];
@@ -84,20 +112,24 @@ export function gridScene(canvas: HTMLCanvasElement, moved: (lifted: Lifted, tar
     for (const t of trash) t.dispose();
     groups = [];
     trash = [];
+    put = new Map();
   }
 
+  const edges = new EdgesGeometry(unit);
+  const corners = edges.getAttribute("position").array;
+  edges.dispose();
+  /** Draws the edges of the nth box into the points of an outline. */
+  const trace = (points: Float32Array, n: number, centre: ArrayLike<number>, size: ArrayLike<number>) => corners.forEach((v, i) => (points[n * corners.length + i] = v * size[i % 3] + centre[i % 3]));
+
   function outline(boxes: { centre: number[]; size: number[] }[], material: LineBasicMaterial) {
-    const edges = new EdgesGeometry(unit);
-    const from = edges.getAttribute("position").array;
-    const points = new Float32Array(from.length * boxes.length);
-    boxes.forEach(({ centre, size }, n) => from.forEach((v, i) => (points[n * from.length + i] = v * size[i % 3] + centre[i % 3])));
-    edges.dispose();
+    const points = new Float32Array(corners.length * boxes.length);
+    boxes.forEach(({ centre, size }, n) => trace(points, n, centre, size));
     const geometry = new BufferGeometry().setAttribute("position", new Float32BufferAttribute(points, 3));
     trash.push(geometry, material);
     return new LineSegments(geometry, material);
   }
 
-  function fillHold(hold: Hold, colours: string[], line: string): Group {
+  function fillHold(hold: Hold, crates: Stand[], line: string): Group {
     const group = new Group();
     group.position.fromArray(hold.centre);
     group.quaternion.fromArray(hold.rotation);
@@ -109,13 +141,27 @@ export function gridScene(canvas: HTMLCanvasElement, moved: (lifted: Lifted, tar
     if (hold.crates.length) {
       const material = new MeshLambertMaterial({ transparent: true, opacity: SOLID });
       const mesh = new InstancedMesh(unit, material, hold.crates.length);
-      const boxes = hold.crates.map((c) => spotBox(c.spot, hold.dimensions));
-      boxes.forEach(({ centre, size }, i) => {
-        mesh.setMatrixAt(i, new Matrix4().makeScale(size[0] - 0.06, size[1] - 0.06, size[2] - 0.06).setPosition(...centre));
+      const lines = outline(crates.map(({ now }) => ({ centre: now.centre.toArray(), size: now.size.toArray() })), new LineBasicMaterial({ color: "#000000", transparent: true, opacity: 0.55 }));
+      const edge = lines.geometry.getAttribute("position");
+      // On their way they leave the space they were measured in.
+      mesh.frustumCulled = lines.frustumCulled = false;
+      crates.forEach((s, i) => {
+        const fill = () => {
+          const { centre, size } = s.now;
+          const thick = (n: number) => Math.max(0.001, n - GAP);
+          mesh.setMatrixAt(i, new Matrix4().makeScale(thick(size.x), thick(size.y), thick(size.z)).setPosition(centre));
+          mesh.instanceMatrix.needsUpdate = true;
+        };
+        fill();
         mesh.setColorAt(i, new Color(colours[hold.crates[i].goods]));
+        put.set(s, () => {
+          fill();
+          trace(edge.array as Float32Array, i, s.now.centre.toArray(), s.now.size.toArray());
+          edge.needsUpdate = true;
+        });
       });
       trash.push(mesh, material);
-      group.add(mesh, outline(boxes, new LineBasicMaterial({ color: "#000000", transparent: true, opacity: 0.55 })));
+      group.add(mesh, lines);
     }
     return group;
   }
@@ -256,7 +302,16 @@ export function gridScene(canvas: HTMLCanvasElement, moved: (lifted: Lifted, tar
     if (!lifted) return;
     const [what, where] = [lifted, target];
     letGo();
-    if (where?.fits) moved(what, where);
+    if (!where?.fits) return;
+    // It is let go there: only the others have a way to go.
+    const from = boxOf(packed.holds[what.from], what.crate.spot);
+    const kind = kindOf(what.crate, colours);
+    const it = stands.find((s) => s.hold === what.from && s.kind === kind && s.to.centre.distanceTo(from.centre) < 0.01);
+    if (it) {
+      const to = boxOf(packed.holds[where.hold], where.spot);
+      Object.assign(it, { hold: where.hold, to, now: { centre: to.centre.clone(), size: to.size.clone() }, from: null });
+    }
+    moved(what, where);
   };
   canvas.addEventListener("pointerdown", onDown, { capture: true });
   canvas.addEventListener("pointermove", onMove);
@@ -277,14 +332,18 @@ export function gridScene(canvas: HTMLCanvasElement, moved: (lifted: Lifted, tar
   resize.observe(box);
 
   return {
-    show(next, colours, line) {
+    show(next, paints, line) {
       letGo();
       clear();
       packed = next;
-      groups = next.holds.map((h) => fillHold(h, colours, line));
+      colours = paints;
+      const now = next.holds.map((h) => h.grid.key).join("\n");
+      const found = stand(next, colours, now === shape && !still.matches ? stands : null);
+      stands = found.stands;
+      if (found.fresh) gliding = 0;
+      groups = next.holds.map((h, i) => fillHold(h, stands.filter((s) => s.hold === i), line));
       if (groups.length) scene.add(...groups);
       // The view stays while only the cargo changes.
-      const now = next.holds.map((h) => h.grid.key).join("\n");
       if (now !== shape) {
         shape = now;
         lookFromStart();
