@@ -75,6 +75,7 @@ pub struct Sharing {
 }
 
 impl Sharing {
+    #[cfg(test)]
     pub fn nobody(&self) -> bool {
         *self == Sharing::default()
     }

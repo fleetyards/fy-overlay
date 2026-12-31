@@ -9,7 +9,7 @@ import { useSync } from "../lib/sync";
 const emit = defineEmits<{ openGame: [] }>();
 const { status, error, busy, call, game } = useSync();
 
-function setToggle(key: "enabled" | "wallet" | "contract" | "blueprints" | "enemies" | "markers", value: boolean) {
+function setToggle(key: "enabled" | "wallet" | "contract" | "blueprints" | "enemies", value: boolean) {
   if (!status.value) return;
   call("sync_set_settings", { toggles: { ...status.value.settings, [key]: value } });
 }
@@ -141,13 +141,10 @@ const blueprintSync = computed(() => {
       :disabled="busy"
       @change="setToggle('enemies', $event)"
     />
-    <SettingRow
-      title="Markers"
-      hint="Keeps your saved places with their exact position in your Fleetyards account: on every computer, and on the website's star map. Only you see them, and those you share one with: your squad, friends or fleets."
-      :on="status.settings.markers"
-      :disabled="busy"
-      @change="setToggle('markers', $event)"
-    />
+    <p class="sub never">
+      Always synced: your markers with their exact position, so you have them on every computer and on the website's star map. Only you see them, and
+      those you share one with.
+    </p>
     <p class="sub never">
       Never synced: live flight data, health, weapons, crime stat, performance, shard, your in-game name. While you are in a squad, it sees your live
       status unless you switch that off on the squad page.

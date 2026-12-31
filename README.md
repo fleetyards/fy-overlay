@@ -271,7 +271,7 @@ a key press: a message you are writing at that moment would be sent.
 ### Sharing
 
 **With your squad, friends and fleets:** the share button next to a marker lets you choose who sees it: the [squad](#squads-preview) you are in, your friends on Fleetyards, and any of
-your fleets. They find it under **Shared with you** and on the map, and can let the HUD guide them there. Your squad and friends also get a notice. They see your later changes too.
+your fleets. They find it under **Shared with you** and on the map, and can let the HUD guide them there. Your squad also gets a notice. They see your later changes too.
 It is gone for them when you stop sharing it, remove it, or one of you leaves the squad or fleet or ends the friendship, unless they chose **Keep**, which copies it to their own markers.
 This needs a connected Fleetyards account, for them too.
 
@@ -282,7 +282,7 @@ A marker that leads to somebody's beacon can't be shared this way: that is for w
 ### On Fleetyards
 
 With a [connected account](#game-sync-preview), your markers are kept there too: you have them on every computer, and the website's star map shows them, with those others share with you. A fleet's star map shows the ones shared with that fleet.
-Only you see the ones you don't share. You can switch that off on the sync page. A login from an earlier version needs **Update permissions** there first.
+Only you see the ones you don't share. A login from an earlier version needs **Update permissions** there first.
 Without an account, your markers stay on your computer and only need the [game connection](#game-sync-preview).
 
 ![The Markers page](docs/images/markers.png)
@@ -464,7 +464,7 @@ The overlay has no analytics and no ads. This is all it sends over the internet:
   Only you see it. Switching this off on the sync page or disconnecting stops the syncing; what is already on Fleetyards stays there.
 - **Your markers:** with a connected account, each with its exact position, when you marked it, its name, note and kind, the place the game named, and the ship it belongs to.
   Only you see them, except for those you share with your squad, your friends or your fleets: they see those, and that they are yours. The markers that lead to a beacon are not sent.
-  You can switch this off on the sync page. What is already on Fleetyards stays there, and a shared marker stays shared until you stop that, or leave the squad or fleet.
+  They always sync while the account is connected. After disconnecting, what is already on Fleetyards stays there, and a shared marker stays shared until you stop that, or leave the squad or fleet.
 - **While you play in a squad:** your condition, health, oxygen,
   heart rate, ship (with hull, shields and whether it is under fire) and the time left in a quantum jump to the squad's members, through Fleetyards. You can
   switch that off on the squad page. Where you are and the jump's destination are only sent if you switch it on.

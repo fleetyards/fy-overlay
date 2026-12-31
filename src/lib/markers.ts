@@ -105,7 +105,7 @@ export interface MarkerStatus {
   notice: { kind: string; title: string; text: string; at: string } | null;
   autoShip: boolean;
   types: boolean;
-  sync: "local" | "off" | "no-scope" | "unavailable" | "synced" | "error";
+  sync: "local" | "no-scope" | "unavailable" | "synced" | "error";
   syncProblem: string | null;
 }
 

@@ -766,16 +766,10 @@ pub fn markers_edit(app: AppHandle, id: String, name: String, note: String, kind
 
 #[tauri::command(async)]
 pub fn markers_remove(app: AppHandle, id: String) -> Result<Status, String> {
-    let mut shared = false;
-    let status = change(&app, |book| {
-        shared = book.markers.iter().any(|m| m.id == id && !m.sharing.nobody());
+    change(&app, |book| {
         book.remove(&id);
         Ok(())
-    })?;
-    if shared {
-        tauri::async_runtime::spawn(async move { cloud::forget(&app, &id).await });
-    }
-    Ok(status)
+    })
 }
 
 /// Chooses who sees a marker.

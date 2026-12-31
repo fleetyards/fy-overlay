@@ -27,7 +27,6 @@ const BACKOFF: [u64; 4] = [30, 60, 300, 900];
 #[derive(Debug, PartialEq)]
 pub enum Problem {
     Unlinked,
-    Off,
     NoScope,
     Unavailable,
     Expired,
@@ -38,7 +37,6 @@ impl Problem {
     fn text(self) -> String {
         match self {
             Problem::Unlinked => "Connect your Fleetyards account first.".into(),
-            Problem::Off => "Switch on Markers on the sync page first.".into(),
             Problem::NoScope => "Your Fleetyards login doesn't include markers yet. Update its permissions on the sync page.".into(),
             Problem::Unavailable => "Fleetyards doesn't have this marker.".into(),
             Problem::Expired => "Fleetyards refused the login.".into(),
@@ -194,30 +192,27 @@ async fn set_sharing(base: &str, token: &str, id: &str, to: &Audience) -> Result
 
 #[derive(Clone, Default)]
 pub struct Link {
-    /// "local", "off", "no-scope", "unavailable", "synced", "error"
+    /// "local", "no-scope", "unavailable", "synced", "error"
     pub state: &'static str,
     pub problem: Option<String>,
     looked: Option<Instant>,
 }
 
-/// What was there at the last look, to tell what is new.
+/// What the squad shared at the last look, to tell what is new.
 #[derive(Default)]
 struct Seen {
-    looked: bool,
     squad: Option<String>,
     ids: HashSet<String>,
 }
 
 impl Seen {
-    /// The markers to tell the player about: of the squad and friends, not of
-    /// fleets, which can have hundreds of members. Not those a squad already had when
-    /// the player joined, nor one that is shared a second time.
+    /// The markers to tell the player about: only the squad's, as those of friends
+    /// and fleets can wait. Not those a squad already had when the player joined, nor
+    /// one that is shared a second time.
     fn news<'a>(&mut self, squad: Option<String>, markers: &'a [Theirs]) -> Vec<&'a Theirs> {
         let same = squad.is_some() && self.squad == squad;
-        let looked = std::mem::replace(&mut self.looked, true);
         self.squad = squad;
-        let told = |s: &Sharing| s.squad && same || s.friends;
-        markers.iter().filter(|t| self.ids.insert(t.marker.id.clone()) && looked && told(&t.marker.sharing)).collect()
+        markers.iter().filter(|t| t.marker.sharing.squad && self.ids.insert(t.marker.id.clone()) && same).collect()
     }
 }
 
@@ -261,9 +256,6 @@ async fn token(app: &AppHandle, fresh: bool) -> Result<sync::Token, Problem> {
 
 /// Returns the names of the markers Fleetyards didn't take.
 async fn sync_once(app: &AppHandle) -> Result<Vec<String>, Problem> {
-    if !sync::markers_enabled(app).await {
-        return Err(Problem::Off);
-    }
     let _busy = SHARED.get().ok_or(Problem::Unlinked)?.busy.lock().await;
     let mut fresh = false;
     loop {
@@ -303,7 +295,7 @@ fn tell(app: &AppHandle, code: Option<String>, book: &Book) {
         let near = first.marker.near.clone().filter(|n| *n != first.marker.name);
         (format!("{} shared a marker", first.from), [Some(first.marker.name.clone()), near].into_iter().flatten().collect::<Vec<_>>().join(" · "))
     } else {
-        (format!("{} markers were shared with you", news.len()), news.iter().take(3).map(|t| t.marker.name.as_str()).collect::<Vec<_>>().join(", "))
+        (format!("Your squad shared {} markers", news.len()), news.iter().take(3).map(|t| t.marker.name.as_str()).collect::<Vec<_>>().join(", "))
     };
     let (app, kind) = (app.clone(), first.marker.kind.clone());
     // Can wait for the desktop.
@@ -319,7 +311,6 @@ async fn run(app: AppHandle) {
             Ok(refused) if refused.is_empty() => ("synced", None),
             Ok(refused) => ("error", Some(format!("Fleetyards didn't take {}. You may have too many markers there.", refused.join(", ")))),
             Err(Problem::Unlinked) => ("local", None),
-            Err(Problem::Off) => ("off", None),
             Err(Problem::NoScope) => ("no-scope", None),
             Err(Problem::Unavailable) => ("unavailable", None),
             Err(Problem::Expired) => ("error", Some("Fleetyards refused the login.".into())),
@@ -338,7 +329,7 @@ async fn run(app: AppHandle) {
         *shared.link.lock().unwrap_or_else(|e| e.into_inner()) = Link { state, problem, looked: Some(Instant::now()) };
         super::emit(&app);
         let wait = match result {
-            Err(Problem::Unlinked | Problem::Off | Problem::NoScope) => None,
+            Err(Problem::Unlinked | Problem::NoScope) => None,
             Err(Problem::Other(_) | Problem::Expired) => {
                 tries += 1;
                 Some(BACKOFF[(tries - 1).min(BACKOFF.len() - 1)])
@@ -369,8 +360,7 @@ pub fn start(app: &AppHandle) {
     tauri::async_runtime::spawn(run(app.clone()));
 }
 
-/// Chooses who sees a marker. Nobody new can with the sync switched off, but
-/// taking it back always works.
+/// Chooses who sees a marker.
 pub async fn share(app: &AppHandle, id: &str, to: &Audience) -> Result<(), String> {
     if to.adds(&super::shareable(app, id)?.1) {
         // Fleetyards has to have it first, as it is now.
@@ -393,18 +383,6 @@ async fn unless_expired(app: &AppHandle, id: &str, to: &Audience) -> Result<Shar
     match set_sharing(&base, &token(app, false).await?.access, id, to).await {
         Err(Problem::Expired) => set_sharing(&base, &token(app, true).await?.access, id, to).await,
         result => result,
-    }
-}
-
-/// A shared marker was removed here. With the sync on, Fleetyards hears of that
-/// anyway; without, the others at least don't keep it.
-pub async fn forget(app: &AppHandle, id: &str) {
-    if sync::markers_enabled(app).await {
-        return;
-    }
-    match unless_expired(app, id, &Audience::default()).await {
-        Ok(_) | Err(Problem::Unavailable) => {}
-        Err(e) => eprintln!("[markers] {id} may still be shared: {e:?}"),
     }
 }
 
@@ -448,17 +426,19 @@ mod tests {
     }
 
     #[test]
-    fn tells_of_friends_markers_but_not_of_a_fleets() {
-        let shared = |id: &str, friends: bool| {
-            let mut t = theirs(id);
-            t.marker.sharing = Sharing { friends, fleets: vec![Fleet { id: "f".into(), name: "Fleet".into() }], ..Default::default() };
-            t
+    fn only_tells_of_the_squads_markers() {
+        let shared = |squad: bool| {
+            let mut t = theirs("a");
+            t.marker.sharing = Sharing { squad, friends: true, fleets: vec![Fleet { id: "f".into(), name: "Fleet".into() }] };
+            [t]
         };
         let mut seen = Seen::default();
-        assert!(seen.news(None, &[shared("old", true)]).is_empty());
-        let now = [shared("old", true), shared("friend", true), shared("fleet", false)];
-        assert_eq!(seen.news(None, &now).iter().map(|t| t.marker.id.as_str()).collect::<Vec<_>>(), ["friend"]);
-        assert!(seen.news(None, &now).is_empty());
+        let code = || Some("AAAA".to_string());
+        assert!(seen.news(code(), &[]).is_empty());
+        assert!(seen.news(code(), &shared(false)).is_empty());
+        // Then its owner shares it with the squad as well.
+        assert_eq!(seen.news(code(), &shared(true)).len(), 1);
+        assert!(seen.news(code(), &shared(true)).is_empty());
     }
 
     #[test]

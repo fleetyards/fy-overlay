@@ -43,8 +43,6 @@ const sync = computed(() => {
       return { text: "Synced with your Fleetyards account, where they are on the star map. Only you see them, and those you share one with." };
     case "local":
       return { text: "On this computer only. Connect your Fleetyards account to have them on its star map and share them with your squad, friends and fleets.", action: "Connect" };
-    case "off":
-      return { text: "On this computer only: syncing the markers is switched off.", action: "Open sync settings" };
     case "no-scope":
       return { text: "On this computer only: your Fleetyards login needs a new permission to sync and share them.", action: "Update permissions", warn: true };
     case "unavailable":

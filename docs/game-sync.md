@@ -230,9 +230,10 @@ Scope `game:markers`. The overlay picks the id, a UUID.
   If two computers marked the same ship, the latest place wins, and the other one becomes a marker that doesn't move.
 - **Sharing** is a request of its own, so that a later change never shares a marker with anybody else. A shared marker is only visible while both are in that squad or fleet, or are friends;
   leaving a squad or fleet ends the sharing with it, also after joining again. Each marker says whom it is shared with (`squad`, `friends`, `fleets`), but of somebody else's only what the reader is part of.
-- **Notices** are for new markers of the squad and of friends, not of fleets, which can have hundreds of members.
+- **Notices** are only for new markers of the squad, not of friends or fleets.
 - What comes from others is checked like a share code, and replaced as a whole at every look.
 - **Beacons:** the marker that leads to a caller (`helper`) is somebody else's position. It is never sent and can't be shared.
+- **Always:** there is no toggle; a connected account with the scope is enough.
 - **When:** at start, after a login, after every change, when the squad changes, when a page or window with markers is opened (at most every 20 seconds), and every 15 minutes.
 - **Live:** `MarkersChannel`, with no parameters, on the connection of `BeaconsChannel`. It only says `{ "type": "changed" }`; the overlay then syncs.
 
