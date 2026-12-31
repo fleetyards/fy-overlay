@@ -66,6 +66,9 @@ const page = ref<Page>(known(location.hash.slice(1)));
 const settings = ref<AppSettings | null>(null);
 const error = ref<string | null>(null);
 const { status: sync, game } = useSync();
+/** The class of the ship the player is in, or was in last: they may look at a target on foot. */
+const flown = ref<string | null>(null);
+watch(() => sync.value?.telemetry.shipClass, (now) => (flown.value = now || flown.value), { immediate: true });
 const update = useUpdate();
 const { status: beacons } = useBeacons();
 const content = ref<HTMLElement | null>(null);
@@ -182,7 +185,7 @@ onUnmounted(() => {
       <BeaconsPanel v-else-if="page === 'beacons'" @open-sync="page = 'sync'" />
       <MarkersPanel v-else-if="page === 'markers'" />
       <EnemiesPanel v-else-if="page === 'enemies'" @open-sync="page = 'sync'" />
-      <TargetPanel v-else-if="page === 'targets'" />
+      <TargetPanel v-else-if="page === 'targets'" :flown="flown" :aboard="!!sync?.telemetry.shipClass" />
       <AppearancePanel v-else-if="page === 'appearance'" :account="sync?.account ?? null" @open-sync="page = 'sync'" />
       <GamePanel v-else-if="page === 'game'" :settings="settings" @saved="settings = $event" />
       <template v-else-if="settings">

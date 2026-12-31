@@ -1,6 +1,7 @@
 // The ships on the target page. The game doesn't tell what the player has
 // targeted, so they pick them, and all there is to show is their data.
-import { computed, ref, shallowRef } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import { humanize, loadDataset, type Channel, type Item } from "./data";
 import { get } from "./stats";
 
@@ -100,6 +101,24 @@ function remove(ship: Item) {
 function clear() {
   shown.value = null;
   save([]);
+}
+
+/** The data of the ship with this class name. `unknown` once Fleetyards turns out not to have it. */
+export function useOwnModel(className: () => string | null) {
+  const slug = ref<string | null>();
+  watch(
+    className,
+    async (name) => {
+      slug.value = undefined;
+      if (!name) return;
+      const found = await invoke<{ slug: string } | null>("holo_ship", { className: name }).catch(() => null);
+      if (className() === name) slug.value = found?.slug ?? null;
+    },
+    { immediate: true },
+  );
+  const mine = computed(() => ships.value.find((s) => s.slug === slug.value));
+  const unknown = computed(() => slug.value !== undefined && !!ships.value.length && !mine.value);
+  return { mine, unknown };
 }
 
 export function useTargets() {

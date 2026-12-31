@@ -18,6 +18,8 @@ export interface SyncStatus {
     gameVersion: string | null;
     channel: string | null;
     ship: string | null;
+    /** Its class name, such as "AEGS_Gladius". */
+    shipClass: string | null;
     passphraseSource: "env" | "pasted" | "user.cfg" | "profile" | null;
   };
   player: string;

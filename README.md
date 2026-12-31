@@ -313,7 +313,12 @@ page. Changes made offline are sent later. A login from before this feature need
 
 Pick the ships you're up against on the **Targets** tab, as many as you like. They stay in a list with their hull, DPS and speed next to each other.
 Click one for its hologram, how much each part of the hull takes, its guns and its turn rates. Star Citizen doesn't tell the
-overlay what you have targeted, so you pick the ships yourself and nothing on the page is live.
+overlay what you have targeted, so you pick the ships yourself and nothing about them is live.
+
+While you're in a ship, each target also says how dangerous it is to that ship, from **Very low** to **Extreme**. That weighs its
+guns and hull against yours, and how fast both ships turn. It is an estimate: it takes the standard guns with
+a full crew aboard, and leaves out shields, missiles and how well anybody flies. Ground vehicles and ships without figures
+aren't rated. On foot, the last ship you were in counts.
 
 ![Three targets on the Targets tab](docs/images/targets.png)
 

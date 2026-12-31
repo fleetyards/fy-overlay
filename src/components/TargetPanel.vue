@@ -11,11 +11,14 @@ import { headlines, sections } from "../lib/headlines";
 import { openUrl } from "../lib/open";
 import { buildIndex, search } from "../lib/search";
 import { format, num } from "../lib/stats";
-import { hullParts, useTargets } from "../lib/target";
+import { compare, type Threat } from "../lib/threat";
+import { hullParts, useOwnModel, useTargets } from "../lib/target";
 
 // three.js is large, so it only loads once there is a ship to show. It draws
 // one ship at a time: each hologram takes from what the game has.
 const ShipHolo = defineAsyncComponent(() => import("./ShipHolo.vue"));
+
+const props = defineProps<{ flown: string | null; aboard: boolean }>();
 
 const PARTS_SHOWN = 8;
 const { ships, targets, current: ship, shown, loading, error, load, add, remove, clear } = useTargets();
@@ -34,6 +37,11 @@ const COLUMNS = [
   { label: "SCM", path: "speeds.scmSpeed", unit: "m/s" },
 ];
 const figures = (s: Item) => COLUMNS.map((c) => ({ ...c, value: num(s, c.path) }));
+
+const { mine, unknown } = useOwnModel(() => props.flown);
+const threats = computed(() => new Map(mine.value ? targets.value.map((t) => [t.slug, compare(t, mine.value!)] as const) : []));
+const threat = computed<Threat | undefined>(() => (ship.value ? threats.value.get(ship.value.slug) : undefined));
+const crewed = computed(() => [ship.value, mine.value].some((s) => s && (num(s, "crew.value") ?? 1) > 1));
 
 const heads = computed(() => (ship.value ? headlines(ship.value).filter((h) => h.key !== "metrics.cargo") : []));
 const groups = computed(() => (ship.value ? sections(ship.value).filter((g) => g.title === "Combat" || g.title === "Flight") : []));
@@ -108,7 +116,10 @@ function onKey(e: KeyboardEvent) {
         <ul class="list">
           <li v-for="t in targets" :key="t.slug" class="target" :class="{ on: t === ship }">
             <button class="target__show" :aria-pressed="t === ship" @click="shown = t.slug">
-              <span class="target__name">{{ t.name }}</span>
+              <span class="target__top">
+                <span class="target__name">{{ t.name }}</span>
+                <span v-if="threats.get(t.slug)?.level" class="danger" :class="`danger--${threats.get(t.slug)!.level!.key}`"><span class="sr-only">Danger: </span>{{ threats.get(t.slug)!.level!.label }}</span>
+              </span>
               <span v-for="f in figures(t)" :key="f.label" class="target__figure">
                 <span class="sub">{{ f.label }}</span> {{ format(f.value) }}<span v-if="f.unit && f.value !== undefined" class="unit">{{ ` ${f.unit}` }}</span>
               </span>
@@ -127,6 +138,30 @@ function onKey(e: KeyboardEvent) {
         </div>
         <button class="btn btn--xs" @click="openUrl(ship.url)">Fleetyards <FaIcon :icon="faArrowUpRightFromSquare" /></button>
       </div>
+
+      <section class="threat" aria-label="Danger">
+        <template v-if="mine && threat">
+          <div class="threat__head">
+            <h4 class="stat-group__title">Danger to your {{ mine.name }}</h4>
+            <span v-if="threat.level" class="danger danger--big" :class="`danger--${threat.level.key}`">{{ threat.level.label }}</span>
+          </div>
+          <p v-if="threat.missing" class="sub">Can't tell: Fleetyards has no {{ threat.missing.what }} for the {{ threat.missing.ship }}.</p>
+          <template v-else>
+            <div class="rows">
+              <div v-for="f in threat.factors" :key="f.label" class="row">
+                <span class="row__label">{{ f.label }}</span>
+                <span class="row__value">{{ f.text }}</span>
+              </div>
+            </div>
+            <p class="sub">
+              An estimate from both ships' standard guns, hull and turn rates{{ crewed ? ", with the full crew aboard" : "" }}.
+              Shields, missiles and the pilots aren't counted.{{ aboard ? "" : ` The ${mine.name} is the last ship you were in.` }}
+            </p>
+          </template>
+        </template>
+        <p v-else-if="unknown" class="sub">Can't tell how dangerous it is: Fleetyards doesn't know the ship you're in.</p>
+        <p v-else-if="!flown" class="sub">Get into your ship to see how dangerous this one is to it. The game and its telemetry have to be on.</p>
+      </section>
 
       <div class="stage">
         <ShipHolo :slug="ship.slug" :name="ship.name" :image="ship.image ?? null" :landed="false" hull="" :shields="null" :hit="false" :view="null" />
@@ -197,8 +232,27 @@ function onKey(e: KeyboardEvent) {
   cursor: pointer;
 }
 .target__show:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
-.target__name { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--color-lifted); }
+.target__top { display: flex; grid-column: 1 / -1; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.target__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--color-lifted); }
 .target__figure { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.danger {
+  flex: none;
+  padding: 1px 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--color-text);
+  border: 1px solid var(--color-edge);
+  border-radius: 4px;
+}
+.danger--high { color: var(--color-warning); border-color: currentColor; }
+.danger--extreme { color: #fff; background: var(--color-danger); border-color: var(--color-danger); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.danger--big { padding: 3px 12px; font-size: 1rem; }
+.threat { margin-top: 12px; }
+.threat__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 6px; }
+.threat__head h4 { margin: 0; }
+.threat p { margin: 6px 0 0; }
 .ship { margin-top: 24px; }
 .ship__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .ship__head h2 { margin: 0; font-size: 1.375rem; color: var(--color-strong); }
