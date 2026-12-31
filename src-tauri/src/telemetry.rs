@@ -36,6 +36,7 @@ pub struct TelemetryStatus {
     pub game_version: Option<String>,
     pub channel: Option<String>,
     pub ship: Option<String>,
+    /// The game's name for its model.
     pub ship_class: Option<String>,
     /// Where the passphrase came from: "env", "pasted", "user.cfg" or "profile".
     pub passphrase_source: Option<String>,

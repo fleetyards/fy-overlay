@@ -614,7 +614,8 @@ footer {
 .gear__dot { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--color-warning); }
 
 /* ---- Main window pages --------------------------------------------------- */
-.app-window h2 {
+/* The Ship page has headings of its own. */
+.app-window h2:where(:not(.ship-page *)) {
   margin: 26px 0 4px;
   font-size: 0.9375rem;
   font-weight: 700;
@@ -651,3 +652,33 @@ footer {
   border-radius: var(--radius-control);
 }
 .text:focus { outline: none; border-color: var(--color-primary); }
+
+/* ---- The Ship page: what its parts share --------------------------------- */
+.btn--md { height: 36px; min-width: 36px; padding: 0 14px; font-size: 0.875rem; }
+.btn--sm { height: 30px; min-width: 30px; padding: 0 10px; font-size: 0.8125rem; }
+.btn--sm::before, .btn--sm::after { display: none; }
+.btn--icon { padding: 0; }
+.btn--primary { color: var(--color-on-primary); background: var(--color-tab); border-color: var(--color-primary); --btn-cap: var(--color-primary-tint); }
+.btn--primary:hover:not(:disabled) { color: var(--color-on-primary); background: color-mix(in srgb, var(--color-tab) 85%, var(--color-lifted)); --btn-cap: var(--color-primary-tint); }
+.btn--primary:disabled { color: var(--color-text-dim); background: var(--color-control); }
+
+/* One of a few: the views of a ship, and what dragging does in the cargo grid. */
+.seg { display: inline-flex; flex: none; gap: 2px; height: 36px; padding: 3px; background: var(--color-control-press); border: 1px solid var(--color-edge); border-radius: var(--radius-control); }
+.seg button { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; font: inherit; font-size: 0.875rem; line-height: 1; white-space: nowrap; color: var(--color-text); background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+.seg button:hover:not(:disabled) { color: var(--color-lifted); }
+.seg button:disabled { color: var(--color-text-dim); cursor: default; }
+.seg button.on { color: var(--color-strong); background: color-mix(in srgb, var(--color-primary) 28%, transparent); border-color: var(--color-primary); }
+.seg button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+
+.tag { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 2px 10px; font-size: 0.8125rem; line-height: 1.4; white-space: nowrap; color: var(--color-text); background: var(--color-control); border: 1px solid var(--color-edge-soft); border-radius: 999px; }
+.tag--ok { color: var(--color-success-text); background: color-mix(in srgb, var(--color-success) 14%, transparent); border-color: color-mix(in srgb, var(--color-success) 60%, transparent); }
+.tag--tint { color: var(--color-primary-tint); background: color-mix(in srgb, var(--color-primary) 16%, transparent); border-color: color-mix(in srgb, var(--color-primary) 70%, transparent); }
+
+.pane { min-width: 0; background: var(--color-panel); border: 1px solid var(--color-edge); border-radius: 12px; }
+.num { font-family: var(--display); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--color-lifted); }
+.num--gold { color: var(--color-gold); }
+.better, .worse, .even { font-size: 0.75rem; font-weight: 600; white-space: nowrap; color: var(--color-text-dim); }
+.better { color: var(--color-success-text); }
+.worse { color: var(--color-warning-text); }
+/* The size of a slot. */
+.size { display: grid; flex: none; place-content: center; min-width: 38px; height: 34px; padding: 0 6px; font-family: var(--display); font-size: 0.75rem; font-weight: 700; color: var(--color-lifted); background: color-mix(in srgb, var(--color-gray-light) 8%, transparent); border: 1px solid var(--color-edge); border-radius: 7px; }

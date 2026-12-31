@@ -17,6 +17,8 @@ use tauri::{AppHandle, Manager};
 use crate::{auth, blueprints, data};
 
 const KEEP: usize = 20;
+/// Parts of loadouts; most are far smaller than a ship.
+const KEEP_PARTS: usize = 400;
 /// The largest one is about 13 MB.
 const MAX_BYTES: usize = 48 * 1024 * 1024;
 
@@ -153,12 +155,12 @@ fn read(path: &Path) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// Removes all but the [`KEEP`] files used last.
-fn prune(dir: &Path) {
+/// Removes all but the `keep` files used last.
+fn prune(dir: &Path, keep: usize) {
     let Ok(files) = std::fs::read_dir(dir) else { return };
     let mut files: Vec<_> = files.flatten().filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect();
     files.sort_by(|a, b| b.0.cmp(&a.0));
-    for (_, path) in files.into_iter().skip(KEEP) {
+    for (_, path) in files.into_iter().skip(keep) {
         let _ = std::fs::remove_file(path);
     }
 }
@@ -217,7 +219,7 @@ async fn store(dir: &Path, prefix: &str, file: &MediaFile) -> Result<Vec<u8>, St
                     let _ = std::fs::remove_file(old);
                 }
             }
-            prune(dir);
+            prune(dir, KEEP);
             Ok(bytes)
         }
         Err(e) => old.and_then(|p| read(&p)).ok_or(e),
@@ -361,6 +363,48 @@ pub async fn holo_piece(app: AppHandle, slug: String) -> Result<tauri::ipc::Resp
     load_piece(&dir, &slug).await.map(tauri::ipc::Response::new)
 }
 
+/// What draws a ship with its loadout: the hull without its parts, and where each one sits.
+#[tauri::command]
+pub async fn holo_loadout(slug: String) -> Result<serde_json::Value, String> {
+    if !valid_slug(&slug) {
+        return Err("not a ship".into());
+    }
+    let res = get(&format!("{}/models/{slug}/loadout-preview", auth::api_base())).await?;
+    res.json().await.map_err(|e| e.to_string())
+}
+
+/// Only files of the server the overlay uses: the window names the address.
+fn own_file(url: &str, api: &str) -> bool {
+    match (reqwest::Url::parse(url), reqwest::Url::parse(api)) {
+        (Ok(url), Ok(api)) => matches!(url.scheme(), "http" | "https") && url.origin() == api.origin(),
+        _ => false,
+    }
+}
+
+/// A hull or a part that [`holo_loadout`] or a loadout's slots name. Its address changes with
+/// the file, so what is cached never gets old.
+#[tauri::command]
+pub async fn holo_part(app: AppHandle, url: String) -> Result<tauri::ipc::Response, String> {
+    if !own_file(&url, &auth::api_base()) {
+        return Err("not a file of Fleetyards".into());
+    }
+    // Apart from the ships: one loadout has dozens of small files.
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("parts");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{}.glb", hex::encode(&Sha256::digest(url.as_bytes())[..16])));
+    if let Some(bytes) = read(&path) {
+        return Ok(tauri::ipc::Response::new(bytes));
+    }
+    let bytes = download(&url).await?;
+    // Two slots with the same part ask for it at once, so each writes a file of its own.
+    let part = dir.join(format!("{}.part", uuid::Uuid::new_v4()));
+    if std::fs::write(&part, &bytes).and_then(|_| std::fs::rename(&part, &path)).is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    prune(&dir, KEEP_PARTS);
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[tauri::command]
 pub async fn holo_views(slug: String, landed: bool) -> Result<BTreeMap<&'static str, String>, String> {
     if !valid_slug(&slug) {
@@ -442,6 +486,16 @@ mod tests {
         let is = |list: [(&'static str, &str); 3]| list.map(|(view, url)| (view, url.to_string()));
         assert_eq!(of(false), is([("clay", "top"), ("side", "side"), ("top", "top-large")]));
         assert_eq!(of(true), is([("clay", "top"), ("side", "side"), ("top", "top-landed")]));
+    }
+
+    #[test]
+    fn loads_parts_from_its_own_server_only() {
+        let api = "https://api.fleetyards.net/v1";
+        assert!(own_file("https://api.fleetyards.net/files/blobs/redirect/x/part.glb", api));
+        assert!(own_file("http://localhost:8270/files/part.glb", "http://localhost:8270/v1"));
+        for bad in ["https://example.com/part.glb", "http://api.fleetyards.net/part.glb", "https://api.fleetyards.net.example.com/x", "https://api.fleetyards.net@example.com/x", "https://api.fleetyards.net:8443/x", "file:///c:/x", "x", ""] {
+            assert!(!own_file(bad, api), "{bad}");
+        }
     }
 
     #[test]
