@@ -1,3 +1,4 @@
+mod actions;
 mod auth;
 mod beacons;
 mod blueprints;
@@ -195,6 +196,7 @@ pub fn run() {
             markers::markers_import,
             markers::markers_auto_ship,
             contracts::contracts_load,
+            actions::ship_action,
             dashboard::dashboard_snapshot,
             dashboard::dashboard_screens,
             dashboard::dashboard_full_screen,

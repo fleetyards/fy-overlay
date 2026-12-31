@@ -24,7 +24,7 @@ pub mod pb {
     tonic::include_proto!("sc.game.telemetry.v1");
 }
 
-type Client = pb::game_telemetry_service_client::GameTelemetryServiceClient<Channel>;
+pub(crate) type Client = pb::game_telemetry_service_client::GameTelemetryServiceClient<Channel>;
 
 #[derive(Serialize, Clone, Default, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -131,7 +131,9 @@ pub async fn run(tx: mpsc::Sender<Event>) {
             }
         };
         status(TelemetryStatus { state: "connected".into(), port: Some(port), ..base.clone() }, &tx);
+        crate::actions::connected(client.clone(), pass.clone());
         let err = stream(client, pass.as_deref(), build, port, &base, &tx).await;
+        crate::actions::disconnected();
         status(TelemetryStatus { state: "error".into(), detail: Some(err), port: Some(port), ..base }, &tx);
         tokio::time::sleep(Duration::from_secs(5)).await;
     }
@@ -222,7 +224,7 @@ fn passphrase(cfg: &GameConfig) -> Option<(String, &'static str)> {
 }
 
 /// A request carrying the passphrase, if there is one.
-fn request<T>(msg: T, pass: Option<&str>) -> tonic::Request<T> {
+pub(crate) fn request<T>(msg: T, pass: Option<&str>) -> tonic::Request<T> {
     let mut r = tonic::Request::new(msg);
     if let Some(v) = pass.and_then(|p| format!("Bearer {p}").parse().ok()) {
         r.metadata_mut().insert("authorization", v);
@@ -264,6 +266,7 @@ async fn find_service(pid: u32, fixed: Option<&str>, cfg_port: Option<u16>, pass
         match answer {
             Ok(list) => {
                 crate::inspector::actions(list.get_ref());
+                crate::dashboard::actions(crate::actions::usable(list.get_ref()));
                 return Found::Service(port, client);
             }
             // 4.10 LIVE has the stream but not the action RPCs: still the right port.

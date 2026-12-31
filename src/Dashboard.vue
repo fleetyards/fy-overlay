@@ -18,7 +18,8 @@ import HeartTrace from "./components/HeartTrace.vue";
 import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
 import ScaleBar from "./components/ScaleBar.vue";
 import ShieldRing from "./components/ShieldRing.vue";
-import TileIcon, { type TileName } from "./components/TileIcon.vue";
+import ShipTile from "./components/ShipTile.vue";
+import type { TileName } from "./components/TileIcon.vue";
 import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
 import { PANELS, PRESETS, VIEWS, isUntouched, presetBoard, readBoard, startBoard, type Board, type PanelId, type Preset } from "./lib/board";
@@ -27,6 +28,7 @@ import { useContracts } from "./lib/contracts";
 import { edge as edgeShape } from "./lib/edge";
 import { heightOf } from "./lib/flight";
 import { popOut, useLive } from "./lib/live";
+import { shipAction } from "./lib/shipActions";
 import { SCENES, sampleFleets, sampleSnapshot, type Scene } from "./lib/sample";
 import { DASHBOARD_SCREEN, loadScreens, type Screen } from "./lib/screens";
 import { level, pulseLevel, shieldLevel, shipLabel, worse, type Level } from "./lib/ship";
@@ -374,6 +376,16 @@ const parts = computed(() => {
   ].filter((r): r is { label: TileName; value: string; tone: string } => !!r.value && on("ship", r.label));
 });
 
+/** Why the game didn't do what a tile asked for. */
+const refused = ref<string | null>(null);
+let refusedTimer: ReturnType<typeof setTimeout> | undefined;
+function tell(problem: string | null) {
+  clearTimeout(refusedTimer);
+  refused.value = problem;
+  if (problem) refusedTimer = setTimeout(() => (refused.value = null), 10_000);
+}
+onUnmounted(() => clearTimeout(refusedTimer));
+
 const quantum = computed(() => {
   const q = vehicle.value?.quantum_travel;
   if (!q) return null;
@@ -661,8 +673,9 @@ onUnmounted(() => {
               <DashBar v-for="(f, i) in vehicle.shields!.faces" :key="i" :label="`${i + 1}`" :value="fraction(f)" :level="shieldLevel(fraction(f))" />
             </div>
             <div v-if="parts.length" class="switches">
-              <div v-for="r in parts" :key="r.label" class="switch" :class="r.tone && `switch--${r.tone}`"><TileIcon :name="r.label" /><span class="switch__text"><span class="switch__name">{{ r.label }}</span><span class="switch__state">{{ r.value }}</span></span></div>
+              <ShipTile v-for="r in parts" :key="r.label" v-bind="r" :action="shipAction(r.label, r.value, shownData?.actions ?? [])" :inert="editing" @problem="tell" />
             </div>
+            <p v-if="refused && !editing" class="warn refused" role="alert">{{ refused }}</p>
           </template>
         </template>
         <template #power>
@@ -894,14 +907,7 @@ button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 .switches { display: grid; flex: 1; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); grid-auto-rows: minmax(36px, 84px); gap: 8px; min-height: 0; }
 .tanks { display: flex; flex: 1; gap: 12px; min-height: 0; }
 @container slot (max-height: 200px) { .tanks { flex-direction: column; justify-content: space-evenly; gap: 4px; } }
-.switch__text { display: grid; min-width: 0; }
-.switch { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 2px 12px; line-height: 1.3; background: var(--color-gray-black); border: 1px solid var(--color-edge-soft); border-radius: 6px; }
-.switch__name { font-size: 0.875rem; font-weight: 600; color: var(--color-lifted); }
-.switch__state { font-size: 0.8125rem; color: var(--color-text-dim); }
-.switch--on { background: color-mix(in srgb, var(--color-primary) 28%, var(--color-gray-black)); border-color: var(--color-primary); }
-.switch--on .switch__state { color: var(--color-primary-tint); }
-.switch--warn { background: color-mix(in srgb, var(--color-warning) 22%, var(--color-gray-black)); border-color: var(--color-warning); }
-.switch--warn .switch__state { color: var(--color-warning-text); }
+.refused { flex: none; margin: 0; font-size: 0.8125rem; }
 .injuries { display: grid; gap: 6px; }
 .injury { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 7px 10px; font-size: 0.8125rem; border-left: 3px solid var(--tone); border-radius: 4px; background: color-mix(in srgb, var(--tone) 14%, transparent); }
 .injury--warn { --tone: var(--color-warning); }

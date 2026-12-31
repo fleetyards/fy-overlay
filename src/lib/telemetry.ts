@@ -156,6 +156,8 @@ export interface DashboardSnapshot {
   injuries: Injury[];
   missions: Mission[];
   outfit: OutfitPiece[];
+  /** What the game lets the overlay switch. */
+  actions: string[];
 }
 
 /** "QUANTUM_TRAVEL_STATE_TRAVELING" without its enum's prefix → "Traveling"; null when unspecified. */
