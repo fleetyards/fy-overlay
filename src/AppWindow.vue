@@ -23,9 +23,10 @@ import PoppedOut from "./components/PoppedOut.vue";
 import SettingRow from "./components/SettingRow.vue";
 import SquadPanel from "./components/SquadPanel.vue";
 import SyncPanel from "./components/SyncPanel.vue";
+import TargetPanel from "./components/TargetPanel.vue";
 import UpdatePanel from "./components/UpdatePanel.vue";
 import { useBeacons } from "./lib/beacons";
-import { CONTROLLER_GLYPH, FLEET_GLYPH, PLACE_GLYPHS, RADAR_GLYPH, SCANNERS_GLYPH } from "./lib/glyphs";
+import { CONTROLLER_GLYPH, FLEET_GLYPH, PLACE_GLYPHS, RADAR_GLYPH, SCANNERS_GLYPH, TARGET_GLYPH } from "./lib/glyphs";
 import { popOut, type LivePage } from "./lib/live";
 import { openUrl } from "./lib/open";
 import { dashboardHasOtherScreen } from "./lib/screens";
@@ -41,6 +42,7 @@ const TABS = [
   { id: "beacons", title: "Beacons", short: "Beacons", icon: SCANNERS_GLYPH },
   { id: "markers", title: "Markers", short: "Markers", icon: PLACE_GLYPHS.point_of_interest },
   { id: "enemies", title: "Kill on sight", short: "KOS", icon: PLACE_GLYPHS.nav_point },
+  { id: "targets", title: "Target info", short: "Targets", icon: TARGET_GLYPH },
 ] as const;
 const SETTINGS = [
   { id: "sync", title: "Fleetyards sync", icon: faArrowsRotate },
@@ -180,6 +182,7 @@ onUnmounted(() => {
       <BeaconsPanel v-else-if="page === 'beacons'" @open-sync="page = 'sync'" />
       <MarkersPanel v-else-if="page === 'markers'" />
       <EnemiesPanel v-else-if="page === 'enemies'" @open-sync="page = 'sync'" />
+      <TargetPanel v-else-if="page === 'targets'" />
       <AppearancePanel v-else-if="page === 'appearance'" :account="sync?.account ?? null" @open-sync="page = 'sync'" />
       <GamePanel v-else-if="page === 'game'" :settings="settings" @saved="settings = $event" />
       <template v-else-if="settings">

@@ -34,6 +34,7 @@ html.edge .side { width: 300px; }
 html.edge .find li button,
 html.edge button.line { min-height: var(--tap); align-content: center; font-size: 0.9375rem; }
 
+html.edge .targets .result { min-height: var(--tap); }
 html.edge .enemies li { min-height: calc(var(--tap) + 8px); }
 html.edge .markers .go { width: 96px; }
 html.edge .squad .join__input { height: var(--tap); font-size: 1rem; }
