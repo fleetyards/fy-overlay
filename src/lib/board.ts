@@ -65,8 +65,12 @@ export const PANELS = [
 export type PanelId = (typeof PANELS)[number]["id"];
 
 const isView = (id: PanelId) => VIEWS.some((v) => v.id === id);
-/** A picture of the ship, which can do without the panel around it. */
+/** A picture of the ship or the player. */
 export const isPicture = (id: PanelId) => id === "holo" || id === "body" || isView(id);
+/** Shows what it is without a frame and a heading, so it comes without. */
+const isPlain = (id: PanelId) => id === "flight" || id === "lights" || isHolo(id);
+/** Can do without a frame. */
+export const hasFrameChoice = (id: PanelId) => isPlain(id) || isView(id);
 export const isHolo = (id: PanelId) => id === "holo" || id === "body";
 
 /** When a panel is there: src/Dashboard.vue tells a ship from everywhere else. */
@@ -94,8 +98,8 @@ export interface Cell {
   share: number;
   hidden: boolean;
   when: When;
-  /** Without a heading and a background. */
-  bare: boolean;
+  /** With a heading and a background. */
+  framed: boolean;
   /** The side the hologram shows first; null: the default view. */
   view: View | null;
   /** The hologram turns by itself. Off, it holds still until dragged. */
@@ -119,7 +123,7 @@ type Row = [id: PanelId, x: number, w: number, share: number, more?: Partial<Cel
 
 /** The panels of a layout from top to bottom; the ones it doesn't name are hidden, last. */
 function build(rows: Row[]): Board {
-  const cell = (id: PanelId, x: number, w = 4, share = 4): Cell => ({ id, x, w, h: null, share, hidden: false, when: "always", bare: false, view: null, spin: false, off: [] });
+  const cell = (id: PanelId, x: number, w = 4, share = 4): Cell => ({ id, x, w, h: null, share, hidden: false, when: "always", framed: !isPlain(id), view: null, spin: false, off: [] });
   const cells = rows.map(([id, x, w, share, more]) => ({ ...cell(id, x, w, share), ...more }));
   const rest = PANELS.filter((p) => !cells.some((c) => c.id === p.id)).map((p) => ({ ...cell(p.id, p.x), hidden: true }));
   return { free: false, cells: [...cells, ...rest] };
@@ -170,7 +174,7 @@ function renew(board: Board): Board {
   if (former && !board.free) {
     const now = former === "default" ? defaultBoard() : presetBoard(former);
     // What they chose for the holograms stays.
-    return { ...now, cells: now.cells.map((c) => { const o = old.find((p) => p.id === c.id); return o ? { ...c, bare: o.bare, view: o.view, spin: o.spin } : c; }) };
+    return { ...now, cells: now.cells.map((c) => { const o = old.find((p) => p.id === c.id); return o ? { ...c, view: o.view, spin: o.spin } : c; }) };
   }
   // An arranged one gets the instruments on top of their column, where the row of figures was.
   const added = NEW.map((id) => ({ ...board.cells.find((c) => c.id === id)!, hidden: false }));
@@ -204,7 +208,8 @@ export function readBoard(json: string | null): Board {
       share: SLOTS.find((s) => s.share === c.share)?.share ?? board.cells.find((o) => o.id === panel.id)!.share,
       hidden: c.hidden === true,
       when: (isBoth(panel.id) && WHENS.find((v) => v.id === c.when)?.id) || "always",
-      bare: c.bare === true && isPicture(panel.id),
+      // Up to 0.16.0 only `bare` was kept, and off unless asked for: that tells nothing about the ones that now come without.
+      framed: !hasFrameChoice(panel.id) || (typeof c.framed === "boolean" ? c.framed : !isPlain(panel.id) && c.bare !== true),
       view: (panel.id === "holo" && VIEWS.find((v) => v.view === c.view)?.view) || null,
       spin: c.spin === true && isHolo(panel.id),
       off: known(c.off, panel.items),

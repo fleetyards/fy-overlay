@@ -630,6 +630,7 @@ onUnmounted(() => {
             :g="instruments.g_meter?.current ?? null"
             :boost="fraction(instruments.boost?.reserves)"
             :boost-low="instruments.boost?.critical"
+            :mode="mode"
             :on="(item) => on('flight', item)"
           />
         </template>

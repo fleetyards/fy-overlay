@@ -17,6 +17,8 @@ const props = defineProps<{
   /** 0–1; null: the ship has none. */
   boost: number | null;
   boostLow?: boolean;
+  /** The master mode. */
+  mode?: string | null;
   /** Whether to show it: src/lib/board.ts has the names. */
   on: (item: string) => boolean;
 }>();
@@ -130,6 +132,7 @@ const figures = computed(() =>
         </g>
         <path class="craft" :transform="`translate(${box.cx} ${box.cy}) scale(${roomy ? 1 : 0.75})`" d="M0-24 7 4 22 14v5L7 15 5 22H-5L-7 15-22 19v-5L-7 4Z" />
         <text v-if="roomy" class="note" :x="box.cx" :y="box.cy + box.R * 0.36">{{ compassPoint(props.heading) }}</text>
+        <text v-if="roomy && mode" class="note" :x="box.cx" :y="box.cy - box.R * 0.36">{{ mode }}</text>
         <path class="pointer" :transform="`translate(${box.cx} ${box.cy - box.R + 3})`" d="M0 0-10-15H10Z" />
         <rect class="readout" :x="box.cx - 58" :y="box.top + 8" width="116" height="44" rx="6" />
         <text class="value" :x="box.cx" :y="box.top + 31">{{ heading }}°</text>
@@ -183,6 +186,7 @@ const figures = computed(() =>
     <div v-else-if="w" class="small-deck" :class="{ 'small-deck--row': h < 170 && w > 620 }" aria-hidden="true">
       <div v-if="on('Heading')" class="strip">
         <span class="strip__value">{{ heading }}°</span>
+        <span v-if="mode" class="strip__mode">{{ mode }}</span>
         <svg class="strip__scale" :viewBox="`0 0 ${STRIP.w} 46`">
           <path class="pointer" :transform="`translate(${STRIP.w / 2} 9)`" d="M0 0-6-9H6Z" />
           <g v-for="t in strip" :key="t.at">
@@ -231,7 +235,8 @@ text { fill: var(--color-text); font-size: 16px; font-variant-numeric: tabular-n
 .small-deck { display: flex; flex-direction: column; justify-content: space-evenly; gap: 8px; height: 100%; }
 .small-deck--row { flex-direction: row; align-items: center; gap: 24px; }
 .small-deck--row > * { flex: 1 1 0; }
-.strip { display: grid; justify-items: center; min-width: 0; }
+.strip__mode { position: absolute; top: 8px; right: 0; font-size: 12px; color: var(--color-text-dim); }
+.strip { position: relative; display: grid; justify-items: center; min-width: 0; }
 .strip__value { padding: 0 14px; font-size: 22px; font-weight: 700; line-height: 32px; font-variant-numeric: tabular-nums; color: var(--color-strong); background: var(--color-background); border: 2px solid var(--color-primary); border-radius: 6px; }
 .strip__scale { width: 100%; max-width: 420px; max-height: 64px; }
 .strip__scale text { font-size: 12px; }

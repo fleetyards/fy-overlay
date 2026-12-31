@@ -58,6 +58,8 @@ defineProps<{ title: string; meta?: string | null; flush?: boolean; bare?: boole
 .dpanel__body { display: flex; flex: 1 1 auto; min-height: 0; overflow-y: auto; flex-direction: column; gap: 10px; padding: 14px 18px 18px; }
 .dpanel--bare { position: relative; background: none; border-color: transparent; box-shadow: none; }
 /* Only there while editing: over the picture, or its size would change. */
-.dpanel--bare .dpanel__head { position: absolute; z-index: 1; top: 0; left: 0; right: 0; border-bottom: 0; }
+.dpanel--bare .dpanel__head { position: absolute; z-index: 1; top: 0; left: 0; right: 0; background: color-mix(in srgb, var(--color-panel-head) 92%, transparent); border-bottom: 0; }
 .dpanel__body--flush { padding: 0; overflow: hidden; border-radius: 0 0 11px 11px; }
+/* In line with the frames around it, in every look and size. */
+.dpanel.dpanel--bare > .dpanel__body.dpanel__body { padding: 0; border-radius: 0; overflow: hidden; }
 </style>
