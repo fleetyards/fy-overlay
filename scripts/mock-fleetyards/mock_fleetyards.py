@@ -34,7 +34,7 @@ codes = {}  # authorization code -> scopes
 squads = {}  # code -> {created_by, created_at, members: [id], statuses: {id: (status, at, monotonic)}}
 sockets = []
 enemies = {}  # user id -> {name in lower case: {name, note, addedAt}}
-markers = {}  # id -> {the body, "id", "owner", "code": the squad it is shared with}
+markers = {}  # id -> {the body, "id", "owner", "code": the squad it is shared with, "friends", "fleets": [their ids]}
 beacons = []  # as the API lists them, plus "closed" and "declined": [id]
 fleet = {"id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "mock-fleet")), "name": "Mock Fleet", "slug": "mock"}
 event = None  # {id, title, fleet, opensAt, startsAt, endsAt}
@@ -317,7 +317,7 @@ def squad_of(uid):
 def marker_json(m, uid):
     mine = m["owner"] == uid
     out = {k: v for k, v in m.items() if k not in ("owner", "code")}
-    out |= {"squad": m["code"] is not None and m["code"] == squad_of(uid), "location": None, "path": []}
+    out |= {"fleets": [fleet] if m["fleets"] else [], "squad": m["code"] is not None and m["code"] == squad_of(uid), "location": None, "path": []}
     return out if mine else out | {"ship": None, "received": False, "user": users[m["owner"]]}
 
 
@@ -330,10 +330,13 @@ async def markers_changed():
 async def list_markers(req):
     uid = auth(req, "game:markers")["id"]
     code = squad_of(uid)
-    theirs = [m for m in markers.values() if m["owner"] != uid and code and m["code"] == code and m["owner"] in squads[code]["members"]]
+    in_squad = lambda m: code and m["code"] == code and m["owner"] in squads[code]["members"]
+    theirs = [m for m in markers.values() if m["owner"] != uid and (in_squad(m) or m["friends"] or m["fleets"])]
     return web.json_response({
         "markers": [marker_json(m, uid) for m in reversed(markers.values()) if m["owner"] == uid],
-        "squad": [marker_json(m, uid) for m in theirs],
+        "shared": [marker_json(m, uid) for m in theirs],
+        "fleets": [fleet],
+        "friendCount": len(users) - 1,
     })
 
 
@@ -342,7 +345,7 @@ async def put_marker(req):
     old = markers.get(mid)
     if old and old["owner"] != uid or not body.get("name") or not body.get("position"):
         return web.json_response({"code": "markers.update", "message": "mock: invalid"}, status=400)
-    markers[mid] = {"id": mid, "note": "", "near": None, "ship": None, "received": False} | body | {"owner": uid, "code": old and old["code"]}
+    markers[mid] = {"id": mid, "note": "", "near": None, "ship": None, "received": False} | body | {"owner": uid, **{k: old[k] if old else none for k, none in (("code", None), ("friends", False), ("fleets", []))}}
     log(users[uid]["username"], "changed marker" if old else "added marker", body["name"])
     await markers_changed()
     return web.json_response(marker_json(markers[mid], uid))
@@ -357,19 +360,14 @@ async def delete_marker(req):
 
 
 async def share_marker(req):
-    uid, mid = auth(req, "game:markers")["id"], req.match_info["id"]
+    uid, mid, to = auth(req, "game:markers")["id"], req.match_info["id"], await req.json()
     m = markers.get(mid)
-    if req.method == "DELETE":
-        if m and m["owner"] == uid:
-            m["code"] = None
-            await markers_changed()
-        return web.json_response({"success": True})
     if not m or m["owner"] != uid:
         return web.json_response({"code": "not_found", "message": "mock: no such marker"}, status=404)
-    if not squad_of(uid):
+    if to["squad"] and not squad_of(uid):
         return web.json_response({"code": "marker_no_squad", "message": "Join a squad first."}, status=409)
-    m["code"] = squad_of(uid)
-    log(users[uid]["username"], "shares marker", m["name"])
+    m |= {"code": squad_of(uid) if to["squad"] else None, "friends": to["friends"], "fleets": [i for i in to["fleetIds"] if i == fleet["id"]]}
+    log(users[uid]["username"], "shares marker", m["name"], to)
     await markers_changed()
     return web.json_response(marker_json(m, uid))
 
@@ -610,7 +608,7 @@ async def play_bots(_app):
 async def test(req):
     """join: the player starts a squad on the website; leave: they leave there; revoke: every token ends;
     drop: connections break; down/up: the first bot goes down or recovers;
-    beacon: the first bot calls the fleet; marker: it shares one with the squad, or takes it back; help: the last bot answers the player's beacon."""
+    beacon: the first bot calls the fleet; marker: it shares one with the squad, friends and fleet, or takes it back; help: the last bot answers the player's beacon."""
     global down_since
     action = req.match_info["action"]
     if action == "join":
@@ -652,7 +650,7 @@ async def test(req):
             markers[mid] = {
                 "id": mid, "name": "Ambush", "note": "Two of them behind the rock", "kind": "danger", "near": None, "ship": None, "received": False,
                 "position": {"system": "nyx", "body": None, "pos": [1.2e10, -3.4e10, 5e8], "at": now(), "gameTime": None},
-                "owner": bot, "code": squad_of(bot),
+                "owner": bot, "code": squad_of(bot), "friends": True, "fleets": [fleet["id"]],
             }
         await markers_changed()
     elif action == "help":
@@ -700,7 +698,7 @@ if __name__ == "__main__":
         web.delete("/v1/squads/{code}/members/me", leave), web.get("/cable", cable),
         web.get("/v1/enemies", list_enemies), web.put("/v1/enemies/{name}", put_enemy), web.delete("/v1/enemies/{name}", delete_enemy), web.post("/test/{action}", test),
         web.get("/v1/markers", list_markers), web.put("/v1/markers/{id}", put_marker), web.delete("/v1/markers/{id}", delete_marker),
-        web.put("/v1/markers/{id}/squad", share_marker), web.delete("/v1/markers/{id}/squad", share_marker),
+        web.put("/v1/markers/{id}/sharing", share_marker),
         web.get("/v1/missions/{slug}", game_mission), web.get("/v1/fleets/my", my_fleets), web.get("/v1/fleets/{slug}/contracts", fleet_contracts), web.get("/v1/beacons", list_beacons), web.post("/v1/beacons", send_beacon), web.put("/v1/beacons/{id}/close", close_beacon),
         web.post("/v1/beacons/{id}/response", respond_to_beacon), web.delete("/v1/beacons/{id}/response", withdraw_from_beacon),
         web.delete("/v1/beacons/{id}/helpers/{user}", decline_helper),

@@ -14,8 +14,8 @@
 //! The clipboard is only read in the moments after either, and only for that
 //! answer. Markers are kept in `<config>/markers.json`. They leave this computer in
 //! the codes the player copies and passes on, and to the connected Fleetyards
-//! account (markers/cloud.rs), which shows single ones to the squad if the player
-//! shares them.
+//! account (markers/cloud.rs), which shows single ones to the squad, friends or
+//! fleets the player shares them with.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -40,7 +40,7 @@ pub mod cloud;
 mod geo;
 mod reckon;
 
-use book::{Book, Change};
+use book::{Book, Change, Sharing};
 use chair::{Chair, Ship};
 pub use geo::Spot;
 use geo::Way;
@@ -101,7 +101,7 @@ struct Problem {
     at: chrono::DateTime<Utc>,
 }
 
-/// What the player is told about their ship's marker, or one the squad shares.
+/// What the player is told about their ship's marker, or one somebody shares.
 #[derive(Serialize, Clone)]
 struct Notice {
     /// Of the marker it is about.
@@ -244,14 +244,15 @@ fn change(app: &AppHandle, f: impl FnOnce(&mut Book) -> Result<(), String>) -> R
     Ok(status)
 }
 
-/// What Fleetyards lacks of a marker of the player's own; an error if it can't be shared.
-fn shareable(app: &AppHandle, id: &str) -> Result<Change, String> {
+/// What Fleetyards lacks of a marker of the player's own, and who sees it; an
+/// error if it can't be shared.
+fn shareable(app: &AppHandle, id: &str) -> Result<(Change, Sharing), String> {
     let _lock = FILE.lock().unwrap_or_else(|e| e.into_inner());
     let book = read(&file(app)?)?;
     match book.markers.iter().find(|m| m.id == id) {
         None => Err("This marker is gone.".into()),
         Some(m) if m.helper => Err("This is where somebody waits for you. Only they can share it.".into()),
-        Some(m) => Ok(m.change),
+        Some(m) => Ok((m.change, m.sharing.clone())),
     }
 }
 
@@ -767,7 +768,7 @@ pub fn markers_edit(app: AppHandle, id: String, name: String, note: String, kind
 pub fn markers_remove(app: AppHandle, id: String) -> Result<Status, String> {
     let mut shared = false;
     let status = change(&app, |book| {
-        shared = book.markers.iter().any(|m| m.id == id && m.squad);
+        shared = book.markers.iter().any(|m| m.id == id && !m.sharing.nobody());
         book.remove(&id);
         Ok(())
     })?;
@@ -777,16 +778,16 @@ pub fn markers_remove(app: AppHandle, id: String) -> Result<Status, String> {
     Ok(status)
 }
 
-/// Shares a marker with the squad the player is in, or stops that.
+/// Chooses who sees a marker.
 #[tauri::command]
-pub async fn markers_share(app: AppHandle, id: String, on: bool) -> Result<Status, String> {
-    cloud::share(&app, &id, on).await?;
+pub async fn markers_share(app: AppHandle, id: String, to: cloud::Audience) -> Result<Status, String> {
+    cloud::share(&app, &id, &to).await?;
     let status = status(&app)?;
     let _ = app.emit("markers", &status);
     Ok(status)
 }
 
-/// Saves a marker of the squad as one of the player's own.
+/// Saves somebody else's marker as one of the player's own.
 #[tauri::command(async)]
 pub fn markers_keep(app: AppHandle, id: String) -> Result<Status, String> {
     change(&app, |book| book.keep(&id))

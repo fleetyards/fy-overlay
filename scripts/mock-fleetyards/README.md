@@ -34,5 +34,5 @@ another profile, for a second player on the same computer.
   - `drop`: the connections break
   - `down`, `up`: the first bot goes down, and recovers
   - `beacon`: the first bot sends the mock fleet a beacon
-  - `marker`: the first bot shares a marker with the player's squad, or takes it back
+  - `marker`: the first bot shares a marker with the player's squad, friends and fleet, or takes it back
   - `help`: the last bot answers the player's beacon

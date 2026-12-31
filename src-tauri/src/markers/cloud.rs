@@ -1,5 +1,5 @@
 //! The markers on Fleetyards (docs/game-sync.md): the player's own, on every
-//! computer and on the website's star map, and those their squad shares.
+//! computer and on the website's star map, and those others share with them.
 //!
 //! The file stays what counts here: changes are marked until Fleetyards has them,
 //! then its markers replace the unmarked ones, as with the kill-on-sight list.
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tokio::sync::Notify;
 
-use super::book::{Answer, Book, Change, Marker, Theirs};
+use super::book::{Answer, Book, Change, Fleet, Marker, Sharing, Theirs};
 use super::geo::Spot;
 use crate::{auth, squad, sync};
 
@@ -66,7 +66,8 @@ struct Wire {
     ship: Option<String>,
     #[serde(default)]
     received: bool,
-    squad: bool,
+    #[serde(flatten)]
+    sharing: Sharing,
     position: Spot,
     user: Option<User>,
 }
@@ -84,16 +85,19 @@ impl From<Wire> for Marker {
             spot: w.position,
             change: Change::None,
             helper: false,
-            squad: w.squad,
+            sharing: w.sharing,
         }
     }
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Board {
     // One at a time: a newer Fleetyards may know places this overlay doesn't.
     markers: Vec<serde_json::Value>,
-    squad: Vec<serde_json::Value>,
+    shared: Vec<serde_json::Value>,
+    fleets: Vec<Fleet>,
+    friend_count: u32,
 }
 
 fn wires(list: Vec<serde_json::Value>) -> impl Iterator<Item = Wire> {
@@ -152,17 +156,32 @@ async fn exchange(base: &str, token: &str, book: &Book) -> Result<Answer, Proble
     }
     let res = send(token, http.get(format!("{base}/markers"))).await?;
     let board: Board = res.json().await.map_err(|e| Problem::Other(format!("unexpected answer from Fleetyards: {e}")))?;
-    let squad = wires(board.squad).filter_map(|mut w| Some(Theirs { from: w.user.take()?.username, marker: w.into() })).collect();
-    Ok(Answer { markers: wires(board.markers).map(Marker::from).collect(), squad, refused })
+    let theirs = wires(board.shared).filter_map(|mut w| Some(Theirs { from: w.user.take()?.username, marker: w.into() })).collect();
+    Ok(Answer { markers: wires(board.markers).map(Marker::from).collect(), theirs, fleets: board.fleets, friend_count: board.friend_count, refused })
 }
 
-/// Shares a marker with the squad the player is in, or stops that.
-async fn set_shared(base: &str, token: &str, id: &str, on: bool) -> Result<(), Problem> {
-    let url = format!("{base}/markers/{id}/squad");
-    let request = if on { http()?.put(url) } else { http()?.delete(url) };
-    let res = send(token, request).await?;
+/// Everybody who shall see a marker from now on.
+#[derive(Serialize, Deserialize, Default, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Audience {
+    squad: bool,
+    friends: bool,
+    fleet_ids: Vec<String>,
+}
+
+impl Audience {
+    /// Whether that is anybody who doesn't see it yet.
+    fn adds(&self, now: &Sharing) -> bool {
+        self.squad && !now.squad || self.friends && !now.friends || self.fleet_ids.iter().any(|id| !now.fleets.iter().any(|f| f.id == *id))
+    }
+}
+
+/// Returns whom the marker is shared with then.
+async fn set_sharing(base: &str, token: &str, id: &str, to: &Audience) -> Result<Sharing, Problem> {
+    let res = send(token, http()?.put(format!("{base}/markers/{id}/sharing")).json(to)).await?;
     if res.status().is_success() {
-        return Ok(());
+        let wire: Wire = res.json().await.map_err(|e| Problem::Other(format!("unexpected answer from Fleetyards: {e}")))?;
+        return Ok(wire.sharing);
     }
     #[derive(Deserialize)]
     struct Refusal {
@@ -181,22 +200,24 @@ pub struct Link {
     looked: Option<Instant>,
 }
 
-/// Whose markers were there at the last look, to tell which are new.
+/// What was there at the last look, to tell what is new.
 #[derive(Default)]
 struct Seen {
+    looked: bool,
     squad: Option<String>,
     ids: HashSet<String>,
 }
 
 impl Seen {
-    /// The markers to tell the player about. Not those a squad already had when
-    /// they joined, nor one that is shared a second time.
+    /// The markers to tell the player about: of the squad and friends, not of
+    /// fleets, which can have hundreds of members. Not those a squad already had when
+    /// the player joined, nor one that is shared a second time.
     fn news<'a>(&mut self, squad: Option<String>, markers: &'a [Theirs]) -> Vec<&'a Theirs> {
         let same = squad.is_some() && self.squad == squad;
-        if !same {
-            *self = Seen { squad, ids: HashSet::new() };
-        }
-        markers.iter().filter(|t| self.ids.insert(t.marker.id.clone()) && same).collect()
+        let looked = std::mem::replace(&mut self.looked, true);
+        self.squad = squad;
+        let told = |s: &Sharing| s.squad && same || s.friends;
+        markers.iter().filter(|t| self.ids.insert(t.marker.id.clone()) && looked && told(&t.marker.sharing)).collect()
     }
 }
 
@@ -276,13 +297,13 @@ async fn sync_once(app: &AppHandle) -> Result<Vec<String>, Problem> {
 
 fn tell(app: &AppHandle, code: Option<String>, book: &Book) {
     let Some(shared) = SHARED.get() else { return };
-    let news: Vec<Theirs> = shared.seen.lock().unwrap_or_else(|e| e.into_inner()).news(code, &book.squad).into_iter().cloned().collect();
+    let news: Vec<Theirs> = shared.seen.lock().unwrap_or_else(|e| e.into_inner()).news(code, &book.theirs).into_iter().cloned().collect();
     let Some(first) = news.first() else { return };
     let (title, text) = if news.len() == 1 {
         let near = first.marker.near.clone().filter(|n| *n != first.marker.name);
         (format!("{} shared a marker", first.from), [Some(first.marker.name.clone()), near].into_iter().flatten().collect::<Vec<_>>().join(" · "))
     } else {
-        (format!("Your squad shared {} markers", news.len()), news.iter().take(3).map(|t| t.marker.name.as_str()).collect::<Vec<_>>().join(", "))
+        (format!("{} markers were shared with you", news.len()), news.iter().take(3).map(|t| t.marker.name.as_str()).collect::<Vec<_>>().join(", "))
     };
     let (app, kind) = (app.clone(), first.marker.kind.clone());
     // Can wait for the desktop.
@@ -304,10 +325,10 @@ async fn run(app: AppHandle) {
             Err(Problem::Expired) => ("error", Some("Fleetyards refused the login.".into())),
             Err(Problem::Other(m)) => ("error", Some(m.clone())),
         };
-        // Offline, the squad's markers stay: one of them may be guided to.
+        // Offline, the markers of others stay: one of them may be guided to.
         if !matches!(state, "synced" | "error") {
             let gone = super::update(&app, |book| {
-                book.set_squad(Vec::new());
+                book.set_theirs(Vec::new());
                 Ok(())
             });
             if let Err(e) = gone {
@@ -348,41 +369,42 @@ pub fn start(app: &AppHandle) {
     tauri::async_runtime::spawn(run(app.clone()));
 }
 
-/// Shares a marker, or stops that, which also works with the sync switched off.
-pub async fn share(app: &AppHandle, id: &str, on: bool) -> Result<(), String> {
-    if on {
-        super::shareable(app, id)?;
+/// Chooses who sees a marker. Nobody new can with the sync switched off, but
+/// taking it back always works.
+pub async fn share(app: &AppHandle, id: &str, to: &Audience) -> Result<(), String> {
+    if to.adds(&super::shareable(app, id)?.1) {
         // Fleetyards has to have it first, as it is now.
         sync_once(app).await.map_err(Problem::text)?;
-        if super::shareable(app, id)? != Change::None {
+        if super::shareable(app, id)?.0 != Change::None {
             return Err("Fleetyards doesn't have this marker's latest changes yet. Try again.".into());
         }
     }
-    unless_expired(app, id, on).await.map_err(Problem::text)?;
+    let sharing = unless_expired(app, id, to).await.map_err(Problem::text)?;
     super::update(app, |book| {
-        book.set_shared(id, on);
+        book.set_sharing(id, sharing);
         Ok(())
     })?;
     wake();
     Ok(())
 }
 
-async fn unless_expired(app: &AppHandle, id: &str, on: bool) -> Result<(), Problem> {
+async fn unless_expired(app: &AppHandle, id: &str, to: &Audience) -> Result<Sharing, Problem> {
     let base = auth::api_base();
-    match set_shared(&base, &token(app, false).await?.access, id, on).await {
-        Err(Problem::Expired) => set_shared(&base, &token(app, true).await?.access, id, on).await,
+    match set_sharing(&base, &token(app, false).await?.access, id, to).await {
+        Err(Problem::Expired) => set_sharing(&base, &token(app, true).await?.access, id, to).await,
         result => result,
     }
 }
 
 /// A shared marker was removed here. With the sync on, Fleetyards hears of that
-/// anyway; without, the squad at least doesn't keep it.
+/// anyway; without, the others at least don't keep it.
 pub async fn forget(app: &AppHandle, id: &str) {
     if sync::markers_enabled(app).await {
         return;
     }
-    if let Err(e) = unless_expired(app, id, false).await {
-        eprintln!("[markers] {id} may still be shared: {e:?}");
+    match unless_expired(app, id, &Audience::default()).await {
+        Ok(_) | Err(Problem::Unavailable) => {}
+        Err(e) => eprintln!("[markers] {id} may still be shared: {e:?}"),
     }
 }
 
@@ -392,7 +414,7 @@ mod tests {
 
     fn wire(id: &str, extra: serde_json::Value) -> serde_json::Value {
         let mut json = serde_json::json!({
-            "id": id, "name": "Loot cave", "note": "two boxes", "kind": "cave", "near": null, "ship": null, "received": false, "squad": true,
+            "id": id, "name": "Loot cave", "note": "two boxes", "kind": "cave", "near": null, "ship": null, "received": false, "squad": true, "friends": false, "fleets": [],
             "position": { "system": "nyx", "body": null, "at": "2026-12-30T12:00:00.123Z", "gameTime": null, "pos": [1.0, 2.0, 3.0] },
             "location": null, "path": []
         });
@@ -425,6 +447,29 @@ mod tests {
         assert!(seen.news(Some("BBBB".into()), &[theirs("other")]).is_empty());
     }
 
+    #[test]
+    fn tells_of_friends_markers_but_not_of_a_fleets() {
+        let shared = |id: &str, friends: bool| {
+            let mut t = theirs(id);
+            t.marker.sharing = Sharing { friends, fleets: vec![Fleet { id: "f".into(), name: "Fleet".into() }], ..Default::default() };
+            t
+        };
+        let mut seen = Seen::default();
+        assert!(seen.news(None, &[shared("old", true)]).is_empty());
+        let now = [shared("old", true), shared("friend", true), shared("fleet", false)];
+        assert_eq!(seen.news(None, &now).iter().map(|t| t.marker.id.as_str()).collect::<Vec<_>>(), ["friend"]);
+        assert!(seen.news(None, &now).is_empty());
+    }
+
+    #[test]
+    fn knows_when_somebody_new_would_see_it() {
+        let now = Sharing { friends: true, fleets: vec![Fleet { id: "f".into(), name: "Fleet".into() }], ..Default::default() };
+        let to = |squad, friends, fleets: &[&str]| Audience { squad, friends, fleet_ids: fleets.iter().map(|f| f.to_string()).collect() };
+        assert!(!to(false, false, &[]).adds(&now) && !to(false, true, &["f"]).adds(&now));
+        assert!(to(true, true, &["f"]).adds(&now) && to(false, false, &["g"]).adds(&now));
+        assert!(to(false, true, &[]).adds(&Sharing::default()));
+    }
+
     /// Against a running Fleetyards or the mock, with no markers, as a player in a squad:
     /// `FY_TEST_API=http://…/v1 FY_TEST_TOKEN=… cargo test cloud -- --ignored`
     #[tokio::test]
@@ -454,13 +499,18 @@ mod tests {
         assert_eq!((other.markers.len(), other.markers[0].id.as_str(), other.markers[0].near.as_deref()), (1, id.as_str(), Some("Levski · Nyx I")));
         assert!(other.markers[0].spot.same(&spot) && book.markers[0].spot == spot);
 
-        set_shared(&base, &token, &id, true).await.unwrap();
+        let squad = Audience { squad: true, ..Default::default() };
+        assert!(set_sharing(&base, &token, &id, &squad).await.unwrap().squad);
         book.edit(&id, "Loot cave", "two boxes", "cave").unwrap();
         book = step(book).await;
         other = step(other).await;
-        assert_eq!((other.markers[0].name.as_str(), other.markers[0].squad), ("Loot cave", true));
-        set_shared(&base, &token, &id, false).await.unwrap();
-        assert_eq!(set_shared(&base, &token, &uuid::Uuid::new_v4().to_string(), true).await, Err(Problem::Unavailable));
+        assert_eq!((other.markers[0].name.as_str(), other.markers[0].sharing.squad), ("Loot cave", true));
+        // As a member of a fleet, and with a friend.
+        assert!(!other.fleets.is_empty() && other.friend_count > 0);
+        let rest = Audience { friends: true, fleet_ids: vec![other.fleets[0].id.clone()], ..Default::default() };
+        assert_eq!(set_sharing(&base, &token, &id, &rest).await, Ok(Sharing { squad: false, friends: true, fleets: vec![other.fleets[0].clone()] }));
+        assert!(set_sharing(&base, &token, &id, &Audience::default()).await.unwrap().nobody());
+        assert_eq!(set_sharing(&base, &token, &uuid::Uuid::new_v4().to_string(), &squad).await, Err(Problem::Unavailable));
 
         book.remove(&id);
         step(book).await;

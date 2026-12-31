@@ -13,7 +13,7 @@ import logo from "./assets/logo.png";
 import { kindOf as beaconKind, placeName, useBeacons, type Beacon } from "./lib/beacons";
 import { OTHER_PLACE_GLYPH, PLACE_GLYPHS } from "./lib/glyphs";
 import { popOut, useEvent, useLive } from "./lib/live";
-import { distance, kindOf, useMarkers, type Marker } from "./lib/markers";
+import { distance, FEW, kindOf, nearestFirst, useMarkers, type Marker } from "./lib/markers";
 import { memberView, type SquadStatus } from "./lib/squad";
 import { along, buildStarmap, findPlace, gap, kindTitle, locate, SYSTEMS, systemOf, type ApiPlace, type Here, type Item, type Starmap, type Vec3 } from "./lib/starmap";
 
@@ -31,9 +31,13 @@ const problem = ref<string | null>(null);
 const live = useLive<Here>("map", "map-here", "map_here");
 const here = computed<Here>(() => live.value ?? { connected: false, path: [], jump: null });
 const squad = shallowRef<SquadStatus | null>(null);
-const { status: marks, markers, squad: squadMarkers, error, guide } = useMarkers();
-// Theirs in the squad's colour.
-const allMarkers = computed(() => [...markers.value.map((m) => ({ ...m, from: null })), ...squadMarkers.value]);
+const { status: marks, markers, theirs, error, guide } = useMarkers();
+// Those of others in the squad's colour.
+// The one guided to comes first, as only so many fit at a place.
+const allMarkers = computed(() => {
+  const all = [...markers.value.map((m) => ({ ...m, from: null })), ...nearestFirst(theirs.value)];
+  return all.sort((a, b) => Number(b.id === marks.value?.guiding) - Number(a.id === marks.value?.guiding));
+});
 const { status: beaconStatus, error: beaconError, busy, respond } = useBeacons();
 const follow = ref(localStorage.getItem("map-follow") !== "0");
 const onTop = ref(false);
@@ -167,7 +171,7 @@ const pins = computed<Pin[]>(() => {
     list.push({ id: `squad:${item.id}`, pos: item.pos, label: names.length > 3 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", "), icon: faUsers, color: BLUE });
   for (const m of allMarkers.value) {
     const at = markerAt(m);
-    if (at) list.push({ id: `marker:${m.id}`, pos: at.pos, label: m.name, icon: kindOf(m.kind).icon, color: m.from ? BLUE : GOLD, faint: !at.exact });
+    if (at) list.push({ id: `marker:${m.id}`, pos: at.pos, label: m.name, icon: kindOf(m.kind).icon, color: m.from ? BLUE : GOLD, faint: !at.exact, crowd: true });
   }
   for (const b of beacons.value) if (b.item) list.push({ id: `beacon:${b.item.id}:${b.id}`, pos: b.item.pos, label: `${b.user.username} ${beaconKind(b.kind).needs}`, icon: beaconKind(b.kind).icon, color: ORANGE });
   return list;
@@ -182,7 +186,10 @@ const lines = computed<Line[]>(() => {
   return list;
 });
 
-const mine = computed(() => allMarkers.value.filter((m) => m.spot.system === system.value));
+const inSystem = computed(() => allMarkers.value.filter((m) => m.spot.system === system.value));
+const everything = ref(false);
+/** The player's own, and a few of the others. */
+const listed = computed(() => (everything.value ? inSystem.value : inSystem.value.filter((m, i, all) => !m.from || all.slice(0, i).filter((x) => x.from).length < FEW)));
 function goToPin(id: string) {
   const [kind, key] = id.split(/:(.*)/s);
   if (kind === "marker") {
@@ -312,9 +319,9 @@ onUnmounted(() => {
           </button>
         </section>
 
-        <section v-if="mine.length" class="card">
+        <section v-if="inSystem.length" class="card">
           <h2>Markers</h2>
-          <div v-for="m in mine" :key="m.id" class="line line--marker">
+          <div v-for="m in listed" :key="m.id" class="line line--marker">
             <button class="line" @click="goToMarker(m)">
               <span><FaIcon :icon="kindOf(m.kind).icon" :class="m.from ? 'blue' : 'gold'" /> {{ m.name }}</span><small v-if="m.from || (m.near && m.near !== m.name)">{{ [m.from && `from ${m.from}`, m.near !== m.name && m.near].filter(Boolean).join(" · ") }}</small>
             </button>
@@ -322,6 +329,7 @@ onUnmounted(() => {
               <FaIcon :icon="faLocationDot" />
             </button>
           </div>
+          <button v-if="listed.length < inSystem.length || everything" class="btn btn--xs" :aria-expanded="everything" @click="everything = !everything">{{ everything ? "Show fewer" : `Show all ${inSystem.length}` }}</button>
           <p v-if="error" class="warn" role="alert">{{ error }}</p>
         </section>
       </aside>

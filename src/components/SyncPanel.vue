@@ -143,7 +143,7 @@ const blueprintSync = computed(() => {
     />
     <SettingRow
       title="Markers"
-      hint="Keeps your saved places with their exact position in your Fleetyards account: on every computer, and on the website's star map. Only you see them, and your squad those you share with it."
+      hint="Keeps your saved places with their exact position in your Fleetyards account: on every computer, and on the website's star map. Only you see them, and those you share one with: your squad, friends or fleets."
       :on="status.settings.markers"
       :disabled="busy"
       @change="setToggle('markers', $event)"

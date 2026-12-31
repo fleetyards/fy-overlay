@@ -1,4 +1,4 @@
-//! The saved markers, those the squad shares, and the codes to share one.
+//! The saved markers, those others share, and the codes to share one.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::{DateTime, Utc};
@@ -53,12 +53,34 @@ pub struct Marker {
     /// the player's to keep or pass on: it never leaves this computer.
     #[serde(default)]
     pub helper: bool,
-    /// Shared with the squad the player is in.
-    #[serde(default)]
-    pub squad: bool,
+    #[serde(flatten)]
+    pub sharing: Sharing,
 }
 
-/// A marker somebody else in the squad shares.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Fleet {
+    pub id: String,
+    pub name: String,
+}
+
+/// Whom a marker is shared with on Fleetyards. Of somebody else's, only those the
+/// player is one of.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(default)]
+pub struct Sharing {
+    /// The squad the player is in.
+    pub squad: bool,
+    pub friends: bool,
+    pub fleets: Vec<Fleet>,
+}
+
+impl Sharing {
+    pub fn nobody(&self) -> bool {
+        *self == Sharing::default()
+    }
+}
+
+/// A marker somebody else shares.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Theirs {
     /// Their name on Fleetyards.
@@ -70,7 +92,9 @@ pub struct Theirs {
 /// What Fleetyards has.
 pub struct Answer {
     pub markers: Vec<Marker>,
-    pub squad: Vec<Theirs>,
+    pub theirs: Vec<Theirs>,
+    pub fleets: Vec<Fleet>,
+    pub friend_count: u32,
     /// The ids of those it didn't take, e.g. because there are too many.
     pub refused: Vec<String>,
 }
@@ -85,8 +109,12 @@ pub struct Book {
     /// A ship's marker moves by itself when the player gets up from the pilot seat.
     #[serde(rename = "autoShip")]
     pub auto_ship: bool,
-    /// What the others in the squad share, as of the last look.
-    pub squad: Vec<Theirs>,
+    /// What others share with the player, as of the last look.
+    pub theirs: Vec<Theirs>,
+    /// The fleets the player can share with, and how many friends they have.
+    pub fleets: Vec<Fleet>,
+    #[serde(rename = "friendCount")]
+    pub friend_count: u32,
     /// The Fleetyards account the unmarked markers come from.
     pub account: Option<String>,
     /// The ids Fleetyards still has to remove.
@@ -128,7 +156,7 @@ impl Book {
         let near = clean_near(near);
         let place = near.clone().or_else(|| spot.body.as_deref().and_then(geo::body).map(|b| b.name.to_string()));
         let name = place.unwrap_or_else(|| "Marker in space".into());
-        self.insert(Marker { id: new_id(), name, note: String::new(), kind: kind(""), near, shared: false, ship: None, spot, change: Change::Added, helper: false, squad: false })
+        self.insert(Marker { id: new_id(), name, note: String::new(), kind: kind(""), near, shared: false, ship: None, spot, change: Change::Added, helper: false, sharing: Sharing::default() })
     }
 
     /// The marker of the player's ship of this class.
@@ -148,7 +176,7 @@ impl Book {
         }
         let name = Some(clean(&ship.name, MAX_NAME)).filter(|n| !n.is_empty()).unwrap_or_else(|| "My ship".into());
         let id = new_id();
-        self.insert(Marker { id, name, note: String::new(), kind: "ship".into(), near, shared: false, ship: Some(ship.class_name.clone()), spot, change: Change::Added, helper: false, squad: false })?;
+        self.insert(Marker { id, name, note: String::new(), kind: "ship".into(), near, shared: false, ship: Some(ship.class_name.clone()), spot, change: Change::Added, helper: false, sharing: Sharing::default() })?;
         Ok(false)
     }
 
@@ -160,7 +188,7 @@ impl Book {
         let id = new_id();
         let name = Some(clean(name, MAX_NAME)).filter(|n| !n.is_empty()).unwrap_or_else(|| "Beacon".into());
         let near = clean_near(near);
-        self.insert(Marker { id: id.clone(), name, note: clean(note, MAX_NOTE), kind: "meeting".into(), near, shared: true, ship: None, spot, change: Change::Added, helper: true, squad: false })?;
+        self.insert(Marker { id: id.clone(), name, note: clean(note, MAX_NOTE), kind: "meeting".into(), near, shared: true, ship: None, spot, change: Change::Added, helper: true, sharing: Sharing::default() })?;
         Ok(id)
     }
 
@@ -194,9 +222,9 @@ impl Book {
         Ok(())
     }
 
-    /// The player's own and the squad's.
+    /// The player's own and those of others.
     fn all(&self) -> impl Iterator<Item = &Marker> {
-        self.markers.iter().chain(self.squad.iter().map(|t| &t.marker))
+        self.markers.iter().chain(self.theirs.iter().map(|t| &t.marker))
     }
 
     pub fn target(&self) -> Option<&Marker> {
@@ -211,10 +239,10 @@ impl Book {
         self.insert_new(decode(code, now)?)
     }
 
-    /// Saves a marker of the squad as one of the player's own.
+    /// Saves somebody else's marker as one of the player's own.
     pub fn keep(&mut self, id: &str) -> Result<(), String> {
-        let marker = self.squad.iter().find(|t| t.marker.id == id).map(|t| t.marker.clone()).ok_or("This marker is gone.")?;
-        self.insert_new(Marker { id: new_id(), shared: true, ship: None, change: Change::Added, helper: false, squad: false, ..marker })
+        let marker = self.theirs.iter().find(|t| t.marker.id == id).map(|t| t.marker.clone()).ok_or("This marker is gone.")?;
+        self.insert_new(Marker { id: new_id(), shared: true, ship: None, change: Change::Added, helper: false, sharing: Sharing::default(), ..marker })
     }
 
     fn insert_new(&mut self, marker: Marker) -> Result<(), String> {
@@ -235,9 +263,9 @@ impl Book {
         self.removed.len() + self.unsent().count()
     }
 
-    pub fn set_shared(&mut self, id: &str, on: bool) {
+    pub fn set_sharing(&mut self, id: &str, sharing: Sharing) {
         if let Ok(m) = self.find(id) {
-            m.squad = on;
+            m.sharing = sharing;
         }
     }
 
@@ -246,8 +274,8 @@ impl Book {
         self.markers.iter_mut().filter(|m| ids.contains(&m.id)).for_each(|m| m.helper = true);
     }
 
-    pub fn set_squad(&mut self, squad: Vec<Theirs>) {
-        self.squad = squad;
+    pub fn set_theirs(&mut self, theirs: Vec<Theirs>) {
+        self.theirs = theirs;
         if self.target().is_none() {
             self.guiding = None;
         }
@@ -261,17 +289,19 @@ impl Book {
         }
         self.account = Some(account.into());
         self.markers.retain(|m| m.change == Change::Added || m.helper);
-        self.markers.iter_mut().for_each(|m| m.squad = false);
+        self.markers.iter_mut().for_each(|m| m.sharing = Sharing::default());
         self.removed.clear();
-        self.set_squad(Vec::new());
+        (self.fleets, self.friend_count) = (Vec::new(), 0);
+        self.set_theirs(Vec::new());
     }
 
     /// Takes over Fleetyards' answer to `sent`. Changes made since then stay marked.
     pub fn merge(&mut self, sent: &Book, answer: Answer, now: DateTime<Utc>) {
         self.removed.retain(|r| !sent.removed.contains(r));
+        (self.fleets, self.friend_count) = (answer.fleets, answer.friend_count);
         for old in sent.unsent().filter(|m| !answer.refused.contains(&m.id)) {
             if let Ok(m) = self.find(&old.id) {
-                let as_sent = Marker { squad: old.squad, ..m.clone() } == *old;
+                let as_sent = Marker { sharing: old.sharing.clone(), ..m.clone() } == *old;
                 m.change = if as_sent { Change::None } else { Change::Edited };
             }
         }
@@ -287,7 +317,7 @@ impl Book {
                 }
                 _ if m.change == Change::None && !m.helper => {}
                 there => {
-                    m.squad = there.is_some_and(|t| t.squad);
+                    m.sharing = there.map(|t| t.sharing).unwrap_or_default();
                     markers.push(m);
                 }
             }
@@ -296,9 +326,9 @@ impl Book {
         self.markers = theirs;
         self.one_per_ship();
         // Nothing in somebody else's marker is trusted.
-        let squad = answer.squad.into_iter().filter(|t| exists(&t.marker.spot, now));
-        self.set_squad(
-            squad
+        let theirs = answer.theirs.into_iter().filter(|t| exists(&t.marker.spot, now));
+        self.set_theirs(
+            theirs
                 .map(|Theirs { from, marker: m }| Theirs {
                     from: clean(&from, MAX_NAME),
                     marker: Marker { name: clean(&m.name, MAX_NAME), note: clean(&m.note, MAX_NOTE), kind: kind(&m.kind), near: clean_near(m.near.clone()), ship: None, ..m },
@@ -371,7 +401,7 @@ fn decode(text: &str, now: DateTime<Utc>) -> Result<Marker, String> {
     }
     let name = Some(clean(&name, MAX_NAME)).filter(|n| !n.is_empty()).unwrap_or_else(|| "Marker".into());
     let near = clean_near(near);
-    Ok(Marker { id: new_id(), name, note: clean(&note, MAX_NOTE), kind: kind(&k), near, shared: true, ship: None, spot, change: Change::Added, helper: false, squad: false })
+    Ok(Marker { id: new_id(), name, note: clean(&note, MAX_NOTE), kind: kind(&k), near, shared: true, ship: None, spot, change: Change::Added, helper: false, sharing: Sharing::default() })
 }
 
 #[cfg(test)]
@@ -440,7 +470,7 @@ mod tests {
         let (book, _) = book();
         let mut json = serde_json::to_value(&book).unwrap();
         json.as_object_mut().unwrap().remove("autoShip").unwrap();
-        for key in ["ship", "change", "helper", "squad"] {
+        for key in ["ship", "change", "helper", "squad", "friends", "fleets"] {
             json["markers"][0].as_object_mut().unwrap().remove(key).unwrap();
         }
         assert_eq!(serde_json::from_value::<Book>(json).unwrap(), book);
@@ -507,7 +537,7 @@ mod tests {
     /// What Fleetyards answers when it has these.
     fn answer(markers: &[Marker]) -> Answer {
         let markers = markers.iter().map(|m| Marker { change: Change::None, ..m.clone() }).collect();
-        Answer { markers, squad: Vec::new(), refused: Vec::new() }
+        Answer { markers, theirs: Vec::new(), fleets: Vec::new(), friend_count: 0, refused: Vec::new() }
     }
 
     fn named(name: &str) -> Marker {
@@ -544,10 +574,11 @@ mod tests {
         let mut book = Book { markers: vec![named("Mine"), gone, known.clone()], ..Default::default() };
         let sent = book.clone();
         // To the millisecond only: here it stays as it was, for the HUD.
-        let there = Marker { spot: Spot { at: known.spot.at + chrono::Duration::microseconds(400), ..spot() }, name: "Renamed".into(), squad: true, ..known.clone() };
+        let sharing = Sharing { friends: true, fleets: vec![Fleet { id: "f".into(), name: "Fleet".into() }], ..Default::default() };
+        let there = Marker { spot: Spot { at: known.spot.at + chrono::Duration::microseconds(400), ..spot() }, name: "Renamed".into(), sharing: sharing.clone(), ..known.clone() };
         book.merge(&sent, answer(&[named("Theirs"), there, sent.markers[0].clone()]), now());
         assert_eq!((names(&book), book.waiting()), (vec!["Theirs", "Mine", "Renamed"], 0));
-        assert_eq!((&book.markers[2].spot, book.markers[2].squad), (&known.spot, true));
+        assert_eq!((&book.markers[2].spot, &book.markers[2].sharing), (&known.spot, &sharing));
     }
 
     #[test]
@@ -594,23 +625,23 @@ mod tests {
     }
 
     #[test]
-    fn the_squads_markers_can_be_guided_to_and_kept() {
+    fn markers_of_others_can_be_guided_to_and_kept() {
         let mut book = Book::default();
-        let theirs = Theirs { from: "Al".into(), marker: Marker { ship: Some("X".into()), kind: "nonsense".into(), ..named("Ambush") } };
+        let theirs = Theirs { from: "Al".into(), marker: Marker { ship: Some("X".into()), kind: "nonsense".into(), sharing: Sharing { squad: true, ..Default::default() }, ..named("Ambush") } };
         let nowhere = Theirs { from: "Al".into(), marker: Marker { spot: Spot { system: "terra".into(), ..spot() }, ..named("Nowhere") } };
         let id = theirs.marker.id.clone();
-        book.merge(&Book::default(), Answer { squad: vec![theirs, nowhere], ..answer(&[]) }, now());
-        assert_eq!((book.squad.len(), book.squad[0].marker.kind.as_str(), &book.squad[0].marker.ship), (1, "spot", &None));
+        book.merge(&Book::default(), Answer { theirs: vec![theirs, nowhere], ..answer(&[]) }, now());
+        assert_eq!((book.theirs.len(), book.theirs[0].marker.kind.as_str(), &book.theirs[0].marker.ship), (1, "spot", &None));
         book.guide(Some(id.clone())).unwrap();
         assert_eq!(book.target().unwrap().name, "Ambush");
         assert!(book.edit(&id, "Mine now", "", "spot").is_err());
 
         book.keep(&id).unwrap();
         assert!(book.keep(&id).is_err());
-        assert!(book.markers[0].id != id && book.markers[0].shared && !book.markers[0].squad && book.waiting() == 1);
+        assert!(book.markers[0].id != id && book.markers[0].shared && book.markers[0].sharing.nobody() && book.waiting() == 1);
 
         // They stop sharing it, or the squad ends.
-        book.set_squad(Vec::new());
+        book.set_theirs(Vec::new());
         assert_eq!((book.guiding.as_ref(), names(&book)), (None, vec!["Ambush"]));
     }
 }

@@ -5,7 +5,7 @@
 // Everything is measured from the point the camera looks at, in plain numbers,
 // so an outpost next to a planet far from its star doesn't shake.
 import { onMounted, onUnmounted, useTemplateRef, watch } from "vue";
-import type { IconDefinition } from "@fortawesome/free-solid-svg-icons";
+import { faLocationDot, type IconDefinition } from "@fortawesome/free-solid-svg-icons";
 import { gap, sub, visibility, type Item, type Starmap, type Vec3 } from "../lib/starmap";
 
 export interface Pin {
@@ -16,6 +16,8 @@ export interface Pin {
   color: string;
   /** Tells an estimated or old position from a certain one. */
   faint?: boolean;
+  /** One of possibly many at a place: only the first few are drawn there. */
+  crowd?: boolean;
 }
 export interface Line {
   from: Vec3;
@@ -279,7 +281,17 @@ function glyph(ctx: CanvasRenderingContext2D, icon: IconDefinition, x: number, y
   ctx.restore();
 }
 
+const CROWD = 4;
 const short = (s: string) => (s.length > 26 ? `${s.slice(0, 25).trimEnd()}…` : s);
+
+/** The first few of a crowd, and how many more there are. */
+function fewer(pins: Pin[]): Pin[] {
+  const crowd = pins.filter((p) => p.crowd);
+  if (crowd.length <= CROWD + 1) return pins;
+  const hidden = new Set(crowd.slice(CROWD));
+  const [first] = hidden;
+  return [...pins.filter((p) => !hidden.has(p)), { ...first, label: `${hidden.size} more`, icon: faLocationDot, color: "#9aa3aa", faint: true }];
+}
 
 /** Pins at one spot, or too close, stand over each other. */
 function drawPins(ctx: CanvasRenderingContext2D, project: (p: Vec3) => { x: number; y: number; z: number }, nearest: number, boxes: [number, number, number, number][]) {
@@ -292,7 +304,8 @@ function drawPins(ctx: CanvasRenderingContext2D, project: (p: Vec3) => { x: numb
     else stacks.push({ x: p.x, y: p.y, pins: [pin] });
   }
   ctx.font = `600 12px ${FONT}`;
-  for (const { x, y, pins } of stacks) {
+  for (const { x, y, pins: all } of stacks) {
+    const pins = fewer(all);
     let top = y - 42;
     for (const pin of pins) {
       const label = short(pin.label);
