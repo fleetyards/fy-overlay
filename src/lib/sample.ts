@@ -1,3 +1,4 @@
+import { ALL_ACTIONS } from "./shipActions";
 // Made-up data for the dashboard while it is being customized, so every panel
 // can be seen and placed without the game.
 import type { FleetContracts } from "./contracts";
@@ -96,6 +97,7 @@ export function sampleSnapshot(scene: Scene, own: { ship?: string; outfit?: Outf
   return {
     status: { state: "connected", detail: null, port: null, gameVersion: null, channel: null, ship: null },
     jump: null,
+    actions: ALL_ACTIONS,
     sections: {
       ...(ship && {
         vehicle: { state: vehicle(own.ship ?? "ANVL_Carrack", scene === "route") },

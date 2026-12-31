@@ -37,6 +37,11 @@ revived, dead, respawn, then low oxygen. While you're seated, hull and shields
 take damage too, and the hit light blinks. A death ends the flight session, so leave it out when testing
 sessions.
 
+The buttons on the dashboard's **Ship** panel work with the mock, which changes the state at once.
+`--no-actions` refuses them, like the game does with Game Telemetry Actions off. For
+the ignored test `actions::tests::switches_the_mock`, run it with `--loop --port 2977`, and a second one with
+`--loop --port 2978 --no-actions`. Both need a recording that starts in a ship.
+
 Replay at `--speed 1` when testing sessions: the overlay times sessions by the
 clock and drops any shorter than 60 s. When the recording ends, the mock sends
 `GAME_STATE_FRONT_END`, which ends the session. `--loop` replays it forever instead.

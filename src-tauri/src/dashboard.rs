@@ -41,6 +41,8 @@ pub struct Snapshot {
     missions: Vec<crate::missions::Mission>,
     /// What the player wears, from the log too.
     outfit: Vec<crate::outfit::Piece>,
+    /// What the game lets the overlay switch, see [`crate::actions`].
+    actions: Vec<String>,
 }
 
 /// Kept in `dashboard.json`.
@@ -97,6 +99,7 @@ impl State {
         if status.state != "connected" {
             self.snap.sections.clear();
             self.snap.jump = None;
+            self.snap.actions.clear();
         }
         self.snap.status = status.clone();
         self.dirty = true;
@@ -207,6 +210,14 @@ pub fn status(status: &TelemetryStatus) {
                 eprintln!("[dashboard] {e}");
             }
         }
+    });
+}
+
+/// Known before the status says "connected".
+pub fn actions(list: Vec<String>) {
+    with(|s| {
+        s.snap.actions = list;
+        s.dirty = true;
     });
 }
 

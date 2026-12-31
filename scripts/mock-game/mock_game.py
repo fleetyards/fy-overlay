@@ -162,9 +162,52 @@ def combat(fr, t, prev_t):
     return fr
 
 
+def deployed(on):
+    return "VEHICLE_COMPONENT_DEPLOYMENT_STATE_" + ("DEPLOYED" if on else "RETRACTED")
+
+
+def assist(on):
+    return {"enabled": True, "active": on}
+
+
+# What each action changes in the vehicle's state, at once.
+ACTIONS = {
+    "v_deploy_landing_system": ("flight.state.gear", deployed(True)),
+    "v_retract_landing_system": ("flight.state.gear", deployed(False)),
+    "v_open_all_doors": ("doors.open_state", "DOOR_OPEN_STATE_OPENED"),
+    "v_close_all_doors": ("doors.open_state", "DOOR_OPEN_STATE_CLOSED"),
+    "v_unlock_all_doors": ("doors.lock_state", "DOOR_LOCK_STATE_UNLOCKED"),
+    "v_lights_on": ("lights_enabled", True),
+    "v_lights_off": ("lights_enabled", False),
+    "v_vtol_on": ("flight.state.vtol", deployed(True)),
+    "v_vtol_off": ("flight.state.vtol", deployed(False)),
+    "v_ifcs_vector_decoupling_on": ("flight.settings.ifcs_coupled", assist(False)),
+    "v_ifcs_vector_decoupling_off": ("flight.settings.ifcs_coupled", assist(True)),
+    "v_ifcs_gsafe_on": ("flight.settings.ifcs_g_safe", assist(True)),
+    "v_ifcs_gsafe_off": ("flight.settings.ifcs_g_safe", assist(False)),
+    "v_ifcs_speed_limiter_on": ("flight.settings.ifcs_speed_limiter", assist(True)),
+    "v_ifcs_speed_limiter_off": ("flight.settings.ifcs_speed_limiter", assist(False)),
+}
+
+
+def switch(fr, switched):
+    """The frame with what the overlay switched."""
+    if not switched or "vehicle" not in fr:
+        return fr
+    fr = json.loads(json.dumps(fr))
+    for path, value in list(switched.items()):
+        *parents, key = path.split(".")
+        at = fr["vehicle"].setdefault("state", {})
+        for p in parents:
+            at = at.setdefault(p, {})
+        at[key] = value
+    return fr
+
+
 class Service:
-    def __init__(self, frames, speed, loop, combat=False):
-        self.frames, self.speed, self.loop, self.combat = frames, speed, loop, combat
+    def __init__(self, frames, speed, loop, combat=False, actions=True):
+        self.frames, self.speed, self.loop, self.combat, self.actions = frames, speed, loop, combat, actions
+        self.switched = {}
         self.Resp = M("TelemetryStreamResponse")
 
     def stream(self, request, context):
@@ -179,6 +222,7 @@ class Service:
                 if self.combat:
                     t = seq / 16 % COMBAT_CYCLE
                     fr = combat(fr, t, (seq - 1) / 16 % COMBAT_CYCLE if seq > 1 else -1)
+                fr = switch(fr, self.switched)
                 fr = dict(fr, header={"sequence": seq, "game_time_unix_ms": int(time.time() * 1000)})
                 yield json_format.ParseDict(fr, self.Resp(), ignore_unknown_fields=True)
                 time.sleep(interval)
@@ -191,14 +235,19 @@ class Service:
         print("client disconnected", flush=True)
 
     def list_actions(self, request, context):
-        return json_format.ParseDict({"actions": [
-            {"action_name": "v_lights_toggle", "category": "spaceship_general", "holdable": False},
-            {"action_name": "v_toggle_landing_system", "category": "spaceship_movement", "holdable": False},
-        ]}, M("ListTriggerableActionsResponse")())
+        return json_format.ParseDict({"actions": [{"action_name": n, "category": "mock"} for n in ACTIONS]},
+                                     M("ListTriggerableActionsResponse")())
 
     def trigger(self, request, context):
-        return json_format.ParseDict({"status": "TRIGGER_GAME_ACTION_STATUS_FILTERED", "message": "mock: read only"},
-                                     M("TriggerGameActionResponse")())
+        name = request.action_name
+        if not self.actions:
+            context.abort(grpc.StatusCode.PERMISSION_DENIED, "trigger_actions_enabled=0")
+        if name in ACTIONS:
+            path, value = ACTIONS[name]
+            self.switched[path] = value
+        print(f"action {name}", flush=True)
+        status = "OK" if name in ACTIONS else "UNKNOWN_ACTION"
+        return json_format.ParseDict({"status": f"TRIGGER_GAME_ACTION_STATUS_{status}"}, M("TriggerGameActionResponse")())
 
 
 def main():
@@ -209,10 +258,11 @@ def main():
     ap.add_argument("--player", default="MockPilot", help="in-game name; use your RSI handle to test the handle check")
     ap.add_argument("--loop", action="store_true")
     ap.add_argument("--combat", action="store_true", help="play an injury cycle for the vitals HUD")
+    ap.add_argument("--no-actions", action="store_true", help="as with Game Telemetry Actions off in the game")
     args = ap.parse_args()
 
     frames = upgrade(load(args.recording), args.player)
-    svc = Service(frames, args.speed, args.loop, args.combat)
+    svc = Service(frames, args.speed, args.loop, args.combat, not args.no_actions)
     ser = lambda m: m.SerializeToString()
     handlers = grpc.method_handlers_generic_handler(SVC, {
         "TelemetryStream": grpc.unary_stream_rpc_method_handler(
