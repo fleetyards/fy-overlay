@@ -11,7 +11,14 @@ export interface Threat {
   /** Absent when a figure is missing. */
   level?: Level;
   missing?: { ship: string; what: string };
-  factors: { label: string; text: string }[];
+  factors: Factor[];
+}
+
+export interface Factor {
+  label: string;
+  text: string;
+  /** Whether this speaks for the player's ship (good) or for the target. */
+  tone: "good" | "even" | "worse" | "bad";
 }
 
 // The lowest score of each level. 1 is twice the danger of an even fight, 2 four times.
@@ -42,8 +49,16 @@ function figures(ship: Item): Figures | string {
   return { dps, hull, turn: Math.sqrt(pitch * yaw) };
 }
 
+const same = (ratio: number) => Math.abs(ratio - 1) < 0.05;
+
+function tone(ratio: number): Factor["tone"] {
+  if (same(ratio)) return "even";
+  if (ratio < 1) return "good";
+  return ratio < 2 ? "worse" : "bad";
+}
+
 function times(ratio: number): string {
-  if (Math.abs(ratio - 1) < 0.05) return "About the same as yours";
+  if (same(ratio)) return "About the same as yours";
   return `${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(ratio < 0.1 ? 2 : 1)}× yours`;
 }
 
@@ -63,14 +78,14 @@ export function compare(target: Item, mine: Item): Threat {
   const turn = its.turn / own.turn;
   const score = Math.log2(guns * hull * turn);
 
-  const factors = [
-    { label: "Firepower", text: times(guns) },
-    { label: "Hull", text: times(hull) },
-    { label: "Turn rate", text: times(turn) },
+  const factors: Factor[] = [
+    { label: "Firepower", text: times(guns), tone: tone(guns) },
+    { label: "Hull", text: times(hull), tone: tone(hull) },
+    { label: "Turn rate", text: times(turn), tone: tone(turn) },
   ];
   const itsSpeed = num(target, "speeds.scmSpeedBoosted");
   const ownSpeed = num(mine, "speeds.scmSpeedBoosted");
-  if (itsSpeed && ownSpeed) factors.push({ label: "Top combat speed", text: `${format(itsSpeed)} m/s, yours ${format(ownSpeed)}` });
+  if (itsSpeed && ownSpeed) factors.push({ label: "Boost speed", text: `${format(itsSpeed)} m/s, yours ${format(ownSpeed)}`, tone: tone(itsSpeed / ownSpeed) });
 
   return { level: LEVELS.find(([from]) => score >= from)![1], factors };
 }

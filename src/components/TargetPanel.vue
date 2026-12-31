@@ -2,7 +2,7 @@
 // What the player is up against: the ships they pick, next to each other in a
 // list, and one of them with its hologram, the parts of its hull and how it
 // fights and flies.
-import { computed, defineAsyncComponent, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, ref, watch } from "vue";
 import { faArrowUpRightFromSquare, faCheck, faMagnifyingGlass, faXmark } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
 import ResultLabel from "./ResultLabel.vue";
@@ -47,6 +47,20 @@ const heads = computed(() => (ship.value ? headlines(ship.value).filter((h) => h
 const groups = computed(() => (ship.value ? sections(ship.value).filter((g) => g.title === "Combat" || g.title === "Flight") : []));
 const parts = computed(() => (ship.value ? hullParts(ship.value) : []));
 const partsShown = computed(() => (allParts.value ? parts.value : parts.value.slice(0, PARTS_SHOWN)));
+
+const details = ref<HTMLElement | null>(null);
+/** In a small window the details start below the list: without this, a click seems to do nothing. */
+async function show(s: Item) {
+  shown.value = s.slug;
+  await nextTick();
+  const top = details.value?.getBoundingClientRect().top ?? 0;
+  if (top > window.innerHeight * 0.7) {
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Not scrollIntoView: it also moves the window, tabs and all.
+    const page = details.value?.closest(".content");
+    page?.scrollBy({ top: top - page.getBoundingClientRect().top - 16, behavior: still ? "auto" : "smooth" });
+  }
+}
 
 function choose(s: Item | undefined) {
   if (!s) return;
@@ -115,7 +129,7 @@ function onKey(e: KeyboardEvent) {
         </div>
         <ul class="list">
           <li v-for="t in targets" :key="t.slug" class="target" :class="{ on: t === ship }">
-            <button class="target__show" :aria-pressed="t === ship" @click="shown = t.slug">
+            <button class="target__show" :aria-pressed="t === ship" @click="show(t)">
               <span class="target__top">
                 <span class="target__name">{{ t.name }}</span>
                 <span v-if="threats.get(t.slug)?.level" class="danger" :class="`danger--${threats.get(t.slug)!.level!.key}`"><span class="sr-only">Danger: </span>{{ threats.get(t.slug)!.level!.label }}</span>
@@ -130,7 +144,8 @@ function onKey(e: KeyboardEvent) {
       </template>
     </div>
 
-    <article v-if="ship" class="ship">
+    <article v-if="ship" ref="details" class="ship">
+      <div class="ship__main">
       <div class="ship__head">
         <div>
           <h2 class="masthead__title">{{ ship.name }}</h2>
@@ -150,7 +165,7 @@ function onKey(e: KeyboardEvent) {
             <div class="rows">
               <div v-for="f in threat.factors" :key="f.label" class="row">
                 <span class="row__label">{{ f.label }}</span>
-                <span class="row__value">{{ f.text }}</span>
+                <span class="row__value" :class="`tone--${f.tone}`">{{ f.text }}</span>
               </div>
             </div>
             <p class="sub">
@@ -174,6 +189,8 @@ function onKey(e: KeyboardEvent) {
         </div>
       </div>
 
+      </div>
+      <div class="ship__data">
       <section v-if="parts.length" class="stat-group">
         <h4 class="stat-group__title">Hull parts</h4>
         <div class="rows">
@@ -190,12 +207,13 @@ function onKey(e: KeyboardEvent) {
       <section v-for="g in groups" :key="g.title" class="stat-group">
         <h4 class="stat-group__title">{{ g.title }}</h4>
         <div class="rows">
-          <div v-for="r in g.rows" :key="r.key" class="row" :title="`${r.label}: ${r.text ?? format(r.value, r.unit)}`">
+          <div v-for="r in g.rows" :key="r.key" class="row" :class="{ 'row--long': (r.text?.length ?? 0) > 16 }" :title="`${r.label}: ${r.text ?? format(r.value, r.unit)}`">
             <span class="row__label">{{ r.label }}</span>
             <span class="row__value">{{ r.text ?? format(r.value) }}<span v-if="r.unit && !r.text" class="unit">{{ ` ${r.unit}` }}</span></span>
           </div>
         </div>
       </section>
+      </div>
     </article>
   </section>
 </template>
@@ -205,6 +223,18 @@ function onKey(e: KeyboardEvent) {
   .targets { display: grid; grid-template-columns: minmax(400px, 2fr) 3fr; align-items: start; gap: 40px; }
   .targets .ship { margin-top: 0; }
 }
+/* The figures get a column of their own: a Xeneon Edge is only 720 pixels high. */
+@media (min-width: 1900px) {
+  .targets { grid-template-columns: minmax(400px, 1fr) minmax(0, 3fr); }
+  /* Stays while a long list scrolls. */
+  .ship { position: sticky; top: 26px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 40px; }
+  .ship__data > .stat-group:first-child { margin-top: 0; }
+}
+@media (min-width: 2400px) {
+  .ship__data .rows { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.ship .toggle { margin-top: 8px; }
+.row--long { grid-column: 1 / -1; }
 .pick, .ship { min-width: 0; }
 .hint { margin: 0 0 12px; font-size: 0.875rem; }
 .search input { height: 41px; font-size: 1rem; }
@@ -246,12 +276,16 @@ function onKey(e: KeyboardEvent) {
   border-radius: 4px;
 }
 .danger--high { color: var(--color-warning); border-color: currentColor; }
-.danger--extreme { color: #fff; background: var(--color-danger); border-color: var(--color-danger); }
+.danger--extreme { color: var(--color-danger-text); background: color-mix(in srgb, var(--color-danger) 14%, transparent); border-color: var(--color-danger); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .danger--big { padding: 3px 12px; font-size: 1rem; }
 .threat { margin-top: 12px; }
 .threat__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 6px; }
 .threat__head h4 { margin: 0; }
+.threat .tone--good { color: var(--color-success); }
+.threat .tone--worse { color: var(--color-warning); }
+/* Between the two, as the text one alone looks milder than the orange. */
+.threat .tone--bad { color: color-mix(in srgb, var(--color-danger) 65%, var(--color-danger-text)); }
 .threat p { margin: 6px 0 0; }
 .ship { margin-top: 24px; }
 .ship__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
