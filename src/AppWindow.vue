@@ -146,6 +146,8 @@ onUnmounted(() => {
         <DuotoneGlyph :glyph="p.icon" class="tab__icon" /> {{ p.short }}
         <span v-if="waiting[p.id]" class="dot" role="img" :aria-label="waiting[p.id]" :title="waiting[p.id]" />
       </button>
+      <!-- A page puts its heading here if there is room: src/Dashboard.vue. -->
+      <div id="tab-tools" class="tabs__tools" />
       <button class="tab tab--settings" :class="{ on: inSettings }" :aria-current="inSettings || undefined" @click="inSettings || (page = setting)">
         <DuotoneGlyph :glyph="CONTROLLER_GLYPH" class="tab__icon" /> Settings
         <span v-if="settingsWaiting" class="dot" role="img" :aria-label="settingsWaiting" :title="settingsWaiting" />
@@ -252,7 +254,7 @@ html.app-window body { background: var(--color-background); }
 .tab.on { color: var(--color-strong); }
 .tab.on::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px; background: var(--color-primary); border-radius: 3px 3px 0 0; }
 .tab:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -3px; }
-.tab--settings { margin-left: auto; }
+.tabs__tools { display: flex; flex: 1 1 0; min-width: 0; }
 .tab__icon { font-size: 18px; }
 .tab.on .tab__icon { color: var(--color-primary-tint); }
 @media (max-width: 900px) {

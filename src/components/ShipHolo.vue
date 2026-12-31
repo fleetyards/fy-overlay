@@ -34,7 +34,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import dracoJs from "three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url";
 import dracoWasm from "three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url";
 import type { View } from "../lib/board";
-import type { Level } from "../lib/ship";
+import { shieldLevel, type Level } from "../lib/ship";
 import { paint } from "../lib/theme";
 
 const props = defineProps<{ slug: string; name: string; image: string | null; landed: boolean; hull: Level; shields: number | null; hit: boolean; view: View | null; spin?: boolean }>();
@@ -189,6 +189,7 @@ function start(el: HTMLCanvasElement) {
   let raf = 0;
   let last = 0;
   let glow = 0;
+  const bubbleTarget = new Color();
   let flash = 0;
   const step = (now: number) => {
     raf = requestAnimationFrame(step);
@@ -199,12 +200,14 @@ function start(el: HTMLCanvasElement) {
     controls.update(passed);
     const ease = 1 - Math.exp(-passed * 5);
     color.lerp(target.set(paint.value[props.hull]), ease);
-    glow += ((props.shields ?? 0) * 0.55 - glow) * ease;
+    const low = shieldLevel(props.shields);
+    // Weak shields glow less, but still enough to show their colour.
+    glow += ((props.shields ? Math.max(props.shields * 0.55, low ? 0.35 : 0) : 0) - glow) * ease;
     flash = props.hit && !still.matches ? 1 : flash * (1 - ease);
     body.color.copy(color);
     body.emissive.copy(color).multiplyScalar(0.5 + flash * 0.5);
     wire.color.copy(color).offsetHSL(0, 0, 0.15);
-    bubble.uniforms.color.value.set(paint.value.tint);
+    bubble.uniforms.color.value.lerp(bubbleTarget.set(low ? paint.value[low] : paint.value.tint), ease);
     bubble.uniforms.strength.value = glow * (1 + flash);
     renderer.render(scene, camera);
   };
