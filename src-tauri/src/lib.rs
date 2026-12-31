@@ -6,6 +6,7 @@ mod contracts;
 mod dashboard;
 mod data;
 mod enemies;
+mod hangar;
 mod holo;
 mod hotkey;
 mod injuries;
@@ -202,6 +203,14 @@ pub fn run() {
             dashboard::dashboard_screens,
             dashboard::dashboard_full_screen,
             ships::own_ships,
+            hangar::hangar_ships,
+            hangar::hangar_picked,
+            hangar::ship_cargo,
+            hangar::ship_cargo_add,
+            hangar::ship_cargo_undo,
+            hangar::ship_cargo_clear,
+            hangar::catalogue_search,
+            hangar::ship_page,
             starmap::map_here,
             starmap::map_places,
             holo::holo_ship,

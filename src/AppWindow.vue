@@ -21,11 +21,12 @@ import HudPanel from "./components/HudPanel.vue";
 import MarkersPanel from "./components/MarkersPanel.vue";
 import PoppedOut from "./components/PoppedOut.vue";
 import SettingRow from "./components/SettingRow.vue";
+import ShipPanel from "./components/ShipPanel.vue";
 import SquadPanel from "./components/SquadPanel.vue";
 import SyncPanel from "./components/SyncPanel.vue";
 import UpdatePanel from "./components/UpdatePanel.vue";
 import { useBeacons } from "./lib/beacons";
-import { CONTROLLER_GLYPH, FLEET_GLYPH, PLACE_GLYPHS, RADAR_GLYPH, SCANNERS_GLYPH } from "./lib/glyphs";
+import { CONTROLLER_GLYPH, FLEET_GLYPH, PLACE_GLYPHS, RADAR_GLYPH, SCANNERS_GLYPH, SHIP_GLYPH } from "./lib/glyphs";
 import { popOut, type LivePage } from "./lib/live";
 import { openUrl } from "./lib/open";
 import { dashboardHasOtherScreen } from "./lib/screens";
@@ -36,6 +37,7 @@ import { useUpdate } from "./lib/update";
 // `short` is what the tab says; the page and the tooltip have the full name.
 const TABS = [
   { id: "dashboard", title: "Dashboard", short: "Dash", icon: RADAR_GLYPH },
+  { id: "ship", title: "Ship", short: "Ship", icon: SHIP_GLYPH },
   { id: "map", title: "Map", short: "Map", icon: PLACE_GLYPHS.planet },
   { id: "squad", title: "Squad", short: "Squad", icon: FLEET_GLYPH },
   { id: "beacons", title: "Beacons", short: "Beacons", icon: SCANNERS_GLYPH },
@@ -176,6 +178,7 @@ onUnmounted(() => {
         </template>
       </template>
       <SyncPanel v-else-if="page === 'sync'" @open-game="page = 'game'" />
+      <ShipPanel v-else-if="page === 'ship'" @open-sync="page = 'sync'" />
       <SquadPanel v-else-if="page === 'squad'" @open-sync="page = 'sync'" />
       <BeaconsPanel v-else-if="page === 'beacons'" @open-sync="page = 'sync'" />
       <MarkersPanel v-else-if="page === 'markers'" />
