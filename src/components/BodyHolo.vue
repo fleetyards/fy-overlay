@@ -3,7 +3,8 @@
 // armour the player wears, standing as it does there, drawn like the ship's
 // hologram. Health colours it, and an
 // injured part glows in the colour of its injury. Like the ship it draws at
-// most 30 times a second, and not at all while nobody can see it.
+// most 30 times a second, less often while it only stands there, and not at all
+// while nobody can see it.
 import { onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -45,6 +46,12 @@ import type { BodyPart, Injury, OutfitPiece } from "../lib/telemetry";
 const props = defineProps<{ health: Level; dead: boolean; injuries: Injury[]; outfit: OutfitPiece[]; spin?: boolean }>();
 
 const FRAME_MS = 1000 / 30;
+/** While it only stands there, swaying a little. It shares the graphics card with the game. */
+const CALM_MS = 1000 / 12;
+/** Turning less than this from one frame to the next can't be seen, in radians. */
+const SLOW = 0.002;
+/** A colour this close to the one it turns into has got there. */
+const NEAR = 1 / 512;
 /** How the dressing room has the body stand by default. */
 const POSE = "idle_stand";
 
@@ -370,6 +377,8 @@ function start(el: HTMLCanvasElement) {
     // A narrow panel still sees the whole figure.
     camera.fov = Math.min(60, camera.aspect < 0.75 ? 30 * (0.75 / camera.aspect) : 30);
     camera.updateProjectionMatrix();
+    // At once: another size empties the canvas.
+    if (state.value === "ready") renderer.render(scene, camera);
   });
   resize.observe(el.parentElement!);
 
@@ -379,13 +388,20 @@ function start(el: HTMLCanvasElement) {
 
   let raf = 0;
   let last = 0;
+  /** Something moves besides the figure itself: it is turned, throbs or changes colour. */
+  let busy = true;
+  const from = new Vector3();
+  controls.addEventListener("change", () => (busy = true));
   const step = (now: number) => {
     raf = requestAnimationFrame(step);
-    if (!onScreen || state.value !== "ready" || now - last < FRAME_MS - 2) return;
+    if (!onScreen || state.value !== "ready" || now - last < (busy ? FRAME_MS : CALM_MS) - 2) return;
     const passed = Math.min(0.1, (now - last) / 1000);
     last = now;
     controls.autoRotate = !!props.spin && !still.matches;
+    from.copy(camera.position);
     controls.update(passed);
+    // Let go, it swings on for seconds, ever slower.
+    busy = from.distanceTo(camera.position) > SLOW * controls.getDistance();
     mixer?.update(passed);
     const ease = 1 - Math.exp(-passed * 5);
     // Injuries throb, about once a second.
@@ -394,7 +410,12 @@ function start(el: HTMLCanvasElement) {
     const throb = still.matches ? 0.6 : 0.5 + 0.5 * Math.sin(now / 160);
     for (const [part, l] of looks) {
       const hurt = injuryLevel(props.injuries.find((i) => i.part === part));
-      l.color.lerp(l.target.set(paint.value[props.dead ? "bad" : (hurt ?? props.health)]), ease);
+      const { r, g, b } = l.target.set(paint.value[props.dead ? "bad" : (hurt ?? props.health)]);
+      if (Math.max(Math.abs(r - l.color.r), Math.abs(g - l.color.g), Math.abs(b - l.color.b)) > NEAR) {
+        l.color.lerp(l.target, ease);
+        busy = true;
+      } else l.color.copy(l.target);
+      if (hurt && !props.dead && !still.matches) busy = true;
       l.surface.color.copy(l.color);
       l.surface.opacity = props.dead ? 0.18 : hurt ? 0.45 + throb * 0.25 : 0.38;
       l.surface.emissive.copy(l.color).multiplyScalar(hurt && !props.dead ? 0.4 + throb * 0.6 : 0.45);
