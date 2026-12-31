@@ -63,42 +63,48 @@ const blueprintSync = computed(() => {
 
     <div v-if="status.choices.length">
       <h2>Which ship did you fly?</h2>
-      <div v-for="c in status.choices" :key="c.className" class="sync__row">
-        <span>{{ c.name }}</span>
-        <button v-for="v in c.candidates" :key="v.id" class="btn btn--xs" :disabled="busy" @click="call('sync_choose_vehicle', { className: c.className, vehicleId: v.id })">
-          {{ v.name }}
-        </button>
-      </div>
+      <TransitionGroup name="list" appear>
+        <div v-for="c in status.choices" :key="c.className" class="sync__row">
+          <span>{{ c.name }}</span>
+          <button v-for="v in c.candidates" :key="v.id" class="btn btn--xs" :disabled="busy" @click="call('sync_choose_vehicle', { className: c.className, vehicleId: v.id })">
+            {{ v.name }}
+          </button>
+        </div>
+      </TransitionGroup>
     </div>
 
     <div v-if="status.blueprintChoices.length">
       <h2>Which blueprint did you receive?</h2>
-      <div v-for="c in status.blueprintChoices" :key="c.name" class="sync__row">
-        <span>{{ c.name }}</span>
-        <button
-          v-for="o in c.options"
-          :key="o.slug"
-          class="btn btn--xs"
-          :disabled="busy"
-          :title="o.name"
-          @click="call('sync_choose_blueprint', { name: c.name, slugs: [o.slug] })"
-        >
-          {{ o.slug }}{{ o.owned ? " (in your hangar)" : "" }}
-        </button>
-        <button class="btn btn--xs" :disabled="busy" @click="call('sync_choose_blueprint', { name: c.name, slugs: c.options.filter((o) => !o.owned).map((o) => o.slug) })">
-          All of them
-        </button>
-        <button class="btn btn--xs btn--bare" :disabled="busy" @click="call('sync_choose_blueprint', { name: c.name, slugs: [] })">None</button>
-      </div>
+      <TransitionGroup name="list" appear>
+        <div v-for="c in status.blueprintChoices" :key="c.name" class="sync__row">
+          <span>{{ c.name }}</span>
+          <button
+            v-for="o in c.options"
+            :key="o.slug"
+            class="btn btn--xs"
+            :disabled="busy"
+            :title="o.name"
+            @click="call('sync_choose_blueprint', { name: c.name, slugs: [o.slug] })"
+          >
+            {{ o.slug }}{{ o.owned ? " (in your hangar)" : "" }}
+          </button>
+          <button class="btn btn--xs" :disabled="busy" @click="call('sync_choose_blueprint', { name: c.name, slugs: c.options.filter((o) => !o.owned).map((o) => o.slug) })">
+            All of them
+          </button>
+          <button class="btn btn--xs btn--bare" :disabled="busy" @click="call('sync_choose_blueprint', { name: c.name, slugs: [] })">None</button>
+        </div>
+      </TransitionGroup>
     </div>
 
     <div v-if="status.suggestions.length">
       <h2>Flown in game, not in your hangar</h2>
-      <div v-for="s in status.suggestions" :key="s.className" class="sync__row">
-        <span>{{ s.model.name }}</span>
-        <button class="btn btn--xs" :disabled="busy" @click="call('sync_add_vehicle', { className: s.className })">Add as in-game ship</button>
-        <button class="btn btn--xs btn--bare" :disabled="busy" @click="call('sync_dismiss', { className: s.className })">Don't ask again</button>
-      </div>
+      <TransitionGroup name="list" appear>
+        <div v-for="s in status.suggestions" :key="s.className" class="sync__row">
+          <span>{{ s.model.name }}</span>
+          <button class="btn btn--xs" :disabled="busy" @click="call('sync_add_vehicle', { className: s.className })">Add as in-game ship</button>
+          <button class="btn btn--xs btn--bare" :disabled="busy" @click="call('sync_dismiss', { className: s.className })">Don't ask again</button>
+        </div>
+      </TransitionGroup>
     </div>
 
     <div v-if="status.rejected.length">

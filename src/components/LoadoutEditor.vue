@@ -8,6 +8,7 @@ import LoadoutSlots from "./LoadoutSlots.vue";
 import PartPicker from "./PartPicker.vue";
 import ShipFigures from "./ShipFigures.vue";
 import { edge } from "../lib/edge";
+import { vFade } from "../lib/fade";
 import { changeOf, figuresOf, totals } from "../lib/figures";
 import { everyPlace, isModule, KINDS, kindsOf, locked, REASONS, slotSize, slotTitle, type Option, type Place } from "../lib/fitting";
 import { shipTitle, type HangarShip } from "../lib/hangar";
@@ -75,7 +76,7 @@ async function keep() {
   <section v-if="draft" class="editor" :class="{ 'editor--picking': place }" aria-label="Changing a loadout">
     <form class="bar" @submit.prevent="keep">
       <button class="btn btn--md btn--icon" type="button" aria-label="Back to the loadouts" title="Back to the loadouts" :disabled="busy" @click="leave"><FaIcon :icon="faArrowLeft" /></button>
-      <img v-if="ship.art ?? ship.image" :src="(ship.art ?? ship.image)!" alt="" />
+      <img v-if="ship.art ?? ship.image" v-fade :src="(ship.art ?? ship.image)!" alt="" />
       <div class="bar__name">
         <span>{{ [shipTitle(ship), ship.name ? ship.model : null].filter(Boolean).join(" · ") }}</span>
         <label><input v-model="draft.name" placeholder="Name (optional)" aria-label="Name of the loadout" maxlength="200" spellcheck="false" autocomplete="off" /> <FaIcon :icon="faPen" /></label>
@@ -88,7 +89,7 @@ async function keep() {
       <p v-if="problem" class="warn bar__problem" role="alert">{{ problem }}</p>
     </form>
 
-    <ShipFigures class="sums" :totals="sums" :list="wide" />
+    <ShipFigures class="sums" :totals="sums" :list="wide" tell />
 
     <div class="slots-column">
       <div v-if="refused.length" class="refused">
@@ -104,19 +105,21 @@ async function keep() {
     <aside v-else class="beside pane changes" aria-label="Changed since you saved">
       <h2 class="label">Changed since you saved</h2>
       <p v-if="!changes.length" class="sub">Nothing yet.</p>
-      <section v-for="c in changes" :key="c.swap.now.path">
-        <div class="change">
-          <span v-if="slotSize(c.swap.now.slot)" class="size">{{ slotSize(c.swap.now.slot) }}</span>
-          <div class="change__text">
-            <span>{{ c.title }}<template v-if="c.swap.places.length > 1"> ×{{ c.swap.places.length }}</template></span>
-            <b><span>{{ c.swap.was?.part?.name ?? "Empty" }}</span> <FaIcon :icon="faArrowRight" /> {{ c.swap.now.part?.name ?? "Empty" }}</b>
+      <TransitionGroup name="list" appear>
+        <section v-for="c in changes" :key="c.swap.now.path">
+          <div class="change">
+            <span v-if="slotSize(c.swap.now.slot)" class="size">{{ slotSize(c.swap.now.slot) }}</span>
+            <div class="change__text">
+              <span>{{ c.title }}<template v-if="c.swap.places.length > 1"> ×{{ c.swap.places.length }}</template></span>
+              <b><span>{{ c.swap.was?.part?.name ?? "Empty" }}</span> <FaIcon :icon="faArrowRight" /> {{ c.swap.now.part?.name ?? "Empty" }}</b>
+            </div>
+            <button class="btn btn--sm btn--bare" :aria-label="`Undo: ${c.title}`" @click="undo(c.swap)"><FaIcon :icon="faRotateLeft" /> Undo</button>
           </div>
-          <button class="btn btn--sm btn--bare" :aria-label="`Undo: ${c.title}`" @click="undo(c.swap)"><FaIcon :icon="faRotateLeft" /> Undo</button>
-        </div>
-        <dl v-if="c.figures.length">
-          <div v-for="f in c.figures" :key="f.key"><dt>{{ f.label }}</dt><dd>{{ f.text }} <span v-if="f.change" :class="f.change.better ? 'better' : 'worse'">{{ f.change.text }}</span><span v-else class="even">=</span></dd></div>
-        </dl>
-      </section>
+          <dl v-if="c.figures.length">
+            <div v-for="f in c.figures" :key="f.key"><dt>{{ f.label }}</dt><dd>{{ f.text }} <span v-if="f.change" :class="f.change.better ? 'better' : 'worse'">{{ f.change.text }}</span><span v-else class="even">=</span></dd></div>
+          </dl>
+        </section>
+      </TransitionGroup>
       <div class="changes__foot">
         <p>Pick a slot, or a part on the hologram, to swap it.</p>
         <p class="sub">The figures are those of each part by itself, crafted ones as if they weren't. Power sharing is not included.</p>

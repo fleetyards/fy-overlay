@@ -110,7 +110,7 @@ function saved(id: string) {
       </div>
       <p v-if="problem" class="warn" role="alert">{{ problem }} <button v-if="!loadouts" class="btn btn--sm" @click="((problem = null), load())">Try again</button></p>
       <p v-else-if="!loadouts" class="sub waiting" role="status">Loading…</p>
-      <TransitionGroup v-if="loadouts" tag="ul" name="list" class="rail__list">
+      <TransitionGroup v-if="loadouts" tag="ul" name="list" appear class="rail__list">
         <li v-for="l in loadouts" :key="l.id" class="entry" :class="{ on: selected?.id === l.id }">
           <button class="entry__pick" :aria-pressed="selected?.id === l.id" @click="chosen = l.id">
             <span class="entry__icon"><FaIcon v-if="l.kind === 'link'" :icon="faArrowUpRightFromSquare" /><DuotoneGlyph v-else :glyph="WEAPONS_GLYPH" /></span>

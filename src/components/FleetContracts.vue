@@ -24,7 +24,7 @@ const details = (c: Contract, mine: boolean) =>
       <h3 v-if="fleets.length > 1">{{ f.name }}</h3>
       <template v-for="g in groups(f)" :key="g.title">
         <div class="row__label">{{ g.title }}</div>
-        <TransitionGroup tag="ul" name="list">
+        <TransitionGroup tag="ul" name="list" appear>
           <li v-for="c in g.items" :key="c.id">
             <button class="job" title="Open on Fleetyards" @click="openUrl(c.url)">
               <FaIcon :icon="kindOf(c.kind).icon" class="job__icon" />

@@ -126,7 +126,7 @@ onUnmounted(() => {
               <th>Server</th>
             </tr>
           </thead>
-          <TransitionGroup v-for="g in groups" :key="g.key" tag="tbody" name="list">
+          <TransitionGroup v-for="g in groups" :key="g.key" tag="tbody" name="list" appear>
             <tr key="ship" class="ship">
               <th colspan="7" scope="rowgroup">
                 {{ g.label }}

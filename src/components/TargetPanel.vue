@@ -99,7 +99,7 @@ function onKey(e: KeyboardEvent) {
           @keydown="onKey"
         />
       </div>
-      <ul v-if="results.length" id="target-results" class="found" role="listbox" aria-label="Ships">
+      <ul v-if="results.length" id="target-results" class="found arrive" role="listbox" aria-label="Ships">
         <!-- Pressing the mouse keeps the focus in the field, for the next ship. -->
         <li
           v-for="(s, i) in results"
@@ -127,7 +127,7 @@ function onKey(e: KeyboardEvent) {
           <span class="label">{{ targets.length }} {{ targets.length === 1 ? "target" : "targets" }}</span>
           <button v-if="targets.length > 1" class="btn btn--xs" @click="clear">Clear all</button>
         </div>
-        <TransitionGroup tag="ul" name="list" class="list">
+        <TransitionGroup tag="ul" name="list" appear class="list">
           <li v-for="t in targets" :key="t.slug" class="target" :class="{ on: t === ship }">
             <button class="target__show" :aria-pressed="t === ship" @click="show(t)">
               <span class="target__top">
@@ -194,7 +194,7 @@ function onKey(e: KeyboardEvent) {
       <section v-if="parts.length" class="stat-group">
         <h4 class="stat-group__title">Hull parts</h4>
         <div class="rows">
-          <div v-for="p in partsShown" :key="p.key" class="row" :title="p.label">
+          <div v-for="p in partsShown" :key="p.key" class="row arrive" :title="p.label">
             <span class="row__label">{{ p.label }} <b v-if="p.vital" class="vital">Vital</b></span>
             <span class="row__value">{{ format(p.health) }}<span class="unit"> HP</span></span>
           </div>

@@ -97,7 +97,7 @@ onUnmounted(() => {
   <div class="lholo" :class="{ 'lholo--big': big }">
     <canvas v-show="state === 'ready'" ref="canvas" role="img" :aria-label="`Hologram of the ${name} with the parts of this loadout`" />
     <template v-if="state === 'ready'">
-      <p v-if="fitting" class="lholo__note lholo__note--small" role="status">Fitting the parts…</p>
+      <p v-if="fitting" class="lholo__note lholo__note--small waiting" role="status">Fitting the parts…</p>
       <div class="lholo__tools">
         <button class="btn btn--sm btn--icon" aria-label="Look from the start again" title="Look from the start again" @click="scene?.lookFromStart()"><FaIcon :icon="faArrowsRotate" /></button>
         <button class="btn btn--sm btn--icon" :aria-label="big ? 'Smaller hologram' : 'Hologram over the whole window'" :title="big ? 'Smaller (Esc)' : 'Over the whole window'" :aria-pressed="big" @click="big = !big"><FaIcon :icon="big ? faCompress : faExpand" /></button>

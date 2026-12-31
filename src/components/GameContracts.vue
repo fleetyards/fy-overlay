@@ -85,7 +85,7 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <TransitionGroup tag="ul" name="list">
+  <TransitionGroup tag="ul" name="list" appear>
     <li v-for="r in rows" :key="r.id">
       <component :is="r.url ? 'button' : 'div'" class="job" :class="[`job--${r.state}`, { 'job--tracked': r.tracked }]" :title="[r.tracked && 'Tracked in the game', r.url && 'Open on Fleetyards'].filter(Boolean).join(' · ') || undefined" @click="r.url && openUrl(r.url)">
         <FaIcon :icon="r.icon" class="job__icon" />

@@ -1,15 +1,17 @@
 <script setup lang="ts">
 // What the parts of a loadout add up to, and how far that is from another one. In tiles or as a list.
+import { useChanged } from "../lib/changed";
 import type { Total } from "../lib/figures";
 
-defineProps<{ totals: Total[]; list?: boolean }>();
+const props = defineProps<{ totals: Total[]; list?: boolean; /** Those that change light up. */ tell?: boolean }>();
+const changed = useChanged(() => (props.tell ? props.totals.map((t) => [t.key, t.text] as const) : []));
 </script>
 
 <template>
   <dl :class="list ? 'list' : 'tiles'">
     <div v-for="t in totals" :key="t.key">
       <dt>{{ t.label }}</dt>
-      <dd><span class="num" :class="{ 'num--gold': t.change }">{{ t.text.split(" ")[0] }}<small v-if="t.text.includes(' ')">{{ t.text.split(" ").slice(1).join(" ") }}</small></span><span v-if="t.change" :class="t.change.better ? 'better' : 'worse'">{{ t.change.text }}</span></dd>
+      <dd><span class="num" :class="{ 'num--gold': t.change }" :data-lit="changed(t.key)">{{ t.text.split(" ")[0] }}<small v-if="t.text.includes(' ')">{{ t.text.split(" ").slice(1).join(" ") }}</small></span><span v-if="t.change" :class="t.change.better ? 'better' : 'worse'">{{ t.change.text }}</span></dd>
     </div>
   </dl>
 </template>

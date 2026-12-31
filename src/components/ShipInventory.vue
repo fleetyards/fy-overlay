@@ -124,10 +124,10 @@ async function twice(key: string, act: () => Promise<unknown>) {
         <button v-if="cargo?.inventory.entriesCount" class="btn btn--md btn--bare" :disabled="busy" @click="twice('clear', clear)" @blur="sure = null"><FaIcon :icon="faTrash" /> {{ sure === "clear" ? "Remove everything and its log?" : "Clear" }}</button>
       </div>
       <p v-if="!cargo && !problem" class="sub waiting" role="status">Loading…</p>
-      <p v-else-if="cargo && !cargo.stock.length" class="sub">Nothing on board.</p>
+      <p v-else-if="cargo && !cargo.stock.length" class="sub arrive">Nothing on board.</p>
       <table v-if="cargo?.stock.length">
         <thead><tr><th scope="col">Goods</th><th scope="col" class="kind">Kind</th><th scope="col" class="right quality">Quality</th><th scope="col" class="right">Amount</th><th><span class="unseen">Take out</span></th></tr></thead>
-        <TransitionGroup tag="tbody" name="list">
+        <TransitionGroup tag="tbody" name="list" appear>
           <tr v-for="l in stock" :key="lotKey(l)">
             <th scope="row"><div class="goods"><i :style="{ background: colour(l.name) }" /><span :title="l.name">{{ l.name }}</span><span v-if="l.crafted" class="tag">{{ lotNote(l) }}</span></div></th>
             <td v-if="taking?.key === lotKey(l)" colspan="4">
@@ -155,7 +155,7 @@ async function twice(key: string, act: () => Promise<unknown>) {
         <div class="fields">
           <div class="search">
             <label>Goods<input v-model="text" class="text" placeholder="Search the catalogue" maxlength="200" spellcheck="false" autocomplete="off" @input="look" /></label>
-            <ul v-if="found.length && !goods" class="found">
+            <ul v-if="found.length && !goods" class="found arrive">
               <li v-for="g in found" :key="g.id"><button type="button" @click="pick(g)">{{ g.name }}</button></li>
             </ul>
           </div>
@@ -164,7 +164,7 @@ async function twice(key: string, act: () => Promise<unknown>) {
           </select></label>
         </div>
         <p v-if="searchProblem" class="sub">{{ searchProblem }}</p>
-        <p v-else-if="searching" class="sub" role="status">Searching…</p>
+        <p v-else-if="searching" class="sub waiting" role="status">Searching…</p>
         <p v-else-if="text.trim().length >= 2 && !goods" class="sub">{{ found.length ? "Pick one, or keep the name as typed." : "Not in the catalogue. It is saved by this name." }}</p>
         <div class="fields">
           <label>{{ units.length > 1 ? "Amount" : unit === "scu" ? "Amount in SCU" : "Pieces" }}<input v-model="quantity" class="text" type="number" min="0" :step="whole ? 1 : 'any'" placeholder="0" /></label>
@@ -176,7 +176,7 @@ async function twice(key: string, act: () => Promise<unknown>) {
 
       <section v-if="cargo?.entries.length" class="log">
         <h2 class="label">Log</h2>
-        <TransitionGroup tag="ul" name="list">
+        <TransitionGroup tag="ul" name="list" appear>
           <li v-for="e in cargo.entries" :key="e.id">
             <FaIcon :icon="e.entryType === 'deposit' ? faArrowDown : faArrowUp" class="way" :class="`way--${e.entryType}`" />
             <div class="what">

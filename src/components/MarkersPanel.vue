@@ -185,7 +185,7 @@ async function addTheirs() {
               <span class="label">Shared with you</span>
               <button v-if="!query && matching.length > FEW" class="btn btn--xs" :aria-expanded="everything" @click="everything = !everything">{{ everything ? "Show fewer" : `Show all ${matching.length}` }}</button>
             </div>
-            <TransitionGroup tag="ul" name="list">
+            <TransitionGroup tag="ul" name="list" appear>
               <li v-for="m in shownTheirs" :key="m.id" :class="{ on: status?.guiding === m.id }">
                 <span class="kind" :title="kindOf(m.kind).title"><FaIcon :icon="kindOf(m.kind).icon" /></span>
                 <div class="what">
@@ -206,7 +206,7 @@ async function addTheirs() {
               <div class="head">
                 <span class="label">{{ markers.length }} {{ markers.length === 1 ? "marker" : "markers" }}</span>
               </div>
-              <TransitionGroup tag="ul" name="list">
+              <TransitionGroup tag="ul" name="list" appear>
                 <li v-for="m in shown" :key="m.id" :class="{ on: status?.guiding === m.id }">
                   <label class="kind" :title="kindOf(m.kind).title">
                     <FaIcon :icon="kindOf(m.kind).icon" />
@@ -242,7 +242,7 @@ async function addTheirs() {
                     <template v-if="removing === m.id">Remove?</template>
                     <FaIcon v-else :icon="faTrash" />
                   </button>
-                  <fieldset v-if="sharing === m.id" class="audience" :disabled="busy || (!canShare && !sharedWith(m))">
+                  <fieldset v-if="sharing === m.id" class="audience arrive" :disabled="busy || (!canShare && !sharedWith(m))">
                     <legend>Who sees it</legend>
                     <button type="button" class="btn btn--xs" :class="{ active: m.squad }" :aria-pressed="m.squad" :disabled="!inSquad && !m.squad" :title="inSquad ? undefined : 'You are in no squad'" @click="toggle(m, { squad: !m.squad })"><FaIcon v-if="m.squad" :icon="faCheck" /> My squad</button>
                     <button type="button" class="btn btn--xs" :class="{ active: m.friends }" :aria-pressed="m.friends" :disabled="!friends && !m.friends" :title="friends ? undefined : 'You have no friends on Fleetyards yet'" @click="toggle(m, { friends: !m.friends })"><FaIcon v-if="m.friends" :icon="faCheck" /> My friends<template v-if="friends"> ({{ friends }})</template></button>
@@ -253,7 +253,7 @@ async function addTheirs() {
               </TransitionGroup>
               <p v-if="!shown.length" class="sub">No marker matches.</p>
             </template>
-            <p v-else class="sub none">No markers yet.</p>
+            <p v-else class="sub none arrive">No markers yet.</p>
           </section>
         </div>
         <p v-if="sync" class="sync" :class="sync.warn ? 'warn' : 'sub'">
