@@ -100,6 +100,11 @@ export const SCANNERS_GLYPH: Glyph = {
   secondary: '<g mask="url(#{id}-knockout)"><path d="M256 448 L72 128 A368 368 0 0 1 440 128 Z" stroke="currentColor" stroke-width="32" stroke-linejoin="round"/></g>',
   primary: '<g fill="none" stroke="currentColor" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"><path d="M164 290 A184 184 0 0 1 348 290"/><path d="M112 204 A288 288 0 0 1 400 204"/></g><circle cx="256" cy="440" r="52"/>',
 };
+/** Drawn for the overlay: the brackets around something locked on. */
+export const TARGET_GLYPH: Glyph = {
+  secondary: '<path d="M256 136 L376 256 L256 376 L136 256 Z"/>',
+  primary: '<g fill="none" stroke="currentColor" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"><path d="M48 160 L48 48 L160 48"/><path d="M352 48 L464 48 L464 160"/><path d="M464 352 L464 464 L352 464"/><path d="M160 464 L48 464 L48 352"/></g><circle cx="256" cy="256" r="44"/>',
+};
 export const CONTROLLER_GLYPH: Glyph = {
   defs: '<mask id="{id}-knockout" maskUnits="userSpaceOnUse" x="-64" y="-64" width="640" height="640"><rect x="-64" y="-64" width="640" height="640" fill="#fff"/><g fill="#000" stroke="#000" stroke-width="40" stroke-linejoin="round" color="#000"><rect x="128" y="64" width="72" height="128" rx="28"/><rect x="304" y="192" width="72" height="128" rx="28"/><rect x="200" y="320" width="72" height="128" rx="28"/></g></mask>',
   secondary: '<g mask="url(#{id}-knockout)"><g fill="none" stroke="currentColor" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"><path d="M48 128 L464 128"/><path d="M48 256 L464 256"/><path d="M48 384 L464 384"/></g></g>',

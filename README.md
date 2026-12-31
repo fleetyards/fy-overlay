@@ -190,7 +190,7 @@ itself** in their options makes them turn. On a touch screen, two fingers zoom t
 
 On an Edge, the tabs, buttons and other things to tap are larger in every tab, to fit a finger.
 
-In a wide window, **Squad**, **Beacons**, **Markers** and **KOS** use the full width too: their lists stand beside the settings and forms, in several columns if there is room.
+In a wide window, **Squad**, **Beacons**, **Markers**, **KOS** and **Targets** use the full width too: their lists stand beside the settings and forms, in several columns if there is room.
 
 ![The Beacons tab on a Xeneon Edge](docs/images/edge-beacons.png)
 
@@ -310,6 +310,19 @@ The list works without an account. With a connected Fleetyards account it is sav
 it on every computer. Only you see it, and you can switch the syncing off on the **Fleetyards sync**
 page. Changes made offline are sent later. A login from before this feature needs
 **Update permissions** on that page once.
+
+## Target info
+
+Pick the ships you're up against on the **Targets** tab, as many as you like. They stay in a list with their hull, DPS and speed next to each other.
+Click one for its hologram, how much each part of the hull takes, its guns and its turn rates. Star Citizen doesn't tell the
+overlay what you have targeted, so you pick the ships yourself and nothing about them is live.
+
+While you're in a ship, each target also says how dangerous it is to that ship, from **Very low** to **Extreme**. That weighs its
+guns and hull against yours, and how fast both ships turn. It is an estimate: it takes the standard guns with
+a full crew aboard, and leaves out shields, missiles and how well anybody flies. Ground vehicles and ships without figures
+aren't rated. On foot, the last ship you were in counts.
+
+![Three targets on the Targets tab](docs/images/targets.png)
 
 ## Appearance
 

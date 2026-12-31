@@ -189,6 +189,11 @@ impl Tracker {
         self.open.as_ref().filter(|o| o.left_at.is_none()).map(|o| o.session.name.as_str())
     }
 
+    /// Its class name, as the item data knows it.
+    pub fn current_class(&self) -> Option<&str> {
+        self.open.as_ref().filter(|o| o.left_at.is_none()).map(|o| o.session.class_name.as_str())
+    }
+
     fn seat<'a>(frame: &'a pb::TelemetryStreamResponse) -> Seat<'a> {
         if let Some(v) = &frame.vehicle {
             return match &v.state {
