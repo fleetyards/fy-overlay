@@ -38,6 +38,16 @@ pub struct Spot {
     pub game_time: Option<i64>,
 }
 
+impl Spot {
+    /// The same one, written down elsewhere: Fleetyards keeps the time to the
+    /// millisecond, and a float can lose its last bit on the way through JSON.
+    pub fn same(&self, other: &Spot) -> bool {
+        self.system == other.system
+            && (self.at - other.at).num_milliseconds().abs() <= 1
+            && self.pos.iter().zip(other.pos).all(|(a, b)| (a - b).abs() < 0.01)
+    }
+}
+
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }

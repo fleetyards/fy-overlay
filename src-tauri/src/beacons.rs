@@ -694,6 +694,9 @@ async fn follow(app: &AppHandle, fresh: bool, live: &mut bool) -> End {
         Err(_) => return lost("no answer"),
     };
     let id = serde_json::json!({ "channel": "BeaconsChannel" }).to_string();
+    // The markers use the same connection, but it is fine without them: an older
+    // Fleetyards or login doesn't have them.
+    let markers_id = serde_json::json!({ "channel": "MarkersChannel" }).to_string();
     let mut deadline = Instant::now() + SILENCE;
     let mut dirty = false;
     let mut tick = tokio::time::interval(TICK);
@@ -737,11 +740,16 @@ async fn follow(app: &AppHandle, fresh: bool, live: &mut bool) -> End {
         let Ok(frame) = serde_json::from_str::<Frame>(&text) else { continue };
         match (frame.kind.as_deref(), frame.message) {
             (Some("welcome"), _) => {
-                let sub = serde_json::json!({ "command": "subscribe", "identifier": id }).to_string();
-                if let Err(e) = ws.send(Message::text(sub)).await {
-                    return lost(e);
+                for id in [&id, &markers_id] {
+                    let sub = serde_json::json!({ "command": "subscribe", "identifier": id }).to_string();
+                    if let Err(e) = ws.send(Message::text(sub)).await {
+                        return lost(e);
+                    }
                 }
             }
+            // Something changed, or may have before the subscription stood.
+            (Some("confirm_subscription") | None, _) if frame.identifier.as_ref() == Some(&markers_id) => markers::cloud::wake(),
+            (Some("reject_subscription"), _) if frame.identifier.as_ref() == Some(&markers_id) => {}
             (Some("confirm_subscription"), _) => {
                 // Whatever happened between the last look and now.
                 (*live, dirty) = (true, true);
@@ -825,6 +833,7 @@ pub fn wake() {
 
 pub fn start(app: &AppHandle) {
     let settings: Settings = sync::load(sync::file(app, true, "beacons.json"));
+    markers::claim(app, &settings.helping.iter().filter_map(|h| h.marker.clone()).collect::<Vec<_>>());
     let _ = SHARED.set(Shared { app: app.clone(), status: Mutex::new(Status::new(settings)), wake: Notify::new() });
     tauri::async_runtime::spawn(run(app.clone()));
 }

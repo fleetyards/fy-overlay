@@ -55,7 +55,7 @@ const blueprintSync = computed(() => {
     <p v-if="error" class="warn" role="alert">{{ error }}</p>
 
     <div v-if="status.outdatedLogin" class="banner banner--warn">
-      <span>Your kill-on-sight list, squads and adding ships to your hangar need permissions this login doesn't have yet. Flights waiting for their upload are kept.</span>
+      <span>Your markers, your kill-on-sight list, squads and adding ships to your hangar need permissions this login doesn't have yet. Flights waiting for their upload are kept.</span>
       <button class="btn btn--xs" :disabled="busy || status.connecting" @click="call('sync_connect')">
         {{ status.connecting ? "Waiting for the browser…" : "Update permissions" }}
       </button>
@@ -141,6 +141,10 @@ const blueprintSync = computed(() => {
       :disabled="busy"
       @change="setToggle('enemies', $event)"
     />
+    <p class="sub never">
+      Always synced: your markers with their exact position, so you have them on every computer and on the website's star map. Only you see them, and
+      those you share one with.
+    </p>
     <p class="sub never">
       Never synced: live flight data, health, weapons, crime stat, performance, shard, your in-game name. While you are in a squad, it sees your live
       status unless you switch that off on the squad page.

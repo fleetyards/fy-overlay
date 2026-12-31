@@ -437,7 +437,7 @@ fn set_link(link: &'static str, problem: Option<String>) {
     emit();
 }
 
-fn current_code() -> Option<String> {
+pub fn current_code() -> Option<String> {
     with(|s| s.squad.as_ref().map(|q| q.code.clone())).flatten()
 }
 
@@ -569,6 +569,7 @@ fn store(rest: Option<RestSquad>) {
     });
     if changed == Some(true) {
         crate::beacons::wake();
+        crate::markers::cloud::wake();
     }
     emit();
 }
@@ -607,6 +608,7 @@ enum End {
 
 #[derive(Deserialize)]
 pub struct Frame {
+    pub identifier: Option<String>,
     #[serde(rename = "type")]
     pub kind: Option<String>,
     pub reason: Option<String>,
@@ -751,6 +753,7 @@ async fn follow(app: &AppHandle, code: &str, fresh: bool, live: &mut bool) -> En
                 if gone {
                     wake_events();
                     crate::beacons::wake();
+                    crate::markers::cloud::wake();
                     let _ = ws.close(None).await;
                     return End::Changed;
                 }

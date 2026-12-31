@@ -26,6 +26,9 @@ export const KINDS: Record<string, { title: string; icon: IconDefinition }> = {
 };
 export const kindOf = (kind: string) => KINDS[kind] ?? KINDS.spot;
 
+/** "your squad, your friends, Fleet" for the player's own, "a friend, Fleet" for somebody else's. */
+export const sharedWith = (m: Marker, own = true) => [m.squad && "your squad", m.friends && (own ? "your friends" : "a friend"), ...m.fleets.map((f) => f.name)].filter(Boolean).join(", ");
+
 export interface Marker {
   id: string;
   name: string;
@@ -36,7 +39,36 @@ export interface Marker {
   /** The class of the player's ship this marker moves with. */
   ship: string | null;
   spot: { system: string; body: string | null; at: string; pos: [number, number, number] };
+  /** Leads to somebody who sent a beacon; it can't be shared. */
+  helper: boolean;
+  /** Whom it is shared with; of somebody else's, only those the player is one of. */
+  squad: boolean;
+  friends: boolean;
+  fleets: Fleet[];
 }
+
+export interface Fleet {
+  id: string;
+  name: string;
+}
+
+/** Everybody who shall see a marker. */
+export interface Audience {
+  squad: boolean;
+  friends: boolean;
+  fleetIds: string[];
+}
+
+/** A marker somebody else shares. */
+export interface TheirMarker extends Marker {
+  from: string;
+}
+
+/** Fleets can share hundreds, so those of the squad and of friends come first. */
+const rank = (m: Marker) => (m.squad ? 0 : m.friends ? 1 : 2);
+export const nearestFirst = (list: TheirMarker[]) => [...list].sort((a, b) => rank(a) - rank(b));
+/** How many of them to list at first. */
+export const FEW = 5;
 
 // Mirrors Way in src-tauri/src/markers/geo.rs; distances in metres.
 export type Way =
@@ -59,6 +91,10 @@ export interface Guide {
 // Mirrors Status in src-tauri/src/markers.rs.
 export interface MarkerStatus {
   markers: Marker[];
+  theirs: TheirMarker[];
+  /** Those the player can share with. */
+  fleets: Fleet[];
+  friendCount: number;
   guiding: string | null;
   guide: Guide | null;
   fix: { at: string; near: string | null } | null;
@@ -66,9 +102,11 @@ export interface MarkerStatus {
   problem: string | null;
   problemAt: string | null;
   heading: number | null;
-  notice: { title: string; text: string; at: string } | null;
+  notice: { kind: string; title: string; text: string; at: string } | null;
   autoShip: boolean;
   types: boolean;
+  sync: "local" | "no-scope" | "unavailable" | "synced" | "error";
+  syncProblem: string | null;
 }
 
 const SYSTEMS: Record<string, string> = { stanton: "Stanton", pyro: "Pyro", nyx: "Nyx" };
@@ -119,6 +157,7 @@ export function useMarkers() {
   const heading = ref<number | null>(null);
   const error = ref<string | null>(null);
   const markers = computed(() => status.value?.markers ?? []);
+  const theirs = computed(() => status.value?.theirs ?? []);
   const unlisten: UnlistenFn[] = [];
 
   function take(s: MarkerStatus) {
@@ -155,6 +194,7 @@ export function useMarkers() {
   return {
     status,
     markers,
+    theirs,
     heading,
     error,
     wait: (save: boolean) => run("markers_wait", { save }),
@@ -167,6 +207,8 @@ export function useMarkers() {
     guide: (id: string | null) => call("markers_guide", { id }),
     code: (id: string) => run<string>("markers_code", { id }),
     add: (code: string) => call("markers_import", { code }),
+    share: (id: string, to: Audience) => call("markers_share", { id, to }),
+    keep: (id: string) => call("markers_keep", { id }),
     autoShip: (on: boolean) => call("markers_auto_ship", { on }),
   };
 }
