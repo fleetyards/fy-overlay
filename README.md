@@ -112,11 +112,20 @@ The status only says which type of ship a member is in: two ships of the same ty
 
 ## Dashboard (preview)
 
-The first tab of the overlay's window: a hologram and pictures of the ship you're in, speed, altitude and heading, hull, shields and warning lights, fuel, quantum travel,
+The first tab of the overlay's window, laid out like a cockpit: flight instruments, warning lights, a hologram of the ship you're in with its shields around it, what is switched on, fuel or the quantum route,
 weapons, your vitals, location and contract, and how the game runs. The arrow button moves it to a window of its own for a second screen, where the pin
 keeps it on top; **Bring it back here** on the page, or closing that window, moves it back. It reads the same telemetry as the HUD, needs no Fleetyards account except for the fleet contracts, and nothing on it is uploaded; for a contract you accept, it looks up on Fleetyards what it can bring, without your account. Move, size and hide its
 panels, and choose what each one shows, with the sliders button. While you do, the panels are filled with example data and stand where they do in game, so you can
-arrange them without it running. Switch between **In a ship** and **On foot** to see both: they share one layout.
+arrange them without it running. Switch between **In a ship**, **Route set** and **On foot** to see them all: they share one layout. A panel that
+has something to show in both can be kept to one of them in its options.
+
+**Flight** has a compass between scales for your speed and height, with boost, vertical speed and g-force. The height is the one over the
+ground, with the altitude under it. A ship's radar finds the ground up to about 500 m below; higher up, the scale is named **Altitude** and shows that, and in space
+there is neither. The game tells no pitch or roll, so there is no artificial horizon. In a low or narrow panel, the compass becomes a strip with the figures under it.
+
+The ten **warning lights** at the top always stay in their place: orange is a caution, red a warning, dim means off. A missile or a hit
+also takes the place of the ship's name. **Ship** shows what is out or switched on: gear, doors, lights, VTOL and the flight assists.
+**Fuel** makes way for **Quantum travel** while a route is set, which has the fuel too.
 
 ![Customizing the dashboard with example data in a ship](docs/images/dashboard-customize.png)
 
@@ -131,8 +140,8 @@ It is on unless you pulled a panel to a height of your own in an earlier version
 
 ![The Dash tab while the dashboard is in a window of its own](docs/images/dashboard-moved.png)
 
-Out of a ship, the top row shows your pulse, body and outside temperature, gravity, radiation
-and stance instead, and the Heartbeat panel traces your pulse, in orange or red when your
+Out of a ship, the lights are about you: health, oxygen, food, water, body heat, air, radiation, injuries, armistice zones and your crime stat. **Surroundings** shows the
+temperatures, pressure, gravity and radiation, and the Heartbeat panel traces your pulse, in orange or red when your
 health is low or your pulse is too high. The Body panel shows you as a hologram in
 the armour you wear, with the parts the game reports as injured in orange or red;
 the You panel lists those injuries with their treatment tier. The game notes injuries in its
@@ -161,8 +170,8 @@ picks another; it opens there again next time. **Open the dashboard with the gam
 game; if the overlay's window is already open on that screen, it shows its Dash tab instead. It is off by default. **Presets** lay the panels out for a CORSAIR
 Xeneon Edge (2560×720), wide or tall, and fill it if it's connected. With an Edge connected, the dashboard
 offers this by itself until you answer or arrange it yourself. On an Edge, a layout you never changed becomes the one for that screen, and **Reset** goes back to it. Wide, the hologram or the
-body stands on the left at the screen's full height with the rest beside it; tall, it is on top
-with the rest in two columns under it. Both use **Fit to screen**. If you used one before, choose it again to get the new layout. The holograms hold still until dragged; **Turn by
+body stands on the left at the screen's full height, with the flight instruments next to it; tall, the instruments are on top
+with the rest in two columns under them. Both use **Fit to screen**. If you used one of them, or the usual layout, without moving anything, it becomes the new one by itself; one you arranged keeps its places and gets the **Flight** panel on top of the middle column. The holograms hold still until dragged; **Turn by
 itself** in their options makes them turn. On a touch screen, two fingers zoom them, and the map too.
 
 On an Edge, the tabs, buttons and other things to tap are larger in every tab, to fit a finger.
@@ -178,6 +187,10 @@ In a wide window, **Squad**, **Beacons**, **Markers** and **KOS** use the full w
 ![The KOS tab on a Xeneon Edge](docs/images/edge-kos.png)
 
 ![The Dash tab on a Xeneon Edge](docs/images/edge.png)
+
+![Under fire, close to the ground](docs/images/edge-fight.png)
+
+![Out of the ship](docs/images/edge-foot.png)
 
 ![The dashboard on an upright Xeneon Edge](docs/images/dashboard-tall.png)
 

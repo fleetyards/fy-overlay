@@ -19,6 +19,7 @@ html.edge .text { min-height: var(--tap); font-size: 1rem; }
 /* The space under the buttons is all there is above the panels: they need the height. */
 html.edge .board__head { padding-block: 10px; }
 html.edge .board__body { padding-top: 0; }
+html.edge .light { height: calc(var(--tap) - 6px); font-size: 0.9375rem; }
 
 /* The panels' headings keep their height too, so they stay in place while customizing. */
 html.edge .dpanel__tools { margin-block: -20px; }

@@ -24,9 +24,11 @@ const SHARES = 12;
 export const slotsFor = (height: number) => SLOTS.filter((s) => height > 1400 || s.share >= 4);
 const MIN_WIDTH = 220;
 
-export const TILES = ["Speed", "Altitude", "Vertical", "Heading", "G-force", "Mode"];
-/** The metrics in their place while the player is out of a ship. */
-export const FOOT_TILES = ["Pulse", "Body", "Outside", "Gravity", "Radiation", "Stance"];
+/** The warning lights at the top, by what the game calls them. */
+export const SHIP_LIGHTS = { pwr: "Power", wpn: "Weapons", thr: "Thrust", shld: "Shields", cool: "Cooling", qdrv: "Quantum", radr: "Radar", prox: "Proximity", hit: "Hit", misl: "Missile" } as const;
+export const LIGHTS: string[] = Object.values(SHIP_LIGHTS);
+/** The ones in their place while the player is out of a ship. */
+export const FOOT_LIGHTS = ["Health", "Oxygen", "Food", "Water", "Body heat", "Air", "Radiation", "Injury", "Armistice", "Crime stat"];
 
 /** Pictures of the ship come from Fleetyards. */
 const PICTURE = "Shows up while you're in a ship that Fleetyards has a picture of.";
@@ -47,14 +49,16 @@ export type View = (typeof VIEWS)[number]["view"];
 
 /** `items` can be switched off one by one; `empty` says when there is something to show. */
 export const PANELS = [
-  { id: "holo", title: "Hologram", x: 0, items: [], empty: PICTURE },
+  { id: "flight", title: "Flight", x: 4, items: ["Heading", "Speed", "Height", "Vertical", "G-force", "Boost"], empty: SHIP },
+  { id: "holo", title: "Hologram", x: 0, items: ["Shield ring", "Hull and shields"], empty: PICTURE },
   { id: "body", title: "Body", x: 0, items: [], empty: "Shows up while you're out of a ship." },
-  { id: "ship", title: "Ship", x: 0, items: ["Hull", "Shields", "Shield sides", "Warnings", "Gear", "Doors", "Lights"], empty: SHIP },
+  { id: "ship", title: "Ship", x: 0, items: ["Hull", "Shields", "Shield sides", "Gear", "Doors", "Lights", "VTOL", "Coupled", "G-safe", "Cruise", "Limiter"], empty: SHIP },
   { id: "power", title: "Power", x: 0, items: [], empty: SHIP },
   { id: "weapons", title: "Weapons", x: 0, items: ["Guns", "Countermeasures"], empty: "Shows up in a ship with weapons." },
-  { id: "quantum", title: "Quantum travel", x: 4, items: ["Arrival in", "Distance", "Spool", "Calibration"], empty: "Shows up in a ship with a quantum drive." },
-  { id: "fuel", title: "Fuel and boost", x: 4, items: ["Hydrogen", "Quantum fuel", "Boost"], empty: SHIP },
+  { id: "quantum", title: "Quantum travel", x: 4, items: ["Arrival in", "Distance", "Spool", "Calibration", "Fuel"], empty: "Takes the place of the fuel while a route is set." },
+  { id: "fuel", title: "Fuel", x: 4, items: ["Hydrogen", "Quantum fuel", "Boost"], empty: "Shows up while you're in a ship. A route takes its place if Quantum travel is on the board." },
   { id: "pulse", title: "Heartbeat", x: 4, items: [], empty: GAME },
+  { id: "surroundings", title: "Surroundings", x: 4, items: ["Body", "Outside", "Pressure", "Gravity", "Radiation"], empty: GAME },
   { id: "location", title: "Location", x: 4, items: ["Path", "Jurisdiction", "Armistice zone"], empty: GAME },
   { id: "you", title: "You", x: 8, items: ["Health", "Oxygen", "Food", "Water", "Injuries", "Outside", "Intoxication", "Crime stat"], empty: GAME },
   { id: "contract", title: "Contracts", x: 8, items: ["Current objective", "Objectives", "Time left", "Rewards", "Other contracts", "Finished"], empty: "Shows up once you accept a contract in the game." },
@@ -70,6 +74,21 @@ const isView = (id: PanelId) => VIEWS.some((v) => v.id === id);
 export const isPicture = (id: PanelId) => id === "holo" || id === "body" || isView(id);
 export const isHolo = (id: PanelId) => id === "holo" || id === "body";
 
+/** When a panel is there: src/Dashboard.vue tells a ship from everywhere else. */
+export const WHENS = [
+  { id: "always", title: "Always" },
+  { id: "ship", title: "In a ship" },
+  { id: "foot", title: "On foot" },
+] as const;
+export type When = (typeof WHENS)[number]["id"];
+/** The panels that have something to show in a ship and out of one. */
+const BOTH: readonly PanelId[] = ["pulse", "surroundings", "location", "you", "contract", "fleet-contracts", "performance"];
+export const isBoth = (id: PanelId) => BOTH.includes(id);
+export const isNow = (c: Pick<Cell, "when">, inShip: boolean) => c.when === "always" || (c.when === "ship") === inShip;
+
+/** Panels that take turns in one place. */
+const TURNS: readonly (readonly PanelId[])[] = [["holo", "body"], ["quantum", "fuel"]];
+
 export interface Cell {
   id: PanelId;
   x: number;
@@ -79,6 +98,7 @@ export interface Cell {
   /** Its height on a board that fits the screen, one of [`SLOTS`]. */
   share: number;
   hidden: boolean;
+  when: When;
   /** Without a heading and a background. */
   bare: boolean;
   /** The side the hologram shows first; null: the default view. */
@@ -92,6 +112,7 @@ export interface Cell {
 export interface Board {
   /** The panels are as high as their content or as pulled. Otherwise they fill the height of the screen, by their shares. */
   free: boolean;
+  /** The warning lights that are switched off. */
   tilesOff: string[];
   cells: Cell[];
 }
@@ -101,13 +122,68 @@ export interface Box { x: number; w: number; y: number; h: number }
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const whole = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : fallback);
 
-const TALL: readonly PanelId[] = ["holo", "body", "ship", "you", "contract"];
+type Row = [id: PanelId, x: number, w: number, share: number, more?: Partial<Cell>];
 
-export const defaultBoard = (): Board => ({
-  free: false,
-  tilesOff: [],
-  cells: PANELS.map(({ id, x }) => ({ id, x, w: 4, h: null, share: TALL.includes(id) ? 6 : 4, hidden: isView(id), bare: false, view: null, spin: false, off: [] })),
-});
+/** The panels of a layout from top to bottom; the ones it doesn't name are hidden, last. */
+function build(rows: Row[]): Board {
+  const cell = (id: PanelId, x: number, w = 4, share = 4): Cell => ({ id, x, w, h: null, share, hidden: false, when: "always", bare: false, view: null, spin: false, off: [] });
+  const cells = rows.map(([id, x, w, share, more]) => ({ ...cell(id, x, w, share), ...more }));
+  const rest = PANELS.filter((p) => !cells.some((c) => c.id === p.id)).map((p) => ({ ...cell(p.id, p.x), hidden: true }));
+  return { free: false, tilesOff: [], cells: [...cells, ...rest] };
+}
+
+/** The hologram has them already. */
+const STATES_ONLY: Partial<Cell> = { off: ["Hull", "Shields", "Shield sides"] };
+/** The flight panel has the boost. */
+const TANKS_ONLY: Partial<Cell> = { off: ["Boost"] };
+const FOOT: Partial<Cell> = { when: "foot" };
+
+export const defaultBoard = (): Board =>
+  build([
+    ["holo", 0, 4, 6],
+    ["body", 0, 4, 6],
+    ["ship", 0, 4, 6, STATES_ONLY],
+    ["performance", 0, 4, 4, FOOT],
+    ["flight", 4, 4, 6],
+    ["pulse", 4, 4, 6, FOOT],
+    ["quantum", 4, 4, 4],
+    ["fuel", 4, 4, 4, TANKS_ONLY],
+    ["weapons", 4, 4, 4],
+    ["surroundings", 4, 4, 6, FOOT],
+    ["you", 8, 4, 4],
+    ["location", 8, 4, 4, FOOT],
+    ["contract", 8, 4, 4],
+    ["fleet-contracts", 8, 4, 4],
+  ]);
+
+/** The layouts the overlay came with up to 0.16.0, before the flight panel: `panel:column+width/height`. */
+const FORMER: Record<"default" | "edge-wide" | "edge-tall", string> = {
+  default:
+    "holo:0+4/6 body:0+4/6 ship:0+4/6 power:0+4/4 weapons:0+4/4 quantum:4+4/4 fuel:4+4/4 pulse:4+4/4 location:4+4/4 you:8+4/6 contract:8+4/6 fleet-contracts:8+4/4 performance:4+4/4",
+  "edge-wide":
+    "holo:0+2/12 body:0+2/12 ship:2+2/8 power:2+2/4 quantum:4+2/4 fuel:4+2/4 weapons:4+2/4 pulse:6+2/6 location:6+2/6 you:8+2/6 fleet-contracts:8+2/6 contract:10+2/12",
+  "edge-tall":
+    "holo:0+12/6 body:0+12/6 ship:0+6/2 power:0+6/2 weapons:0+6/2 pulse:0+6/2 location:0+6/2 you:6+6/3 quantum:6+6/2 fuel:6+6/2 contract:6+6/3 fleet-contracts:6+6/2",
+};
+
+/** Takes a layout from before the flight panel along: one nobody arranged becomes what it is now. */
+function renew(board: Board): Board {
+  const old = board.cells.filter((c) => c.id !== "flight" && c.id !== "surroundings");
+  const print = old.filter((c) => !c.hidden).map((c) => `${c.id}:${c.x}+${c.w}/${c.share}`).join(" ");
+  const former = (Object.keys(FORMER) as (keyof typeof FORMER)[]).find((k) => FORMER[k] === print);
+  if (former && !board.free) {
+    const now = former === "default" ? defaultBoard() : presetBoard(former);
+    // What they chose for the holograms stays.
+    return { ...now, cells: now.cells.map((c) => { const o = old.find((p) => p.id === c.id); return o ? { ...c, bare: o.bare, view: o.view, spin: o.spin } : c; }) };
+  }
+  // An arranged one gets the instruments on top of their column, where the row of figures was.
+  const flight = board.cells.find((c) => c.id === "flight")!;
+  const around = board.cells.find((c) => c.id === "surroundings")!;
+  return {
+    ...board,
+    cells: [{ ...flight, hidden: false }, { ...around, hidden: false }, ...old.map((c) => (c.id === "holo" ? { ...c, off: ["Hull and shields"] } : c))],
+  };
+}
 
 /** A saved layout. What it doesn't know, such as a panel added since, is as in the default one. */
 export function readBoard(json: string | null): Board {
@@ -132,6 +208,7 @@ export function readBoard(json: string | null): Board {
       h: typeof c.h === "number" ? Math.max(MIN_HEIGHT, whole(c.h, MIN_HEIGHT)) : null,
       share: SLOTS.find((s) => s.share === c.share)?.share ?? board.cells.find((o) => o.id === panel.id)!.share,
       hidden: c.hidden === true,
+      when: (isBoth(panel.id) && WHENS.find((v) => v.id === c.when)?.id) || "always",
       bare: c.bare === true && isPicture(panel.id),
       view: (panel.id === "holo" && VIEWS.find((v) => v.view === c.view)?.view) || null,
       spin: c.spin === true && isHolo(panel.id),
@@ -140,7 +217,8 @@ export function readBoard(json: string | null): Board {
   }
   // Up to 0.16.0, `fit` was off unless asked for: only heights the player pulled show that they want it so.
   const free = typeof saved.free === "boolean" ? saved.free : saved.fit !== true && cells.some((c) => c.h !== null);
-  return { free, tilesOff: known(saved.tilesOff, [...TILES, ...FOOT_TILES]), cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
+  const read: Board = { free, tilesOff: known(saved.tilesOff, [...LIGHTS, ...FOOT_LIGHTS]), cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
+  return cells.length && !cells.some((c) => c.id === "flight") ? renew(read) : read;
 }
 
 /** Layouts made for one screen, picked in the customize bar. */
@@ -152,46 +230,46 @@ export type Preset = (typeof PRESETS)[number]["id"];
 
 /**
  * A layout for a CORSAIR Xeneon Edge, 2560×720, that fills it without scrolling.
- * Wide, six columns stand side by side, the hologram or the body on the left; on
- * foot the ship's columns drop out and the rest share the width. Tall, the
- * hologram or the body is on top and the rest stand in two columns under it.
+ * Wide, the flight instruments stand in the middle of the ship's panels, with
+ * the hologram or the body on the left. Tall, they are on top and the rest
+ * stand in two columns under them.
  */
 export function presetBoard(preset: Preset): Board {
-  const board = defaultBoard();
-  const layout: [PanelId, number, number, number][] =
+  return build(
     preset === "edge-wide"
       ? [
           ["holo", 0, 2, 12],
           ["body", 0, 2, 12],
-          ["ship", 2, 2, 8],
-          ["power", 2, 2, 4],
-          ["quantum", 4, 2, 4],
-          ["fuel", 4, 2, 4],
-          ["weapons", 4, 2, 4],
-          ["pulse", 6, 2, 6],
-          ["location", 6, 2, 6],
-          ["you", 8, 2, 6],
-          ["fleet-contracts", 8, 2, 6],
-          ["contract", 10, 2, 12],
+          ["flight", 2, 4, 12],
+          ["pulse", 2, 4, 6, FOOT],
+          ["surroundings", 2, 4, 6, FOOT],
+          ["ship", 6, 2, 8, STATES_ONLY],
+          ["power", 6, 2, 4],
+          ["quantum", 8, 2, 6],
+          ["fuel", 8, 2, 6, TANKS_ONLY],
+          ["weapons", 8, 2, 6],
+          ["location", 8, 2, 6, FOOT],
+          ["performance", 8, 2, 6, FOOT],
+          ["you", 10, 2, 6],
+          ["contract", 10, 2, 6],
+          ["fleet-contracts", 10, 2, 4],
         ]
       : [
-          ["holo", 0, 12, 6],
-          ["body", 0, 12, 6],
-          ["ship", 0, 6, 2],
-          ["power", 0, 6, 2],
-          ["weapons", 0, 6, 2],
-          ["pulse", 0, 6, 2],
+          ["flight", 0, 12, 3],
+          ["pulse", 0, 12, 2, FOOT],
+          ["holo", 0, 6, 3],
+          ["body", 0, 6, 4],
+          ["ship", 6, 6, 3, STATES_ONLY],
+          ["surroundings", 6, 6, 4, FOOT],
+          ["quantum", 0, 6, 2],
+          ["fuel", 0, 6, 2, TANKS_ONLY],
+          ["weapons", 6, 6, 2],
+          ["you", 0, 6, 2],
           ["location", 0, 6, 2],
-          ["you", 6, 6, 3],
-          ["quantum", 6, 6, 2],
-          ["fuel", 6, 6, 2],
-          ["contract", 6, 6, 3],
+          ["contract", 6, 6, 2],
           ["fleet-contracts", 6, 6, 2],
-        ];
-  const cells: Cell[] = layout.map(([id, x, w, share]) => ({ ...board.cells.find((c) => c.id === id)!, x, w, share }));
-  // Performance and the ship's pictures stay hidden, last.
-  const rest = board.cells.filter((c) => !cells.some((o) => o.id === c.id)).map((c) => ({ ...c, hidden: true }));
-  return { free: false, tilesOff: [], cells: [...cells, ...rest] };
+        ],
+  );
 }
 
 /** What there is before the player arranges anything, by the Xeneon Edge it is on, if any. */
@@ -250,8 +328,7 @@ export function place(cells: Cell[], height: (c: Cell) => number): Map<PanelId, 
  * [`MIN_HEIGHT`] none gets, and the board scrolls after all.
  */
 export function placeSlots(cells: Cell[], height: number, there: (c: Cell) => boolean): Map<PanelId, Box> {
-  // The hologram and the body take turns in one place.
-  const twin = (c: Cell) => isHolo(c.id) && !there(c) && cells.some((o) => o !== c && isHolo(o.id) && there(o));
+  const twin = (c: Cell) => !there(c) && cells.some((o) => o !== c && there(o) && TURNS.some((t) => t.includes(c.id) && t.includes(o.id)));
   const all = cells.filter((c) => !twin(c));
   /** The longest pile of shares over or under a cell. */
   const pile = (c: Cell, among: Cell[], by: -1 | 1): number => {

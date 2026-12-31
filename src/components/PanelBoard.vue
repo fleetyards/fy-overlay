@@ -5,7 +5,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, useTemplateRef, watch 
 import { faEyeSlash, faListCheck, faSquare, faUpDownLeftRight } from "@fortawesome/free-solid-svg-icons";
 import DashPanel from "./DashPanel.vue";
 import FaIcon from "./FaIcon.vue";
-import { COLUMNS, GAP, MIN_HEIGHT, PANELS, VIEWS, drop, fit, isHolo, isPicture, minColumns, place, placeSlots, shift, sizeOf, slotsFor, squeeze, type Cell, type PanelId } from "../lib/board";
+import { COLUMNS, GAP, MIN_HEIGHT, PANELS, VIEWS, WHENS, drop, fit, isBoth, isHolo, isNow, isPicture, minColumns, place, placeSlots, shift, sizeOf, slotsFor, squeeze, type Cell, type PanelId } from "../lib/board";
 
 export interface PanelState {
   shown: boolean;
@@ -16,7 +16,7 @@ export interface PanelState {
   meta?: string | null;
 }
 
-const props = defineProps<{ panels: Record<PanelId, PanelState>; editing: boolean; /** Fills the height it is given. */ fit: boolean }>();
+const props = defineProps<{ panels: Record<PanelId, PanelState>; editing: boolean; /** Fills the height it is given. */ fit: boolean; /** Which of the panels that have a `when` are there. */ inShip: boolean }>();
 const cells = defineModel<Cell[]>({ required: true });
 
 const root = useTemplateRef<HTMLElement>("root");
@@ -33,7 +33,8 @@ const arranging = ref(false);
 watch(() => props.editing, () => (arranging.value = false));
 
 const visible = (id: PanelId) => props.panels[id].shown || !!props.panels[id].missing;
-const onBoard = (c: Cell) => !c.hidden && (visible(c.id) || !!props.panels[c.id].keep);
+const inUse = (c: Cell) => !c.hidden && isNow(c, props.inShip);
+const onBoard = (c: Cell) => inUse(c) && (visible(c.id) || !!props.panels[c.id].keep);
 const fitted = computed(() => fit(cells.value.filter(onBoard), width.value));
 const layout = computed(() => {
   const { cells: placed, columns } = arranging.value ? { cells: fitted.value, columns: COLUMNS } : squeeze(fitted.value);
@@ -44,8 +45,8 @@ const slots = computed(() => props.fit && sizeOf(width.value) !== "narrow");
 const slotSizes = computed(() => slotsFor(height.value));
 const boxesOf = (all: Cell[]) =>
   slots.value
-    ? placeSlots(fit(all.filter((c) => !c.hidden), width.value), height.value, (c) => visible(c.id))
-    : place(all.filter((c) => !c.hidden && visible(c.id)), heightOf);
+    ? placeSlots(fit(all.filter(inUse), width.value), height.value, (c) => visible(c.id))
+    : place(all.filter((c) => inUse(c) && visible(c.id)), heightOf);
 const boxes = computed(() => {
   if (!slots.value) return place(layout.value.shown, heightOf);
   // Across as squeezed, up and down as they share the height.
@@ -72,6 +73,12 @@ const px = (box: { x: number; w: number; y: number }) => ({
 });
 
 const change = (id: PanelId, to: Partial<Cell>) => (cells.value = cells.value.map((c) => (c.id === id ? { ...c, ...to } : c)));
+
+/** Set to be there only in the other case, it is gone from here: so are its options. */
+function setWhen(id: PanelId, when: Cell["when"]) {
+  if (!isNow({ when }, props.inShip)) options.value = null;
+  change(id, { when });
+}
 
 function toggleItem(cell: Cell, item: string) {
   change(cell.id, { off: cell.off.includes(item) ? cell.off.filter((i) => i !== item) : [...cell.off, item] });
@@ -225,7 +232,7 @@ onUnmounted(() => watcher.disconnect());
             <button v-if="isPicture(panel.id)" class="btn btn--xs btn--bare" :class="{ active: !cell.bare }" :aria-pressed="!cell.bare" :aria-label="`Panel around ${panel.title}`" title="With or without the panel" @click="change(panel.id, { bare: !cell.bare })">
               <FaIcon :icon="faSquare" />
             </button>
-            <button v-if="panel.items.length || isHolo(panel.id) || slots" class="btn btn--xs btn--bare" :class="{ active: options === panel.id }" :aria-expanded="options === panel.id" :aria-label="`Options of ${panel.title}`" :title="slots ? 'Height, and what it shows' : 'What it shows'" @click="options = options === panel.id ? null : panel.id">
+            <button v-if="panel.items.length || slots" class="btn btn--xs btn--bare" :class="{ active: options === panel.id }" :aria-expanded="options === panel.id" :aria-label="`Options of ${panel.title}`" :title="slots ? 'Height, and what it shows' : 'What it shows'" @click="options = options === panel.id ? null : panel.id">
               <FaIcon :icon="faListCheck" />
             </button>
             <button class="btn btn--xs btn--bare" :aria-label="`Hide ${panel.title}`" title="Hide" @click="change(panel.id, { hidden: true })"><FaIcon :icon="faEyeSlash" /></button>
@@ -237,6 +244,9 @@ onUnmounted(() => watcher.disconnect());
           <p class="cell__when">{{ panel.empty }}</p>
           <div v-if="slots" class="cell__slots" role="group" :aria-label="`Height of ${panel.title}`">
             <button v-for="s in slotSizes" :key="s.share" class="btn btn--xs" :class="{ active: cell.share === s.share }" :aria-pressed="cell.share === s.share" @click="change(panel.id, { share: s.share })">{{ s.title }}</button>
+          </div>
+          <div v-if="isBoth(panel.id)" class="cell__slots" role="group" :aria-label="`When ${panel.title} is there`">
+            <button v-for="s in WHENS" :key="s.id" class="btn btn--xs" :class="{ active: cell.when === s.id }" :aria-pressed="cell.when === s.id" @click="setWhen(panel.id, s.id)">{{ s.title }}</button>
           </div>
           <template v-if="panel.id === 'holo'">
             <label v-for="v in [{ view: null, title: 'Default view' }, ...VIEWS]" :key="v.title"><input type="radio" name="holo-view" :checked="cell.view === v.view" @change="change(panel.id, { view: v.view })" /> {{ v.title }}</label>

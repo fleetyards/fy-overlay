@@ -11,17 +11,23 @@ import HealthRing from "./components/HealthRing.vue";
 import FaIcon from "./components/FaIcon.vue";
 import FleetContracts from "./components/FleetContracts.vue";
 import GameContracts from "./components/GameContracts.vue";
+import FuelGauge from "./components/FuelGauge.vue";
+import FlightDeck from "./components/FlightDeck.vue";
 import HeartTrace from "./components/HeartTrace.vue";
 import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
+import ScaleBar from "./components/ScaleBar.vue";
+import ShieldRing from "./components/ShieldRing.vue";
+import StatusLights, { type Light } from "./components/StatusLights.vue";
 import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
-import { FOOT_TILES, PANELS, PRESETS, TILES, VIEWS, isUntouched, presetBoard, readBoard, startBoard, type Board, type PanelId, type Preset } from "./lib/board";
+import { FOOT_LIGHTS, LIGHTS, PANELS, PRESETS, SHIP_LIGHTS, VIEWS, isUntouched, presetBoard, readBoard, startBoard, type Board, type PanelId, type Preset } from "./lib/board";
 import { useContracts } from "./lib/contracts";
 import { edge as edgeShape } from "./lib/edge";
+import { heightOf } from "./lib/flight";
 import { popOut, useLive } from "./lib/live";
 import { SCENES, sampleFleets, sampleSnapshot, type Scene } from "./lib/sample";
 import { DASHBOARD_SCREEN, loadScreens, type Screen } from "./lib/screens";
-import { level, pulseLevel, shieldLevel, shipLabel, worse } from "./lib/ship";
+import { level, pulseLevel, shieldLevel, shipLabel, worse, type Level } from "./lib/ship";
 import {
   connection,
   connectionHint,
@@ -178,7 +184,7 @@ const hidden = computed(() => PANELS.filter((p) => (panels.value[p.id].shown || 
 function showPanel(id: PanelId) {
   board.value.cells = board.value.cells.map((c) => (c.id === id ? { ...c, hidden: false } : c));
 }
-function toggleTile(label: string) {
+function toggleLight(label: string) {
   const off = board.value.tilesOff;
   board.value.tilesOff = off.includes(label) ? off.filter((t) => t !== label) : [...off, label];
 }
@@ -245,36 +251,62 @@ const place = computed(() => {
 
 const fixed = (v: number | undefined, digits = 0) => (typeof v === "number" ? v.toFixed(digits) : "–");
 
-/** The player's own readings, where the flight's would be. `warn` when one needs a look. */
-const footTiles = computed(() => {
+const env = computed(() => actor.value?.environment);
+const bodyHeat = computed(() => actor.value?.vitals?.body_temperature?.current);
+const FINE_HEAT: [number, number] = [35, 38.5];
+const offHeat = computed(() => bodyHeat.value !== undefined && (bodyHeat.value < FINE_HEAT[0] || bodyHeat.value > FINE_HEAT[1]));
+
+const surroundings = computed(() => {
   const v = actor.value?.vitals;
-  const env = actor.value?.environment;
-  const pulse = v?.heart_rate;
-  const body = v?.body_temperature?.current;
-  const outside = env?.external_temperature;
-  const radiation = env?.ambient_radiation_rate;
+  const outside = env.value?.external_temperature;
+  const radiation = env.value?.ambient_radiation_rate;
+  const reading = (label: string, value: number | undefined, digits: number, unit: string, min: number, max: number) => ({ label, value: value ?? null, text: fixed(value, digits), unit, min, max });
   return [
-    { label: "Pulse", value: pulse ? fixed(pulse) : "–", unit: "bpm", warn: !!pulseLevel(pulse ?? null) },
-    { label: "Body", value: fixed(body, 1), unit: "°C", warn: body !== undefined && (body < 35 || body > 38.5) },
-    { label: "Outside", value: fixed(outside), unit: "°C", warn: !!env && !env.breathable_atmosphere },
-    { label: "Gravity", value: fixed(v?.gravity, 2), unit: "g", warn: false },
-    { label: "Radiation", value: fixed(radiation, 2), unit: "", warn: (radiation ?? 0) > 0 },
-    { label: "Stance", value: stance.value ?? "–", unit: "", warn: false },
-  ].filter((t) => !board.value.tilesOff.includes(t.label));
+    { ...reading("Body", bodyHeat.value, 1, "°C", 33, 41), good: FINE_HEAT, warn: offHeat.value },
+    reading("Outside", outside, 0, "°C", -100, 100),
+    reading("Pressure", v?.pressure, 2, "atm", 0, 2),
+    reading("Gravity", v?.gravity, 2, "g", 0, 2),
+    { ...reading("Radiation", radiation, 2, "", 0, 10), warn: (radiation ?? 0) > 0 },
+  ].filter((r) => on("surroundings", r.label));
 });
 
-const tiles = computed(() => {
-  const i = instruments.value;
-  if (!i) return onFoot.value ? footTiles.value : [];
-  const altitude = distance(i.altitude) ?? { value: "–", unit: "" };
+const TONES: Record<Level, Light["tone"]> = { "": "ok", warn: "warn", bad: "bad" };
+const lights = computed<Light[]>(() => {
+  const shown = (l: Light) => !board.value.tilesOff.includes(l.label);
+  if (vehicle.value) {
+    const all = vehicle.value.annunciators ?? {};
+    return Object.entries(SHIP_LIGHTS).map(([key, label]): Light => {
+      const s = all[key] ?? "";
+      return { label, tone: s.includes("_MAJOR_") ? "bad" : s.includes("_MINOR_") ? "warn" : s.endsWith("_NOMINAL") && !["prox", "hit", "misl"].includes(key) ? "ok" : "off", flash: s.endsWith("_FLASHING") };
+    }).filter(shown);
+  }
+  if (!actor.value) return [];
+  const v = actor.value.vitals;
+  const vital = (label: string, g: Parameters<typeof share>[0]): Light => ({ label, tone: share(g) === null ? "off" : TONES[level(share(g))] });
   return [
-    { label: "Speed", value: fixed(i.speed), unit: "m/s" },
-    { label: "Altitude", ...altitude },
-    { label: "Vertical", value: fixed(i.vertical_speed_indicator), unit: "m/s" },
-    { label: "Heading", value: `${fixed(i.heading)}°`, unit: "" },
-    { label: "G-force", value: fixed(i.g_meter?.current, 1), unit: "g" },
-    { label: "Mode", value: enumLabel(vehicle.value?.master_mode?.mode, "VEHICLE_MASTER_MODE") ?? "–", unit: "" },
-  ].filter((t) => !board.value.tilesOff.includes(t.label));
+    vital("Health", v?.health),
+    vital("Oxygen", v?.oxygen),
+    vital("Food", v?.hunger),
+    vital("Water", v?.thirst),
+    { label: "Body heat", tone: bodyHeat.value === undefined ? "off" : offHeat.value ? "warn" : "ok" } as Light,
+    { label: "Air", tone: !env.value ? "off" : env.value.breathable_atmosphere ? "ok" : "warn" } as Light,
+    { label: "Radiation", tone: (env.value?.ambient_radiation_rate ?? 0) > 0 ? "warn" : "off" } as Light,
+    { label: "Injury", tone: injuries.value.some((i) => i.bad) ? "bad" : injuries.value.length ? "warn" : "off" } as Light,
+    { label: "Armistice", tone: place.value.armistice ? "on" : "off" } as Light,
+    { label: "Crime stat", tone: (actor.value.state?.crime_stat ?? 0) > 0 ? "warn" : "off" } as Light,
+  ].filter(shown);
+});
+
+/** What can't wait, in place of the ship's name. */
+const alarm = computed(() => {
+  const a = vehicle.value?.annunciators;
+  if (a?.misl?.includes("_MAJOR_") || a?.misl?.includes("_MINOR_")) return "Missile incoming";
+  if (a?.hit?.includes("_MAJOR_")) return "Under fire";
+  return dead.value && !vehicle.value ? "Dead" : null;
+});
+const mode = computed(() => {
+  const name = enumLabel(vehicle.value?.master_mode?.mode, "VEHICLE_MASTER_MODE");
+  return name ? `${name} mode` : null;
 });
 
 /** A bar if the value is a share, else the number as the game sends it. */
@@ -290,17 +322,12 @@ const fuel = computed(() => {
   if (i.boost) bars.push({ ...amount("Boost", i.boost.reserves), level: i.boost.critical ? "bad" : "" });
   return bars;
 });
+/** The game names no destination while no route is set. */
+const routed = computed(() => !!quantum.value && (!!quantum.value.destination || quantum.value.state === "Aligning"));
+const onRoute = computed(() => routed.value && !board.value.cells.find((c) => c.id === "quantum")?.hidden);
+const routeFuel = computed(() => (on("quantum", "Fuel") ? fuel.value.filter((b) => b.label !== "Boost") : []));
 const fuelShown = computed(() => fuel.value.filter((b) => on("fuel", b.label)));
 
-const LIGHTS: Record<string, string> = {
-  pwr: "Power", wpn: "Weapons", thr: "Thrusters", shld: "Shields", cool: "Coolers",
-  qdrv: "Quantum drive", radr: "Radar", prox: "Proximity", hit: "Hit", misl: "Missile",
-};
-const warnings = computed(() =>
-  Object.entries(vehicle.value?.annunciators ?? {})
-    .map(([key, value]) => ({ key, label: LIGHTS[key] ?? key, major: value.includes("_MAJOR_"), minor: value.includes("_MINOR_") }))
-    .filter((l) => l.major || l.minor),
-);
 const systems = computed(() =>
   Object.entries(vehicle.value?.power ?? {}).map(([key, on]) => ({ key, on, label: key[0].toUpperCase() + key.slice(1).replace(/_/g, " ") })),
 );
@@ -308,13 +335,30 @@ const condition = computed(() => {
   const f = vehicle.value?.flight?.state;
   return f ? (f.is_landed ? "Landed" : "In flight") : null;
 });
+/** What the ship has switched on or out. One that the ship doesn't have is left out. */
 const parts = computed(() => {
   const v = vehicle.value;
+  const state = v?.flight?.state;
+  const deployed = (s: string | undefined, down: string, up: string) => {
+    const now = s?.replace("VEHICLE_COMPONENT_DEPLOYMENT_STATE_", "");
+    const said = { DEPLOYED: down, RETRACTED: up, DEPLOYING: "Moving", RETRACTING: "Moving" }[now ?? ""];
+    return said ? { value: said, tone: now === "DEPLOYED" ? "on" : said === "Moving" ? "warn" : "" } : null;
+  };
+  const assist = (key: string) => {
+    const a = v?.flight?.settings?.[key];
+    return typeof a === "object" ? { value: a.active ? "On" : a.enabled ? "Off" : "Not now", tone: a.active ? "on" : "" } : null;
+  };
+  const open = v?.doors?.open_state === "DOOR_OPEN_STATE_OPENED";
   return [
-    { label: "Gear", value: enumLabel(v?.flight?.state?.gear, "VEHICLE_COMPONENT_DEPLOYMENT_STATE") },
-    { label: "Doors", value: enumLabel(v?.doors?.open_state, "DOOR_OPEN_STATE") },
-    { label: "Lights", value: v?.lights_enabled ? "On" : "Off" },
-  ].filter((r) => r.value && on("ship", r.label));
+    { label: "Gear", ...deployed(state?.gear, "Down", "Up") },
+    { label: "Doors", ...(v?.doors && { value: open ? "Open" : v.doors.lock_state === "DOOR_LOCK_STATE_LOCKED" ? "Locked" : "Closed", tone: open ? "warn" : "" }) },
+    { label: "Lights", value: v?.lights_enabled ? "On" : "Off", tone: v?.lights_enabled ? "on" : "" },
+    { label: "VTOL", ...deployed(state?.vtol, "On", "Off") },
+    { label: "Coupled", ...assist("ifcs_coupled") },
+    { label: "G-safe", ...assist("ifcs_g_safe") },
+    { label: "Cruise", ...assist("ifcs_cruise_mode") },
+    { label: "Limiter", ...assist("ifcs_speed_limiter") },
+  ].filter((r): r is { label: string; value: string; tone: string } => !!r.value && on("ship", r.label));
 });
 
 const quantum = computed(() => {
@@ -443,13 +487,16 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
   power: { shown: systems.value.length > 0 },
   weapons: { shown: !!(vehicle.value && (weapons.value?.weapons.length || weapons.value?.countermeasures.length)), meta: weapons.value?.preset_name },
   // The jump has the quantum travel's values in its own place.
-  quantum: { shown: !!quantum.value && !jump.value, keep: !!jump.value, meta: quantum.value?.state },
-  fuel: { shown: fuel.value.length > 0 },
+  quantum: { shown: routed.value && !jump.value, keep: !!jump.value, meta: quantum.value?.state },
+  // A route takes its place, and has the fuel too.
+  fuel: { shown: fuel.value.length > 0 && (!onRoute.value || !!jump.value) },
+  flight: { shown: !!instruments.value, meta: mode.value },
+  surroundings: { shown: !!actor.value, meta: env.value ? (env.value.breathable_atmosphere ? "Air is breathable" : "No air to breathe") : null },
   pulse: { shown: !!heart.value },
   body: { shown: onFoot.value, meta: dead.value ? "Dead" : injuries.value.length ? `${injuries.value.length} injured` : "Unhurt" },
   you: {
     shown: !!actor.value,
-    // On foot the pulse has the top row and a panel of its own.
+    // On foot the pulse has a panel of its own.
     meta: onFoot.value ? stance.value : actor.value?.vitals ? `${Math.round(actor.value.vitals.heart_rate)} bpm` : null,
   },
   location: { shown: !!actor.value },
@@ -492,10 +539,13 @@ onUnmounted(() => {
     </Transition>
     <header class="board__head">
       <img v-if="!page" :src="logo" alt="" />
-      <h1>{{ vehicle ? shipLabel(vehicle.class_name) : actor ? (stance === "EVA" ? "EVA" : "On foot") : "Dashboard" }}</h1>
+      <div class="board__what">
+      <h1 :class="{ bad: alarm }" :role="alarm ? 'alert' : undefined">{{ alarm ?? (vehicle ? shipLabel(vehicle.class_name) : actor ? (stance === "EVA" ? "EVA" : "On foot") : "Dashboard") }}</h1>
       <span v-if="actor" class="board__place" :title="place.path">{{ place.name }}</span>
-      <span class="board__spacer" />
-      <span class="status" :class="`status--${state.tone}`">{{ state.label }}</span>
+      </div>
+      <StatusLights v-if="lights.length" class="board__lights" :lights="lights" />
+      <span v-else class="board__spacer" />
+      <span v-if="state.tone !== 'success' && !sample" class="status" :class="`status--${state.tone}`">{{ state.label }}</span>
       <button class="btn btn--xs" :class="{ active: editing }" :aria-pressed="editing" title="Customize the dashboard" @click="editing ? (editing = false) : edit()">
         <FaIcon :icon="faSliders" />
       </button>
@@ -521,13 +571,6 @@ onUnmounted(() => {
       <div v-if="hint && !editing" class="notice" role="status"><FaIcon :icon="faTriangleExclamation" class="notice__icon" /> {{ hint }}</div>
       <p v-else-if="waiting && !editing" class="board__empty">{{ waiting }}</p>
 
-      <div v-if="tiles.length" class="hero" :style="{ '--tiles': tiles.length, '--tiles-narrow': Math.min(3, tiles.length) }">
-        <div v-for="(t, i) in tiles" :key="t.label" class="tile" :class="{ 'tile--primary': i === 0, 'tile--warn': 'warn' in t && t.warn }">
-          <div class="tile__label">{{ t.label }}</div>
-          <div class="tile__value">{{ t.value }} <span v-if="t.unit" class="unit">{{ t.unit }}</span></div>
-        </div>
-      </div>
-
       <section v-if="jump && quantum" class="jump" aria-label="Quantum travel">
         <div class="jump__label">Quantum travel to</div>
         <div class="jump__name">{{ quantum.destination ?? "Unknown destination" }}</div>
@@ -548,7 +591,23 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <PanelBoard v-model="board.cells" :panels="panels" :editing="editing" :fit="!board.free">
+      <PanelBoard v-model="board.cells" :panels="panels" :editing="editing" :fit="!board.free" :in-ship="!!vehicle">
+        <template #flight>
+          <FlightDeck
+            v-if="instruments"
+            :heading="instruments.heading"
+            :speed="instruments.speed"
+            :height="heightOf(instruments)"
+            :climb="instruments.vertical_speed_indicator"
+            :g="instruments.g_meter?.current ?? null"
+            :boost="fraction(instruments.boost?.reserves)"
+            :boost-low="instruments.boost?.critical"
+            :on="(item) => on('flight', item)"
+          />
+        </template>
+        <template #surroundings>
+          <div class="scales"><ScaleBar v-for="r in surroundings" :key="r.label" v-bind="r" /></div>
+        </template>
         <template #holo>
           <template v-if="ship && vehicle">
             <div class="stage">
@@ -561,6 +620,11 @@ onUnmounted(() => {
                 :shields="fraction(vehicle.shields?.level)"
                 :hit="/_M(AJ|IN)OR_/.test(vehicle.annunciators?.hit ?? '')"
               />
+              <ShieldRing v-if="vehicle.shields?.faces.length && on('holo', 'Shield ring')" :faces="vehicle.shields.faces" />
+            </div>
+            <div v-if="on('holo', 'Hull and shields')" class="under slot-more">
+              <DashBar label="Hull" :value="fraction(vehicle.health)" :level="level(fraction(vehicle.health))" />
+              <DashBar v-if="vehicle.shields" label="Shields" :value="fraction(vehicle.shields.level)" :level="shieldLevel(fraction(vehicle.shields.level))" />
             </div>
           </template>
         </template>
@@ -577,11 +641,8 @@ onUnmounted(() => {
             <div v-if="(vehicle.shields?.faces.length ?? 0) > 1 && on('ship', 'Shield sides')" class="faces slot-more" title="Each side of the shields">
               <DashBar v-for="(f, i) in vehicle.shields!.faces" :key="i" :label="`${i + 1}`" :value="fraction(f)" :level="shieldLevel(fraction(f))" />
             </div>
-            <div v-if="warnings.length && on('ship', 'Warnings')" class="chips">
-              <span v-for="w in warnings" :key="w.key" class="chip" :class="w.major ? 'chip--bad' : 'chip--warn'">{{ w.label }}</span>
-            </div>
-            <div v-if="parts.length" class="list slot-cols slot-more">
-              <div v-for="r in parts" :key="r.label" class="row"><span class="row__label">{{ r.label }}</span><span class="row__value">{{ r.value }}</span></div>
+            <div v-if="parts.length" class="switches">
+              <div v-for="r in parts" :key="r.label" class="switch" :class="r.tone && `switch--${r.tone}`"><span class="switch__name">{{ r.label }}</span><span class="switch__state">{{ r.value }}</span></div>
             </div>
           </template>
         </template>
@@ -607,7 +668,7 @@ onUnmounted(() => {
           <template v-if="quantum">
             <p class="lead">{{ quantum.destination ?? "No destination" }}</p>
             <template v-if="quantum.destination">
-              <div v-if="on('quantum', 'Arrival in') || on('quantum', 'Distance')" class="list slot-few">
+              <div v-if="on('quantum', 'Arrival in') || on('quantum', 'Distance')" class="list slot-cols">
                 <div v-if="on('quantum', 'Arrival in')" class="row"><span class="row__label">Arrival in</span><span class="row__value">{{ quantum.eta }}</span></div>
                 <div v-if="on('quantum', 'Distance')" class="row"><span class="row__label">Distance</span><span class="row__value">{{ quantum.distance }}</span></div>
               </div>
@@ -616,13 +677,16 @@ onUnmounted(() => {
                 <DashBar v-if="on('quantum', 'Calibration')" label="Calibration" :value="quantum.calibration" />
               </div>
             </template>
+            <div v-if="routeFuel.length" class="pair slot-more">
+              <DashBar v-for="b in routeFuel" :key="b.label" v-bind="b" />
+            </div>
           </template>
         </template>
         <template #pulse>
           <HeartTrace v-if="heart" v-bind="heart" />
         </template>
         <template #fuel>
-          <DashBar v-for="b in fuelShown" :key="b.label" v-bind="b" />
+          <div class="tanks"><FuelGauge v-for="b in fuelShown" :key="b.label" v-bind="b" /></div>
         </template>
         <template #you>
           <template v-if="actor">
@@ -643,7 +707,7 @@ onUnmounted(() => {
               </div>
             </div>
             <div v-if="on('you', 'Outside') || on('you', 'Intoxication') || on('you', 'Crime stat')" class="list slot-more">
-              <!-- On foot the top row says it. -->
+              <!-- On foot the surroundings say it. -->
               <div v-if="actor.environment && !onFoot && on('you', 'Outside')" class="row">
                 <span class="row__label">Outside</span>
                 <span class="row__value">{{ actor.environment.external_temperature.toFixed(0) }} °C, {{ actor.environment.breathable_atmosphere ? "breathable" : "no air" }}</span>
@@ -687,14 +751,14 @@ onUnmounted(() => {
       <div class="edit__line">
         <span class="row__label">Example</span>
         <button v-for="s in SCENES" :key="s.id" class="chip" :class="scene === s.id ? 'chip--on' : 'chip--off'" :aria-pressed="scene === s.id" @click="scene = s.id">{{ s.title }}</button>
-        <p class="edit__help">The panels stand as they do in game. Both share one layout: check the other after a change. Drag a panel to move it, pull its corner to size it. In a narrow window, only the height can change.</p>
+        <p class="edit__help">The panels stand as they do in game. All share one layout: check the others after a change. A panel's options can keep it to the ship or to walking. Drag a panel to move it, pull its corner to size it. In a narrow window, only the height can change.</p>
         <button class="btn btn--xs" @click="board = startBoard(edgeShape)">Reset</button>
         <button class="btn btn--xs" @click="cancelEdit">Cancel</button>
         <button class="btn btn--xs active" @click="editing = false">Done</button>
       </div>
       <div class="edit__line">
-        <span class="row__label">Top row</span>
-        <button v-for="t in scene === 'ship' ? TILES : FOOT_TILES" :key="t" class="chip" :class="board.tilesOff.includes(t) ? 'chip--off' : 'chip--on'" :aria-pressed="!board.tilesOff.includes(t)" @click="toggleTile(t)">{{ t }}</button>
+        <span class="row__label">Lights</span>
+        <button v-for="t in scene === 'foot' ? FOOT_LIGHTS : LIGHTS" :key="t" class="chip" :class="board.tilesOff.includes(t) ? 'chip--off' : 'chip--on'" :aria-pressed="!board.tilesOff.includes(t)" @click="toggleLight(t)">{{ t }}</button>
       </div>
       <div class="edit__line">
         <span class="row__label">Height</span>
@@ -727,7 +791,7 @@ html.dashboard #app {
 </style>
 
 <style scoped>
-.board { position: relative; display: flex; flex-direction: column; height: 100%; color: var(--color-text); background: var(--color-background); }
+.board { container: board / inline-size; position: relative; display: flex; flex-direction: column; height: 100%; color: var(--color-text); background: var(--color-background); }
 .board p { margin: 0; }
 .board__stars { position: absolute; top: 0; left: 0; right: 0; height: min(560px, 100%); }
 .board__head,
@@ -742,11 +806,22 @@ html.dashboard #app {
 .board__place { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-dim); }
 .board__spacer { flex: 1; }
 .board__body { container-type: inline-size; display: block; flex: 1; min-height: 0; padding: 9px 13px 21px 21px; overflow-y: auto; scrollbar-gutter: stable; border-top: 0; }
-.board--jump .tile { background: color-mix(in srgb, var(--color-gray-black) 70%, transparent); }
 .board__empty { padding: 60px 0; text-align: center; color: var(--color-text-dim); }
 
-.hero { grid-template-columns: repeat(var(--tiles), 1fr); margin-bottom: 21px; }
-@container (max-width: 858px) { .hero { grid-template-columns: repeat(var(--tiles-narrow), 1fr); } }
+.board__what { display: flex; flex: 0 1 auto; align-items: baseline; gap: 12px; min-width: 0; }
+.board__head h1.bad { color: var(--color-danger-text); }
+.board__lights { flex: 1; }
+/* The lights stay in one place, however long the name of the place is. */
+@container board (min-width: 1500px) {
+  .board__what { flex: none; flex-direction: column; gap: 0; width: calc((100% - 60px) / 6); }
+  .board__place { max-width: 100%; font-size: 0.8125rem; }
+}
+@container board (max-width: 1499px) {
+  .board__head { flex-wrap: wrap; row-gap: 8px; }
+  .board__what { flex: 1 1 0; }
+  .board__lights { flex: 1 0 100%; order: 1; }
+}
+@container board (max-width: 900px) { .board__lights { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 
 .edit { position: relative; display: grid; flex: none; gap: 8px; max-height: 45%; padding: 12px 21px; overflow-y: auto; background: var(--color-surface); border-top: 1px solid color-mix(in srgb, var(--color-primary) 50%, transparent); }
 .edit__line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -804,7 +879,19 @@ button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 .stage { flex: 1 1 240px; min-height: 0; }
 .stage--body { flex-basis: 320px; }
 
-.tile--warn .tile__value { color: var(--color-warning-text); }
+.stage { position: relative; }
+.under { display: grid; flex: none; gap: 10px; padding: 4px 16px 14px; }
+.scales { display: grid; flex: 1; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-content: space-evenly; gap: 14px 24px; }
+.switches { display: grid; flex: 1; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); grid-auto-rows: minmax(36px, 84px); gap: 8px; min-height: 0; }
+.tanks { display: flex; flex: 1; gap: 12px; min-height: 0; }
+@container slot (max-height: 200px) { .tanks { flex-direction: column; justify-content: space-evenly; gap: 4px; } }
+.switch { display: grid; align-content: center; min-width: 0; padding: 2px 12px; line-height: 1.3; background: var(--color-gray-black); border: 1px solid var(--color-edge-soft); border-radius: 6px; }
+.switch__name { font-size: 0.875rem; font-weight: 600; color: var(--color-lifted); }
+.switch__state { font-size: 0.8125rem; color: var(--color-text-dim); }
+.switch--on { background: color-mix(in srgb, var(--color-primary) 28%, var(--color-gray-black)); border-color: var(--color-primary); }
+.switch--on .switch__state { color: var(--color-primary-tint); }
+.switch--warn { background: color-mix(in srgb, var(--color-warning) 22%, var(--color-gray-black)); border-color: var(--color-warning); }
+.switch--warn .switch__state { color: var(--color-warning-text); }
 .injuries { display: grid; gap: 6px; }
 .injury { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 7px 10px; font-size: 0.8125rem; border-left: 3px solid var(--tone); border-radius: 4px; background: color-mix(in srgb, var(--tone) 14%, transparent); }
 .injury--warn { --tone: var(--color-warning); }

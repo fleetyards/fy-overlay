@@ -16,6 +16,7 @@
   .dpanel .list .row { padding-block: 4px; }
   .dpanel .slot-large, .dpanel .injuries > .row__label { display: none; }
   .dpanel .ring { width: 96px; height: 96px; }
+  .dpanel .pair { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 16px; }
   .dpanel .slot-cols { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 12px; }
   .dpanel .slot-cols .row { display: grid; gap: 1px; padding: 0; border: 0; }
   .dpanel .slot-cols .row__value { text-align: left; }
@@ -37,7 +38,6 @@
   .dpanel .vitals__bars { gap: 6px; }
   .dpanel .trace { gap: 6px; }
   .dpanel .trace__bpm { font-size: 24px; }
-  .dpanel .pair { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 16px; }
   .dpanel .slot-few { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px 12px; }
   .dpanel .slot-few .row { display: grid; gap: 1px; padding: 0; border: 0; }
   .dpanel .slot-few .row__value { text-align: left; }
