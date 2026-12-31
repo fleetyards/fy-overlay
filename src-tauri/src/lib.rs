@@ -242,7 +242,8 @@ pub fn run() {
             vitals::vitals_pull_end,
             vitals::vitals_widen,
             vitals::vitals_other,
-            vitals::vitals_nudge
+            vitals::vitals_nudge,
+            vitals::toasts::toasts_fit
         ])
         .setup(move |app| {
             #[cfg(target_os = "linux")]

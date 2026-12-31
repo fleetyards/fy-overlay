@@ -131,9 +131,12 @@ function show(window: string) {
   paint.value = { "": token("--gauge"), warn: token("--color-warning"), bad: token("--color-danger"), tint: token("--color-primary-tint"), strong: token("--color-lifted") };
 }
 
-/** Shows the look in this window, now and after every change. The map keeps the default. */
+/**
+ * Shows the look in this window, now and after every change. The map keeps the
+ * default, and so do the notifications: they are the toasts of the website.
+ */
 export async function followTheme(window: string) {
-  if (window === "map") return;
+  if (window === "map" || window === "toasts") return;
   const take = (now: State | null) => {
     if (now) state.value = now;
     show(window);

@@ -21,8 +21,9 @@ This file is the exact contract the overlay implements.
 | `src-tauri/src/holo.rs`, `src/components/ShipHolo.vue` | The hologram on the dashboard: finds the ship by its class name in the item data, loads its 3D model from `GET /v1/models/{slug}` and keeps the last 20 in the cache. |
 | `src-tauri/src/outfit.rs`, `src/components/BodyHolo.vue` | The armour on the player's hologram: follows what `Game.log` puts on and takes off, finds each piece by its class name (`scKey` in the item data, else the slug's ending, else the name an installed `global.ini` gives it) and loads its model from `GET /v1/equipment/{slug}`. |
 | `src-tauri/src/vitals.rs`, `src/VitalsHud.vue` | The vitals HUD. Nothing from it is uploaded, except to the player's squad, unless they switch that off. |
+| `src-tauri/src/vitals/toasts.rs`, `src/ToastHud.vue` | The HUD's notifications at the top centre of the screen: warnings and fleet events. Whether the helmet is on comes from `outfit.rs`. |
 | `src-tauri/src/squad.rs`, `src/components/SquadPanel.vue` | Squads: the API, the live channel, and sharing the own status (fleetyards/fleetyards#6814). |
-| `src-tauri/src/squad/events.rs`, `src/components/SquadEvents.vue`, `src/components/HudEvent.vue` | Fleet events: the reminder, and joining an event's squad (`GET /v1/squads/events`, `POST /v1/squads/events/{id}/members`). |
+| `src-tauri/src/squad/events.rs`, `src/components/SquadEvents.vue` | Fleet events: the reminder, and joining an event's squad (`GET /v1/squads/events`, `POST /v1/squads/events/{id}/members`). |
 | `scripts/mock-game/` | A stand-in for the 5.0 API, serving a recording with the 5.0-only fields added, for testing without the game. |
 | `src-tauri/src/session.rs` | Turns frames into records: flight sessions, aUEC balance, tracked contract. Everything else in a frame is dropped. Unit tests run with `cargo test`. |
 | `src-tauri/src/auth.rs` | OAuth Authorization Code + PKCE. Refresh token in the Windows Credential Manager (Secret Service on Linux), access token only in memory. |
