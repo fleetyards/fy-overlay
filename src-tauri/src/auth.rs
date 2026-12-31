@@ -15,7 +15,7 @@ use tokio::net::TcpListener;
 
 /// The scopes of the overlay's application on Fleetyards
 /// (`Oauth::Application::OVERLAY_SCOPES`); asking for more is refused.
-pub const SCOPES: &str = "public profile:read hangar:read hangar:write game:write game:wallet game:contract game:live game:enemies game:beacons fleet:read";
+pub const SCOPES: &str = "public profile:read hangar:read hangar:write game:write game:wallet game:contract game:live game:enemies game:beacons game:markers fleet:read";
 /// The overlay's application on Fleetyards (`Oauth::Application::OVERLAY_UID`).
 const OVERLAY_CLIENT_ID: &str = "M1uN7pWvW7FYuJ8itlU5scf7vX28nPbY8EDfIyJGC7g";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);

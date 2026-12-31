@@ -10,7 +10,7 @@ export interface SyncStatus {
   outdatedLogin: boolean;
   connecting: boolean;
   account: { username: string; rsiHandle: string | null; supporter: boolean } | null;
-  settings: { enabled: boolean; wallet: boolean; contract: boolean; blueprints: boolean; enemies: boolean };
+  settings: { enabled: boolean; wallet: boolean; contract: boolean; blueprints: boolean; enemies: boolean; markers: boolean };
   telemetry: {
     state: string;
     detail: string | null;

@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { faCheck, faLocationArrow, faPlus, faShareNodes, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { faCheck, faLocationArrow, faPlus, faShareNodes, faTrash, faUsers } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
 import HotkeyRow from "./HotkeyRow.vue";
 import SettingRow from "./SettingRow.vue";
 import { ago, climb, degrees, KINDS, kindOf, step, systemName, useMarkers, type Marker } from "../lib/markers";
 
-const { status, markers, error, wait, stopWaiting, edit, remove, guide, code, add, autoShip } = useMarkers();
+const { status, markers, error, wait, stopWaiting, edit, remove, guide, code, add, shareWithSquad, keep, squad, autoShip } = useMarkers();
+const emit = defineEmits<{ openSync: [] }>();
+const sharing = ref<string | null>(null);
 const filter = ref("");
 const theirs = ref("");
 const removing = ref<string | null>(null);
@@ -20,10 +22,29 @@ const shown = computed(() => {
   const q = filter.value.trim().toLowerCase();
   return markers.value.filter((m) => `${m.name}\n${m.note}\n${m.near ?? ""}\n${kindOf(m.kind).title}\n${systemName(m.spot.system)}`.toLowerCase().includes(q));
 });
+const sync = computed(() => {
+  const s = status.value;
+  switch (s?.sync) {
+    case "synced":
+      return { text: "Synced with your Fleetyards account, where they are on the star map. Only you see them, and your squad those you share with it." };
+    case "local":
+      return { text: "On this computer only. Connect your Fleetyards account to have them on its star map and share them with your squad.", action: "Connect" };
+    case "off":
+      return { text: "On this computer only: syncing the markers is switched off.", action: "Open sync settings" };
+    case "no-scope":
+      return { text: "On this computer only: your Fleetyards login needs a new permission to sync and share them.", action: "Update permissions", warn: true };
+    case "unavailable":
+      return { text: "On this computer only: Fleetyards doesn't keep markers yet." };
+    case "error":
+      return { text: `Not synced right now. ${s.syncProblem ?? ""}`, warn: true };
+    default:
+      return null;
+  }
+});
 const way = computed(() => status.value?.guide?.way ?? null);
 
 const where = (m: Marker) =>
-  [m.near !== m.name && m.near, systemName(m.spot.system), new Date(m.spot.at).toLocaleDateString(), m.shared && "from a code", m.ship && "moves with your ship"].filter(Boolean).join(" · ");
+  [m.near !== m.name && m.near, systemName(m.spot.system), new Date(m.spot.at).toLocaleDateString(), m.squad && "shared with your squad", m.shared && !m.helper && "from somebody else", m.ship && "moves with your ship"].filter(Boolean).join(" · ");
 
 // What is being typed: the page is drawn again now and then, which would put the
 // saved text back.
@@ -39,6 +60,12 @@ async function change(m: Marker, field: "name" | "note" | "kind", e: Event) {
   await nextTick();
   const saved = markers.value.find((x) => x.id === m.id);
   if (saved) input.value = saved[field];
+}
+
+async function toggleSquad(m: Marker) {
+  sharing.value = m.id;
+  await shareWithSquad(m.id, !m.squad);
+  sharing.value = null;
 }
 
 async function share(m: Marker) {
@@ -124,6 +151,23 @@ async function addTheirs() {
           <button class="btn btn--xs" @click="guide(null)">Stop</button>
         </div>
 
+        <template v-if="squad.length">
+          <div class="head"><span class="label">From your squad</span></div>
+          <ul>
+            <li v-for="m in squad" :key="m.id" :class="{ on: status?.guiding === m.id }">
+              <span class="kind" :title="kindOf(m.kind).title"><FaIcon :icon="kindOf(m.kind).icon" /></span>
+              <div class="what">
+                <span class="theirs"><b>{{ m.name }}</b> {{ m.note }}</span>
+                <span class="sub where">{{ [`from ${m.from}`, m.near !== m.name && m.near, systemName(m.spot.system)].filter(Boolean).join(" · ") }}</span>
+              </div>
+              <button class="btn btn--xs go" :class="{ active: status?.guiding === m.id }" @click="guide(status?.guiding === m.id ? null : m.id)">
+                {{ status?.guiding === m.id ? "Stop" : "Guide me" }}
+              </button>
+              <button class="btn btn--xs" title="Add it to your own markers. This one goes when they stop sharing it or you leave the squad." :aria-label="`Keep ${m.name}`" @click="keep(m.id)">Keep</button>
+            </li>
+          </ul>
+        </template>
+
         <template v-if="markers.length">
           <div class="head">
             <span class="label">{{ markers.length }} {{ markers.length === 1 ? "marker" : "markers" }}</span>
@@ -148,6 +192,18 @@ async function addTheirs() {
               <button class="btn btn--xs go" :class="{ active: status?.guiding === m.id }" @click="guide(status?.guiding === m.id ? null : m.id)">
                 {{ status?.guiding === m.id ? "Stop" : "Guide me" }}
               </button>
+              <button
+                v-if="!m.helper"
+                class="btn btn--xs"
+                :class="{ active: m.squad }"
+                :disabled="sharing !== null"
+                :aria-pressed="m.squad"
+                :title="m.squad ? 'Your squad sees this marker. Click to stop sharing it.' : 'Share with your squad'"
+                :aria-label="`Share ${m.name} with your squad`"
+                @click="toggleSquad(m)"
+              >
+                <FaIcon :icon="faUsers" />
+              </button>
               <button class="btn btn--xs" :title="copied === m.id ? 'Copied' : 'Copy a code to share. Anyone with it can find this place.'" :aria-label="copied === m.id ? 'Copied' : `Copy a code for ${m.name}`" @click="share(m)">
                 <FaIcon :icon="copied === m.id ? faCheck : faShareNodes" />
               </button>
@@ -160,6 +216,10 @@ async function addTheirs() {
           <p v-if="!shown.length" class="sub">No marker matches.</p>
         </template>
         <p v-else class="sub none">No markers yet.</p>
+        <p v-if="sync" class="sync" :class="sync.warn ? 'warn' : 'sub'">
+          {{ sync.text }}
+          <a v-if="sync.action" href="#" @click.prevent="emit('openSync')">{{ sync.action }}</a>
+        </p>
       </div>
     </div>
   </section>
@@ -198,6 +258,10 @@ li.on .kind { color: var(--color-primary-tint); }
 .name { flex: 0 1 210px; min-width: 0; font-weight: 600; color: var(--color-lifted); text-overflow: ellipsis; }
 .note { flex: 1; width: 0; min-width: 0; text-overflow: ellipsis; }
 .quiet:not(:hover, :focus) { background: transparent; border-color: transparent; }
+.theirs { padding-left: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
+.theirs b { margin-right: 6px; font-weight: 600; color: var(--color-lifted); }
+span.kind:hover { background: none; }
+.sync { margin: 14px 0 0; }
 .where { padding-left: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .go { width: 78px; }
 .remove { width: 78px; }

@@ -12,8 +12,10 @@
 //! pilot seat (markers/chair.rs) is a reminder to move it, or does so by itself.
 //!
 //! The clipboard is only read in the moments after either, and only for that
-//! answer. Markers stay in `<config>/markers.json`; they leave this computer in
-//! the codes the player copies and passes on.
+//! answer. Markers are kept in `<config>/markers.json`. They leave this computer in
+//! the codes the player copies and passes on, and to the connected Fleetyards
+//! account (markers/cloud.rs), which shows single ones to the squad if the player
+//! shares them.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -34,10 +36,11 @@ mod book;
 mod chair;
 #[cfg(windows)]
 mod chat;
+pub mod cloud;
 mod geo;
 mod reckon;
 
-use book::Book;
+use book::{Book, Change};
 use chair::{Chair, Ship};
 pub use geo::Spot;
 use geo::Way;
@@ -98,9 +101,11 @@ struct Problem {
     at: chrono::DateTime<Utc>,
 }
 
-/// What the player is told about their ship's marker.
+/// What the player is told about their ship's marker, or one the squad shares.
 #[derive(Serialize, Clone)]
 struct Notice {
+    /// Of the marker it is about.
+    kind: String,
     title: String,
     text: String,
     at: chrono::DateTime<Utc>,
@@ -215,20 +220,39 @@ fn write(path: &Path, book: &Book) -> Result<(), String> {
         .map_err(|e| format!("Could not save the markers: {e}"))
 }
 
-fn change(app: &AppHandle, f: impl FnOnce(&mut Book) -> Result<(), String>) -> Result<Status, String> {
-    let book = {
-        let _lock = FILE.lock().unwrap_or_else(|e| e.into_inner());
-        let path = file(app)?;
-        let mut book = read(&path)?;
-        f(&mut book)?;
+fn update(app: &AppHandle, f: impl FnOnce(&mut Book) -> Result<(), String>) -> Result<Book, String> {
+    let _lock = FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let path = file(app)?;
+    let before = read(&path)?;
+    let mut book = before.clone();
+    f(&mut book)?;
+    if book != before {
         write(&path, &book)?;
         // Before another change can aim elsewhere.
         aim(&book);
-        book
-    };
+    }
+    Ok(book)
+}
+
+fn change(app: &AppHandle, f: impl FnOnce(&mut Book) -> Result<(), String>) -> Result<Status, String> {
+    let book = update(app, f)?;
+    if book.waiting() > 0 {
+        cloud::wake();
+    }
     let status = Status::new(book);
     let _ = app.emit("markers", &status);
     Ok(status)
+}
+
+/// What Fleetyards lacks of a marker of the player's own; an error if it can't be shared.
+fn shareable(app: &AppHandle, id: &str) -> Result<Change, String> {
+    let _lock = FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let book = read(&file(app)?)?;
+    match book.markers.iter().find(|m| m.id == id) {
+        None => Err("This marker is gone.".into()),
+        Some(m) if m.helper => Err("This is where somebody waits for you. Only they can share it.".into()),
+        Some(m) => Ok(m.change),
+    }
 }
 
 // ---- For the beacons ---------------------------------------------------------
@@ -246,6 +270,18 @@ pub fn guide_to(app: &AppHandle, name: &str, note: &str, near: Option<String>, s
         book.guide(Some(id.clone()))
     })?;
     Ok(id)
+}
+
+/// The markers of the beacons being answered, from before the overlay noted whose
+/// they are. Before the first sync.
+pub fn claim(app: &AppHandle, ids: &[String]) {
+    let claimed = update(app, |book| {
+        book.claim(ids);
+        Ok(())
+    });
+    if let Err(e) = claimed {
+        eprintln!("[markers] {e}");
+    }
 }
 
 /// Removes a marker made by [`guide_to`], once nobody waits there any more.
@@ -300,6 +336,9 @@ pub struct Status {
     notice: Option<Notice>,
     /// The marker keys type the command by themselves.
     types: bool,
+    /// How it stands with Fleetyards: as `cloud::Link`.
+    sync: &'static str,
+    sync_problem: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -323,7 +362,8 @@ impl Status {
         });
         let fix = fix.map(|f| FixLabel { at: f.spot.at, near: f.near });
         let (problem, problem_at) = problem.map(|p| (p.text, p.at)).unzip();
-        Status { book, guide, fix, state, problem, problem_at, heading, notice, types: cfg!(windows) }
+        let link = cloud::link();
+        Status { book, guide, fix, state, problem, problem_at, heading, notice, types: cfg!(windows), sync: link.state, sync_problem: link.problem }
     }
 }
 
@@ -414,8 +454,8 @@ fn ship() -> Option<Ship> {
 }
 
 /// On the HUD, or in a notification without it. Can wait for the desktop.
-fn tell(app: &AppHandle, title: String, text: String) {
-    with(|l| l.notice = Some(Notice { title: title.clone(), text: text.clone(), at: Utc::now() }));
+fn tell(app: &AppHandle, kind: &str, title: String, text: String) {
+    with(|l| l.notice = Some(Notice { kind: kind.into(), title: title.clone(), text: text.clone(), at: Utc::now() }));
     emit(app);
     if vitals::says() {
         return;
@@ -448,11 +488,11 @@ fn got_up(app: &AppHandle) {
     if marked && book.auto_ship {
         // Moved, it is told as after the key.
         if let Err(why) = follow(app) {
-            tell(app, format!("{}: marker not updated", ship.name), format!("{why} {how}"));
+            tell(app, "ship", format!("{}: marker not updated", ship.name), format!("{why} {how}"));
         }
         return;
     }
-    tell(app, format!("You left your {}", ship.name), how);
+    tell(app, "ship", format!("You left your {}", ship.name), how);
 }
 
 /// Moves the ship's marker without a key press, unless the player sits down again
@@ -549,7 +589,7 @@ fn located(app: &AppHandle, (pos, seen): (geo::Vec3, Instant), then: Then) -> Re
             moved = book.mark_ship(&ship, fix.spot, fix.near.clone())?;
             Ok(())
         })?;
-        tell(app, format!("{}: marker {}", ship.name, if moved { "updated" } else { "saved" }), fix.near.unwrap_or_default());
+        tell(app, "ship", format!("{}: marker {}", ship.name, if moved { "updated" } else { "saved" }), fix.near.unwrap_or_default());
         return Ok(());
     }
     with(|l| (l.fix, l.state, l.problem) = (Some(fix.clone()), "idle", None));
@@ -702,6 +742,7 @@ pub fn hotkey(app: &AppHandle, for_ship: bool) {
 
 #[tauri::command(async)]
 pub fn markers_list(app: AppHandle) -> Result<Status, String> {
+    cloud::look();
     status(&app)
 }
 
@@ -724,10 +765,31 @@ pub fn markers_edit(app: AppHandle, id: String, name: String, note: String, kind
 
 #[tauri::command(async)]
 pub fn markers_remove(app: AppHandle, id: String) -> Result<Status, String> {
-    change(&app, |book| {
+    let mut shared = false;
+    let status = change(&app, |book| {
+        shared = book.markers.iter().any(|m| m.id == id && m.squad);
         book.remove(&id);
         Ok(())
-    })
+    })?;
+    if shared {
+        tauri::async_runtime::spawn(async move { cloud::forget(&app, &id).await });
+    }
+    Ok(status)
+}
+
+/// Shares a marker with the squad the player is in, or stops that.
+#[tauri::command]
+pub async fn markers_share(app: AppHandle, id: String, on: bool) -> Result<Status, String> {
+    cloud::share(&app, &id, on).await?;
+    let status = status(&app)?;
+    let _ = app.emit("markers", &status);
+    Ok(status)
+}
+
+/// Saves a marker of the squad as one of the player's own.
+#[tauri::command(async)]
+pub fn markers_keep(app: AppHandle, id: String) -> Result<Status, String> {
+    change(&app, |book| book.keep(&id))
 }
 
 /// Guides to a marker; without one, stops.

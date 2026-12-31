@@ -178,7 +178,7 @@ onUnmounted(() => {
       <SyncPanel v-else-if="page === 'sync'" @open-game="page = 'game'" />
       <SquadPanel v-else-if="page === 'squad'" @open-sync="page = 'sync'" />
       <BeaconsPanel v-else-if="page === 'beacons'" @open-sync="page = 'sync'" />
-      <MarkersPanel v-else-if="page === 'markers'" />
+      <MarkersPanel v-else-if="page === 'markers'" @open-sync="page = 'sync'" />
       <EnemiesPanel v-else-if="page === 'enemies'" @open-sync="page = 'sync'" />
       <AppearancePanel v-else-if="page === 'appearance'" :account="sync?.account ?? null" @open-sync="page = 'sync'" />
       <GamePanel v-else-if="page === 'game'" :settings="settings" @saved="settings = $event" />

@@ -36,6 +36,15 @@ export interface Marker {
   /** The class of the player's ship this marker moves with. */
   ship: string | null;
   spot: { system: string; body: string | null; at: string; pos: [number, number, number] };
+  /** Leads to somebody who sent a beacon; it can't be shared. */
+  helper: boolean;
+  /** Shared with the squad the player is in. */
+  squad: boolean;
+}
+
+/** A marker somebody else in the squad shares. */
+export interface SquadMarker extends Marker {
+  from: string;
 }
 
 // Mirrors Way in src-tauri/src/markers/geo.rs; distances in metres.
@@ -59,6 +68,7 @@ export interface Guide {
 // Mirrors Status in src-tauri/src/markers.rs.
 export interface MarkerStatus {
   markers: Marker[];
+  squad: SquadMarker[];
   guiding: string | null;
   guide: Guide | null;
   fix: { at: string; near: string | null } | null;
@@ -66,9 +76,11 @@ export interface MarkerStatus {
   problem: string | null;
   problemAt: string | null;
   heading: number | null;
-  notice: { title: string; text: string; at: string } | null;
+  notice: { kind: string; title: string; text: string; at: string } | null;
   autoShip: boolean;
   types: boolean;
+  sync: "local" | "off" | "no-scope" | "unavailable" | "synced" | "error";
+  syncProblem: string | null;
 }
 
 const SYSTEMS: Record<string, string> = { stanton: "Stanton", pyro: "Pyro", nyx: "Nyx" };
@@ -119,6 +131,7 @@ export function useMarkers() {
   const heading = ref<number | null>(null);
   const error = ref<string | null>(null);
   const markers = computed(() => status.value?.markers ?? []);
+  const squad = computed(() => status.value?.squad ?? []);
   const unlisten: UnlistenFn[] = [];
 
   function take(s: MarkerStatus) {
@@ -155,6 +168,7 @@ export function useMarkers() {
   return {
     status,
     markers,
+    squad,
     heading,
     error,
     wait: (save: boolean) => run("markers_wait", { save }),
@@ -167,6 +181,8 @@ export function useMarkers() {
     guide: (id: string | null) => call("markers_guide", { id }),
     code: (id: string) => run<string>("markers_code", { id }),
     add: (code: string) => call("markers_import", { code }),
+    shareWithSquad: (id: string, on: boolean) => call("markers_share", { id, on }),
+    keep: (id: string) => call("markers_keep", { id }),
     autoShip: (on: boolean) => call("markers_auto_ship", { on }),
   };
 }

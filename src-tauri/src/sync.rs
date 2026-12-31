@@ -46,6 +46,8 @@ pub struct Settings {
     pub blueprints: bool,
     /// The kill-on-sight list.
     pub enemies: bool,
+    /// The saved markers.
+    pub markers: bool,
     /// The folder that holds LIVE and the other channels, from the last time the game ran.
     pub game_dir: Option<PathBuf>,
 }
@@ -60,6 +62,7 @@ impl Default for Settings {
             dismissed: HashSet::new(),
             blueprints: true,
             enemies: true,
+            markers: true,
             game_dir: None,
         }
     }
@@ -566,6 +569,7 @@ impl Inner {
         self.save_queue();
         crate::squad::wake();
         crate::enemies::wake();
+        crate::markers::cloud::wake();
         crate::beacons::relogin();
     }
 
@@ -981,6 +985,10 @@ pub async fn enemies_enabled(app: &AppHandle) -> bool {
     app.state::<SyncState>().0.lock().await.settings.enemies
 }
 
+pub async fn markers_enabled(app: &AppHandle) -> bool {
+    app.state::<SyncState>().0.lock().await.settings.markers
+}
+
 type Cmd<T> = Result<T, String>;
 
 #[tauri::command]
@@ -1034,6 +1042,7 @@ pub async fn sync_connect(app: AppHandle, state: tauri::State<'_, SyncState>) ->
             s.blocked = s.upload_blocker();
             crate::squad::wake();
             crate::enemies::wake();
+            crate::markers::cloud::wake();
             crate::beacons::relogin();
             r
         }
@@ -1065,6 +1074,7 @@ pub struct Toggles {
     contract: bool,
     blueprints: bool,
     enemies: bool,
+    markers: bool,
 }
 
 #[tauri::command]
@@ -1077,6 +1087,8 @@ pub async fn sync_set_settings(state: tauri::State<'_, SyncState>, toggles: Togg
     s.settings.blueprints = toggles.blueprints;
     let enemies_changed = toggles.enemies != s.settings.enemies;
     s.settings.enemies = toggles.enemies;
+    let markers_changed = toggles.markers != s.settings.markers;
+    s.settings.markers = toggles.markers;
     // Switching something off also drops what was waiting for it.
     if !toggles.enabled {
         s.queue.items.clear();
@@ -1099,6 +1111,9 @@ pub async fn sync_set_settings(state: tauri::State<'_, SyncState>, toggles: Togg
     s.emit();
     if enemies_changed {
         crate::enemies::wake();
+    }
+    if markers_changed {
+        crate::markers::cloud::wake();
     }
     if read_logs {
         spawn_read_blueprints(&state.0);

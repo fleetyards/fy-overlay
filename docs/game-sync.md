@@ -31,7 +31,7 @@ This file is the exact contract the overlay implements.
 | `src-tauri/src/sync.rs` | Disk-backed queue, uploads, the RSI handle check, handling the per-session results. |
 | `src-tauri/src/blueprints.rs` | Reads received blueprints from `Game.log` and `logbackups/`, with a translation's `global.ini` if there is one. Follows fleetyards/fleetyards `blueprintLog.ts` and `blueprintTranslation.ts`. |
 | `src-tauri/src/enemies.rs`, `src/components/EnemiesPanel.vue` | The kill-on-sight list: a local file, kept in step with Fleetyards. |
-| `src-tauri/src/markers.rs`, `src-tauri/src/markers/`, `src/components/MarkersPanel.vue`, `src/components/HudGuide.vue` | Markers: asking the game for the position (`chat.rs`), the way to one (`geo.rs`), following the player between two positions (`reckon.rs`), leaving the pilot seat (`chair.rs`), the planets' positions and day lengths (`bodies.rs`), the file and the share codes (`book.rs`). Nothing from it is uploaded. |
+| `src-tauri/src/markers.rs`, `src-tauri/src/markers/`, `src/components/MarkersPanel.vue`, `src/components/HudGuide.vue` | Markers: asking the game for the position (`chat.rs`), the way to one (`geo.rs`), following the player between two positions (`reckon.rs`), leaving the pilot seat (`chair.rs`), the planets' positions and day lengths (`bodies.rs`), the file and the share codes (`book.rs`), and keeping them in step with Fleetyards and the squad (`cloud.rs`). |
 | `src-tauri/src/beacons.rs`, `src/components/BeaconsPanel.vue`, `src/components/HudBeacon.vue`, `src/ToastHud.vue` | Beacons: the API, the live channel, telling the player, and the marker that leads a helper there. |
 | `src-tauri/src/starmap.rs`, `src/MapWindow.vue`, `src/components/StarmapView.vue`, `src/lib/starmap.ts` | The map: `GET /v1/locations/{system}/starmap`, cached for 12 hours, and where the player is. The telemetry's places are found on it by name (`findPlace`). Nothing from it is uploaded. |
 | `src/components/SyncPanel.vue` | Connect/disconnect, the toggles, status, "which ship" choices, add-to-hangar suggestions, the telemetry passphrase. |
@@ -83,10 +83,10 @@ The overlay is a first-party OAuth application on Fleetyards, defined in
 - **Redirect URI:** registered as `http://127.0.0.1/callback`. The overlay listens
   on a free port and sends `http://127.0.0.1:<port>/callback`; Fleetyards ignores
   the port of a loopback IP redirect (RFC 8252, 7.3).
-- **Scopes:** `public profile:read hangar:read hangar:write game:write game:wallet game:contract game:live game:enemies game:beacons fleet:read`.
+- **Scopes:** `public profile:read hangar:read hangar:write game:write game:wallet game:contract game:live game:enemies game:beacons game:markers fleet:read`.
   Asking for a scope the application doesn't have is refused, so Fleetyards has to
   know a new scope before an overlay that asks for it is released. `hangar:write` is
-  for "Add as in-game ship", `game:live` for squads, `game:enemies` for the kill-on-sight list, `game:beacons` for beacons, `fleet:read` for the fleet contracts on the dashboard. Older logins lack some of them;
+  for "Add as in-game ship", `game:live` for squads, `game:enemies` for the kill-on-sight list, `game:beacons` for beacons, `game:markers` for the markers, `fleet:read` for the fleet contracts on the dashboard. Older logins lack some of them;
   the sync page offers to update them, which is a second login without a
   disconnect, so the queue is kept.
 - **Endpoints used:** `GET /oauth/authorize`, `POST /oauth/token` (authorization_code, refresh_token), `POST /oauth/revoke`.
@@ -212,6 +212,28 @@ RSI handle and is compared ignoring case.
 - With another account, entries that came from the first one leave this computer. Players added here
   that were never synced go to the new account.
 - Switched off or disconnected, the list stays as it is on this computer and on Fleetyards.
+
+## Markers: `/v1/markers`
+
+Scope `game:markers`. The overlay picks the id, a UUID.
+
+| Request | What it does |
+|---|---|
+| `GET /v1/markers` | `markers`, the player's own; `squad`, those the others in their squad share, each with its `user`. |
+| `PUT /v1/markers/{id}` | Adds or changes one. Body: `name`, `note`, `kind`, `near`, `ship`, `received` (came from somebody else), `position`. 400: not taken, e.g. there are 500. |
+| `DELETE /v1/markers/{id}` | Removes one; also fine if it's gone. |
+| `PUT /v1/markers/{id}/squad` | Shares one with the squad the player is in. 409: they are in none, or share 50 already. |
+| `DELETE /v1/markers/{id}/squad` | Stops that; also fine if it wasn't shared. |
+
+- `position` is `{ system, body, pos, at, gameTime }`, as for a beacon. Fleetyards also answers with the `location` it shows the marker at on its star map, and the `path` to it; the overlay
+  doesn't use them.
+- **Changes** are marked in `markers.json` until Fleetyards has them, and merged as for the kill-on-sight list. Markers from before the sync count as added here.
+  If two computers marked the same ship, the latest place wins, and the other one becomes a marker that doesn't move.
+- **Sharing** is a request of its own, so that a later change never shares a marker with another squad. A shared marker is only visible while both are in the squad it was shared with.
+- What comes from the squad is checked like a share code, and replaced as a whole at every look.
+- **Beacons:** the marker that leads to a caller (`helper`) is somebody else's position. It is never sent and can't be shared.
+- **When:** at start, after a login, after every change, when the squad changes, when a page or window with markers is opened (at most every 20 seconds), and every 15 minutes.
+- **Live:** `MarkersChannel`, with no parameters, on the connection of `BeaconsChannel`. It only says `{ "type": "changed" }`; the overlay then syncs.
 
 ## Disconnect
 

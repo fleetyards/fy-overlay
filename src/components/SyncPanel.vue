@@ -9,7 +9,7 @@ import { useSync } from "../lib/sync";
 const emit = defineEmits<{ openGame: [] }>();
 const { status, error, busy, call, game } = useSync();
 
-function setToggle(key: "enabled" | "wallet" | "contract" | "blueprints" | "enemies", value: boolean) {
+function setToggle(key: "enabled" | "wallet" | "contract" | "blueprints" | "enemies" | "markers", value: boolean) {
   if (!status.value) return;
   call("sync_set_settings", { toggles: { ...status.value.settings, [key]: value } });
 }
@@ -55,7 +55,7 @@ const blueprintSync = computed(() => {
     <p v-if="error" class="warn" role="alert">{{ error }}</p>
 
     <div v-if="status.outdatedLogin" class="banner banner--warn">
-      <span>Your kill-on-sight list, squads and adding ships to your hangar need permissions this login doesn't have yet. Flights waiting for their upload are kept.</span>
+      <span>Your markers, your kill-on-sight list, squads and adding ships to your hangar need permissions this login doesn't have yet. Flights waiting for their upload are kept.</span>
       <button class="btn btn--xs" :disabled="busy || status.connecting" @click="call('sync_connect')">
         {{ status.connecting ? "Waiting for the browser…" : "Update permissions" }}
       </button>
@@ -140,6 +140,13 @@ const blueprintSync = computed(() => {
       :on="status.settings.enemies"
       :disabled="busy"
       @change="setToggle('enemies', $event)"
+    />
+    <SettingRow
+      title="Markers"
+      hint="Keeps your saved places with their exact position in your Fleetyards account: on every computer, and on the website's star map. Only you see them, and your squad those you share with it."
+      :on="status.settings.markers"
+      :disabled="busy"
+      @change="setToggle('markers', $event)"
     />
     <p class="sub never">
       Never synced: live flight data, health, weapons, crime stat, performance, shard, your in-game name. While you are in a squad, it sees your live

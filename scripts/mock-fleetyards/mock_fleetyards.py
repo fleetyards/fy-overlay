@@ -8,7 +8,7 @@ Fleetyards. See README.md.
 
 Any refresh token "user:<name>" logs in as that player. --bots adds players who
 join every squad and send a status once a second. --event-in adds a fleet event the
-player is confirmed for. POST /test/<action> (join, leave, revoke, drop, down, up, beacon, help) plays what happens outside the overlay.
+player is confirmed for. POST /test/<action> (join, leave, revoke, drop, down, up, beacon, marker, help) plays what happens outside the overlay.
 """
 
 import argparse
@@ -34,6 +34,7 @@ codes = {}  # authorization code -> scopes
 squads = {}  # code -> {created_by, created_at, members: [id], statuses: {id: (status, at, monotonic)}}
 sockets = []
 enemies = {}  # user id -> {name in lower case: {name, note, addedAt}}
+markers = {}  # id -> {the body, "id", "owner", "code": the squad it is shared with}
 beacons = []  # as the API lists them, plus "closed" and "declined": [id]
 fleet = {"id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "mock-fleet")), "name": "Mock Fleet", "slug": "mock"}
 event = None  # {id, title, fleet, opensAt, startsAt, endsAt}
@@ -309,6 +310,70 @@ def the_beacon(req, uid, own):
     return b
 
 
+def squad_of(uid):
+    return next((code for code, q in squads.items() if uid in q["members"]), None)
+
+
+def marker_json(m, uid):
+    mine = m["owner"] == uid
+    out = {k: v for k, v in m.items() if k not in ("owner", "code")}
+    out |= {"squad": m["code"] is not None and m["code"] == squad_of(uid), "location": None, "path": []}
+    return out if mine else out | {"ship": None, "received": False, "user": users[m["owner"]]}
+
+
+async def markers_changed():
+    for s in list(sockets):
+        if s["markers"]:
+            await s["ws"].send_json({"identifier": s["markers"], "message": {"type": "changed"}})
+
+
+async def list_markers(req):
+    uid = auth(req, "game:markers")["id"]
+    code = squad_of(uid)
+    theirs = [m for m in markers.values() if m["owner"] != uid and code and m["code"] == code and m["owner"] in squads[code]["members"]]
+    return web.json_response({
+        "markers": [marker_json(m, uid) for m in reversed(markers.values()) if m["owner"] == uid],
+        "squad": [marker_json(m, uid) for m in theirs],
+    })
+
+
+async def put_marker(req):
+    uid, mid, body = auth(req, "game:markers")["id"], req.match_info["id"], await req.json()
+    old = markers.get(mid)
+    if old and old["owner"] != uid or not body.get("name") or not body.get("position"):
+        return web.json_response({"code": "markers.update", "message": "mock: invalid"}, status=400)
+    markers[mid] = {"id": mid, "note": "", "near": None, "ship": None, "received": False} | body | {"owner": uid, "code": old and old["code"]}
+    log(users[uid]["username"], "changed marker" if old else "added marker", body["name"])
+    await markers_changed()
+    return web.json_response(marker_json(markers[mid], uid))
+
+
+async def delete_marker(req):
+    uid, mid = auth(req, "game:markers")["id"], req.match_info["id"]
+    if mid in markers and markers[mid]["owner"] == uid:
+        log(users[uid]["username"], "removed marker", markers.pop(mid)["name"])
+        await markers_changed()
+    return web.json_response({"success": True})
+
+
+async def share_marker(req):
+    uid, mid = auth(req, "game:markers")["id"], req.match_info["id"]
+    m = markers.get(mid)
+    if req.method == "DELETE":
+        if m and m["owner"] == uid:
+            m["code"] = None
+            await markers_changed()
+        return web.json_response({"success": True})
+    if not m or m["owner"] != uid:
+        return web.json_response({"code": "not_found", "message": "mock: no such marker"}, status=404)
+    if not squad_of(uid):
+        return web.json_response({"code": "marker_no_squad", "message": "Join a squad first."}, status=409)
+    m["code"] = squad_of(uid)
+    log(users[uid]["username"], "shares marker", m["name"])
+    await markers_changed()
+    return web.json_response(marker_json(m, uid))
+
+
 async def beacons_changed(beacon_id):
     for s in list(sockets):
         if s["beacons"]:
@@ -448,7 +513,7 @@ async def cable(req):
         await ws.send_json({"type": "disconnect", "reason": "unauthorized", "reconnect": False})
         await ws.close()
         return ws
-    s = {"ws": ws, "token": t, "code": None, "identifier": None, "beacons": None}
+    s = {"ws": ws, "token": t, "code": None, "identifier": None, "beacons": None, "markers": None}
     sockets.append(s)
     await ws.send_json({"type": "welcome"})
     log("cable open for", t["user"]["username"])
@@ -465,6 +530,11 @@ async def cable(req):
                     s["beacons"] = cmd["identifier"]
                 await ws.send_json({"identifier": cmd["identifier"], "type": "confirm_subscription" if ok else "reject_subscription"})
                 log(t["user"]["username"], "hears of beacons" if ok else "may not hear of beacons", "· presence", req.headers.get("X-Fleetyards-Presence", "on"))
+            elif cmd["command"] == "subscribe" and params["channel"] == "MarkersChannel":
+                ok = "game:markers" in t["scopes"]
+                if ok:
+                    s["markers"] = cmd["identifier"]
+                await ws.send_json({"identifier": cmd["identifier"], "type": "confirm_subscription" if ok else "reject_subscription"})
             elif cmd["command"] == "subscribe":
                 code = params.get("code")
                 ok = (params["channel"] == "SquadStatusChannel" and "game:live" in t["scopes"]
@@ -540,7 +610,7 @@ async def play_bots(_app):
 async def test(req):
     """join: the player starts a squad on the website; leave: they leave there; revoke: every token ends;
     drop: connections break; down/up: the first bot goes down or recovers;
-    beacon: the first bot calls the fleet; help: the last bot answers the player's beacon."""
+    beacon: the first bot calls the fleet; marker: it shares one with the squad, or takes it back; help: the last bot answers the player's beacon."""
     global down_since
     action = req.match_info["action"]
     if action == "join":
@@ -572,6 +642,19 @@ async def test(req):
             # In open space, which needs no planet to match.
             "position": {"system": "nyx", "body": None, "pos": [1.2e10, -3.4e10, 5e8], "at": now(), "gameTime": None},
         })
+    elif action == "marker":
+        bot = next(iter(bots))
+        mine = [m["id"] for m in markers.values() if m["owner"] == bot]
+        for mid in mine:
+            del markers[mid]
+        if not mine:
+            mid = str(uuid.uuid4())
+            markers[mid] = {
+                "id": mid, "name": "Ambush", "note": "Two of them behind the rock", "kind": "danger", "near": None, "ship": None, "received": False,
+                "position": {"system": "nyx", "body": None, "pos": [1.2e10, -3.4e10, 5e8], "at": now(), "gameTime": None},
+                "owner": bot, "code": squad_of(bot),
+            }
+        await markers_changed()
     elif action == "help":
         for b in open_beacons(user_for(args.player)["id"], True):
             b["helpers"].append(users[list(bots)[-1]])
@@ -593,7 +676,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8270)
     ap.add_argument("--player", default="MockPilot", help="who a browser login logs in as")
-    ap.add_argument("--scopes", default="public profile:read hangar:read game:write game:live game:enemies game:beacons fleet:read", help="scopes of a bare refresh token")
+    ap.add_argument("--scopes", default="public profile:read hangar:read game:write game:live game:enemies game:beacons game:markers fleet:read", help="scopes of a bare refresh token")
     ap.add_argument("--bots", type=int, default=3)
     ap.add_argument("--supporter", action="store_true", help="players support Fleetyards, and can use every look")
     ap.add_argument("--token-ttl", type=int, default=7200, help="seconds an access token lasts")
@@ -616,6 +699,8 @@ if __name__ == "__main__":
         web.get("/v1/squads/{code}", show), web.post("/v1/squads/{code}/members", join),
         web.delete("/v1/squads/{code}/members/me", leave), web.get("/cable", cable),
         web.get("/v1/enemies", list_enemies), web.put("/v1/enemies/{name}", put_enemy), web.delete("/v1/enemies/{name}", delete_enemy), web.post("/test/{action}", test),
+        web.get("/v1/markers", list_markers), web.put("/v1/markers/{id}", put_marker), web.delete("/v1/markers/{id}", delete_marker),
+        web.put("/v1/markers/{id}/squad", share_marker), web.delete("/v1/markers/{id}/squad", share_marker),
         web.get("/v1/missions/{slug}", game_mission), web.get("/v1/fleets/my", my_fleets), web.get("/v1/fleets/{slug}/contracts", fleet_contracts), web.get("/v1/beacons", list_beacons), web.post("/v1/beacons", send_beacon), web.put("/v1/beacons/{id}/close", close_beacon),
         web.post("/v1/beacons/{id}/response", respond_to_beacon), web.delete("/v1/beacons/{id}/response", withdraw_from_beacon),
         web.delete("/v1/beacons/{id}/helpers/{user}", decline_helper),
