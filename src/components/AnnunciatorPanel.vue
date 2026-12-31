@@ -19,7 +19,7 @@ const WORDS = { off: "off", ok: "normal", on: "on", warn: "caution", bad: "warni
 
 <style scoped>
 /* Laid out like the ones in the ship, in the colours of the look. */
-.lamps { display: grid; flex: 1; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: minmax(26px, 64px); align-content: center; gap: 8px; width: 100%; max-width: 440px; min-height: 0; margin: 0 auto; padding: 0; list-style: none; }
+.lamps { display: grid; flex: 1; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: minmax(26px, 110px); align-content: center; gap: 8px; width: 100%; min-height: 0; margin: 0 auto; padding: 0; list-style: none; }
 .lamp {
   display: grid;
   place-items: center;

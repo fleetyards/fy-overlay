@@ -126,6 +126,8 @@ panels, and choose what each one shows, with the sliders button. While you do, t
 arrange them without it running. Switch between **In a ship**, **Route set** and **On foot** to see them all: they share one layout. A panel that
 has something to show in both can be kept to one of them in its options.
 
+The flight instruments, the hologram, the warnings and your body stand without a frame, as they show what they are. The square button on them gives them one while you customize.
+
 **Flight** has a compass between scales for your speed and height, with boost, vertical speed and g-force. The height is the one over the
 ground, with the altitude under it. A ship's radar finds the ground up to about 500 m below; higher up, the scale is named **Altitude** and shows that, and in space
 there is neither. The game tells no pitch or roll, so there is no artificial horizon. In a low or narrow panel, the compass becomes a strip with the figures under it.

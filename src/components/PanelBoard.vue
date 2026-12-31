@@ -5,7 +5,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, useTemplateRef, watch 
 import { faEyeSlash, faListCheck, faSquare, faUpDownLeftRight } from "@fortawesome/free-solid-svg-icons";
 import DashPanel from "./DashPanel.vue";
 import FaIcon from "./FaIcon.vue";
-import { COLUMNS, GAP, MIN_HEIGHT, PANELS, VIEWS, WHENS, drop, fit, isBoth, isHolo, isNow, isPicture, minColumns, place, placeSlots, shift, sizeOf, slotsFor, squeeze, type Cell, type PanelId } from "../lib/board";
+import { COLUMNS, GAP, MIN_HEIGHT, PANELS, VIEWS, WHENS, drop, fit, hasFrameChoice, isBoth, isHolo, isNow, isPicture, minColumns, place, placeSlots, shift, sizeOf, slotsFor, squeeze, type Cell, type PanelId } from "../lib/board";
 
 export interface PanelState {
   shown: boolean;
@@ -224,12 +224,12 @@ onUnmounted(() => watcher.disconnect());
           height: slots ? `${box.h}px` : cell.h === null ? undefined : `${cell.h}px`,
         }"
       >
-        <DashPanel :title="panel.title" :meta="editing ? null : state.meta" :flush="isPicture(panel.id) && state.shown" :bare="cell.bare && (state.shown || editing)">
+        <DashPanel :title="panel.title" :meta="editing ? null : state.meta" :flush="isPicture(panel.id) && state.shown" :bare="!cell.framed && (state.shown || editing)">
           <template v-if="editing" #tools>
             <button v-if="wide" class="btn btn--xs btn--bare cell__move" :aria-label="`Move ${panel.title} with the arrow keys`" title="Drag to move" @keydown="moveKey($event, cell)" @blur="arranging = false">
               <FaIcon :icon="faUpDownLeftRight" />
             </button>
-            <button v-if="isPicture(panel.id)" class="btn btn--xs btn--bare" :class="{ active: !cell.bare }" :aria-pressed="!cell.bare" :aria-label="`Panel around ${panel.title}`" title="With or without the panel" @click="change(panel.id, { bare: !cell.bare })">
+            <button v-if="hasFrameChoice(panel.id)" class="btn btn--xs btn--bare" :class="{ active: cell.framed }" :aria-pressed="cell.framed" :aria-label="`Frame around ${panel.title}`" title="With or without the frame" @click="change(panel.id, { framed: !cell.framed })">
               <FaIcon :icon="faSquare" />
             </button>
             <button v-if="panel.items.length || slots" class="btn btn--xs btn--bare" :class="{ active: options === panel.id }" :aria-expanded="options === panel.id" :aria-label="`Options of ${panel.title}`" :title="slots ? 'Height, and what it shows' : 'What it shows'" @click="options = options === panel.id ? null : panel.id">
