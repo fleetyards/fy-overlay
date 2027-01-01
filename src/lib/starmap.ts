@@ -1,52 +1,10 @@
-// What the map shows: the places of a system, which of them matter from how
-// far away, and where the names the game gives are. The rules follow the
-// starmap on fleetyards.net (components/Starmap/layout.ts).
+// What the overlay puts on the web app's map (src/web/frontend/components/Starmap):
+// where the names the game gives are, and the markers, as that map takes them.
+import type { LivePin } from "@/live";
+import { toScene, UNIT, type StarmapItem, type StarmapScene, type StarmapVector } from "@/frontend/components/Starmap/layout";
+import { LocationKindEnum, type Location, type MarkerKindEnum } from "@/services/fyApi";
+import type { Marker, TheirMarker } from "./markers";
 import type { Place } from "./squad";
-
-export type Vec3 = [number, number, number];
-
-/** A place as `GET /v1/locations/{system}/starmap` sends it; metres. */
-export interface ApiPlace {
-  id: string;
-  name: string | null;
-  slug: string;
-  kind: string;
-  position: Vec3;
-  radius?: number | null;
-  color?: string | null;
-  parentId?: string | null;
-  parentName?: string | null;
-  lagrangePoint?: boolean;
-  gateway?: boolean;
-  docking?: boolean;
-}
-
-export type Role = "star" | "planet" | "moon" | "place";
-
-export interface Item {
-  id: string;
-  name: string;
-  kind: string;
-  role: Role;
-  /** Metres from the star, z up. */
-  pos: Vec3;
-  radius: number;
-  color: string;
-  /** The planet, moon or star it belongs to. */
-  body: Item | null;
-  /** It shows when the camera is this close, in metres; null: always. */
-  near: number | null;
-  /** Lower keeps its name where two would overlap. */
-  rank: number;
-}
-
-export interface Starmap {
-  items: Item[];
-  byId: Map<string, Item>;
-  star: Item | null;
-  /** From the star to the farthest planet. */
-  extent: number;
-}
 
 /** From src-tauri/src/starmap.rs. */
 export interface Here {
@@ -55,126 +13,25 @@ export interface Here {
   jump: { destination: Place | null; remainingM: number | null } | null;
 }
 
-export const SYSTEMS = [
-  { id: "stanton", name: "Stanton" },
-  { id: "pyro", name: "Pyro" },
-  { id: "nyx", name: "Nyx" },
-];
+/** The short name of a system in the game's ids and in markers: "stanton" of "stanton-system". */
+const shortName = (system: Pick<Location, "slug">) => system.slug.split("-")[0];
 
-const KINDS: Record<string, string> = {
-  star: "Star",
-  planet: "Planet",
-  moon: "Moon",
-  station: "Station",
-  city: "City",
-  spaceport: "Spaceport",
-  outpost: "Outpost",
-  asteroid: "Asteroid",
-  jump_point: "Jump point",
-  district: "Area",
-  point_of_interest: "Point of interest",
-  nav_point: "Navigation point",
-  clinic: "Clinic",
-};
-export const kindTitle = (kind: string) => KINDS[kind] ?? "Place";
-
-const BODIES = new Set(["star", "planet", "moon"]);
-const CONTAINERS = new Set(["station", "city", "spaceport", "outpost"]);
-/** A clinic in a station is the same point at any zoom. */
-const INSIDE = 20_000;
-
-export const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-export const length = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
-export const gap = (a: Vec3, b: Vec3) => length(sub(a, b));
-
-const minor = (p: ApiPlace) => (p.kind === "outpost" && /\bshelter\b/i.test(p.name ?? "")) || (p.kind === "station" && !p.docking && !p.gateway);
-
-/** From how far a place on or around a body shows, in the body's radii. */
-function bodyReach(p: ApiPlace): number {
-  if (p.kind === "moon" || p.kind === "planet") return 140;
-  if (minor(p)) return p.kind === "station" ? 9 : 2.5;
-  if (p.kind === "station") return 40;
-  return p.kind === "city" || p.kind === "spaceport" || p.kind === "district" ? 16 : 5;
+/** Of "NyxSolarSystem", "Stanton2b" or "stanton". */
+export function systemNamed<S extends Pick<Location, "slug">>(systems: S[], id: string | null | undefined): S | null {
+  const start = id?.toLowerCase();
+  return (start && systems.find((s) => start.startsWith(shortName(s)))) || null;
 }
+export const systemOf = <S extends Pick<Location, "slug">>(systems: S[], path: Place[] | null | undefined) => systemNamed(systems, path?.[0]?.id);
 
-/** ... and one alone in space, in parts of the system. */
-function spaceReach(p: ApiPlace): number | null {
-  if (p.gateway || p.docking || p.kind === "jump_point") return null;
-  return p.kind === "station" ? 0.35 : 0.12;
+const BODIES = ["star", "planet", "moon"];
+
+/** What an item lies in, from the nearest out to the star. */
+export function around(scene: StarmapScene, item: StarmapItem): StarmapItem[] {
+  const found: StarmapItem[] = [];
+  for (let at: StarmapItem | undefined = item; at && !found.includes(at); at = scene.items.find((i) => i.key === at!.anchor)) found.push(at);
+  return found.slice(1);
 }
-
-function rankOf(p: ApiPlace, role: Role): number {
-  if (role !== "place") return { star: 0, planet: 1, moon: 2 }[role];
-  if (minor(p)) return 6;
-  return p.gateway || ["station", "city", "spaceport", "jump_point"].includes(p.kind) ? 4 : 5;
-}
-
-const COLORS: Record<Role, string> = { star: "#ffd27a", planet: "#8fb3d9", moon: "#9aa4b1", place: "#92bce0" };
-
-export function buildStarmap(places: ApiPlace[]): Starmap {
-  const raw = new Map(places.map((p) => [p.id, p]));
-  const up = (p: ApiPlace) => (p.parentId ? raw.get(p.parentId) : undefined);
-  const star = places.find((p) => p.kind === "star");
-  const origin: Vec3 = star?.position ?? [0, 0, 0];
-
-  function bodyOf(p: ApiPlace): ApiPlace | undefined {
-    if (p === star) return undefined;
-    // The game hangs Lagrange points under their planet, but far away from it.
-    const seen = new Set<string>();
-    for (let at: ApiPlace | undefined = p; at && !seen.has(at.id); at = up(at)) {
-      seen.add(at.id);
-      if (at.lagrangePoint) return star;
-      if (at !== p && BODIES.has(at.kind)) return at;
-    }
-    return star;
-  }
-  const inside = (p: ApiPlace) => {
-    const parent = up(p);
-    return !!parent && CONTAINERS.has(parent.kind) && !parent.lagrangePoint && gap(p.position, parent.position) < INSIDE;
-  };
-
-  const shown = places.filter((p) => p === star || !inside(p));
-  const extent = Math.max(1e9, ...shown.filter((p) => p.kind === "planet").map((p) => gap(p.position, origin)));
-  const byId = new Map<string, Item>();
-  for (const p of shown) {
-    // A planet under a planet is its moon, as Pyro IV is Pyro V's.
-    const role: Role = p.kind === "star" ? "star" : p.kind === "moon" || (p.kind === "planet" && up(p)?.kind === "planet") ? "moon" : p.kind === "planet" ? "planet" : "place";
-    byId.set(p.id, {
-      id: p.id,
-      name: p.name ?? p.slug,
-      kind: p.kind,
-      role,
-      pos: sub(p.position, origin),
-      radius: p.radius ?? 0,
-      color: p.color ?? COLORS[role],
-      body: null,
-      near: null,
-      rank: rankOf(p, role),
-    });
-  }
-  for (const p of shown) {
-    const item = byId.get(p.id)!;
-    const body = bodyOf(p);
-    item.body = (body && byId.get(body.id)) ?? null;
-    if (item.role === "star" || item.role === "planet") continue;
-    const share = spaceReach(p);
-    if (item.body && item.body.role !== "star" && item.body.radius) item.near = item.body.radius * bodyReach(p);
-    else item.near = share === null ? null : extent * share;
-  }
-  const items = [...byId.values()].sort((a, b) => a.rank - b.rank);
-  // A place inside another is found there.
-  for (const p of places) {
-    const parent = up(p);
-    if (!byId.has(p.id) && parent && byId.has(parent.id)) byId.set(p.id, byId.get(parent.id)!);
-  }
-  return { items, byId, star: star ? byId.get(star.id)! : null, extent };
-}
-
-/** "NyxSolarSystem", "Stanton2b" → "nyx", "stanton". */
-export function systemOf(path: Place[] | null | undefined): string | null {
-  const id = path?.[0]?.id.toLowerCase() ?? "";
-  return SYSTEMS.find((s) => id.startsWith(s.id))?.id ?? null;
-}
+const bodyOf = (scene: StarmapScene, item: StarmapItem) => around(scene, item).find((i) => BODIES.includes(i.role));
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -182,31 +39,70 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
  * The innermost of these names, outermost first, the map knows. Some names
  * are there many times: then the one on the body named before it, or none.
  */
-export function findPlace(map: Starmap, names: (string | null | undefined)[]): Item | null {
+export function findPlace(scene: StarmapScene, names: (string | null | undefined)[]): StarmapItem | null {
   const known = names.filter((n): n is string => !!n?.trim());
   for (let i = known.length - 1; i >= 0; i--) {
-    const hits = map.items.filter((p) => same(p.name, known[i]));
+    const hits = scene.items.filter((p) => same(p.name, known[i]));
     if (hits.length === 1) return hits[0];
-    const on = hits.filter((p) => p.body && known.slice(0, i).some((n) => same(n, p.body!.name)));
+    const on = hits.filter((p) => {
+      const body = bodyOf(scene, p);
+      return body && known.slice(0, i).some((n) => same(n, body.name));
+    });
     if (on.length === 1) return on[0];
   }
   return null;
 }
 
 /** Where a path from the telemetry is. Only the star or system: somewhere in space. */
-export function locate(map: Starmap, path: Place[] | null | undefined): Item | null {
-  const found = findPlace(map, (path ?? []).map((p) => p.displayName));
+export function locate(scene: StarmapScene, path: Place[] | null | undefined): StarmapItem | null {
+  const found = findPlace(scene, (path ?? []).map((p) => p.displayName));
   return found?.role === "star" ? null : found;
 }
 
+/** In metres, between two points of a scene. */
+export const gap = (a: StarmapVector, b: StarmapVector) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) * UNIT;
+
 /** On the way from `from` to `to`, with `left` metres to go. */
-export function along(from: Vec3, to: Vec3, left: number): Vec3 {
+export function along(from: StarmapVector, to: StarmapVector, left: number): StarmapVector {
   const whole = gap(from, to);
   const share = whole > 0 ? Math.min(1, Math.max(0, left / whole)) : 0;
-  return [0, 1, 2].map((i) => to[i] + (from[i] - to[i]) * share) as Vec3;
+  return [0, 1, 2].map((i) => to[i] + (from[i] - to[i]) * share) as StarmapVector;
 }
 
-/** How much of an item shows, 0–1, with the camera this far from it or its body. */
-export function visibility(item: Item, distance: number): number {
-  return item.near === null ? 1 : Math.min(1, Math.max(0, 2 - distance / item.near));
+/** The system on screen, with the star's place in the game's own coordinates. */
+export interface Opened {
+  id: string;
+  scene: StarmapScene;
+  star: StarmapVector;
+}
+
+/** Where a marker is in the open system: in space exactly there, on the ground at its place, since planets turn. */
+export function markerAt(m: Marker, { scene, star }: Opened): { position: StarmapVector; item: StarmapItem | null } | null {
+  const position = toScene(m.spot.pos, star, UNIT);
+  if (!m.spot.body) return { position, item: null };
+  const at = findPlace(scene, (m.near ?? "").split(" · ").reverse());
+  const bodies = scene.items.filter((i) => i.role === "planet" || i.role === "moon");
+  const item = at && at.role !== "star" ? at : bodies.sort((a, b) => gap(a.position, position) - gap(b.position, position))[0];
+  return item ? { position: item.position, item } : null;
+}
+
+/** A marker as the web app's map takes it. Of one in a system that isn't open, only the system is known. */
+export function onMap(m: Marker | TheirMarker, systems: Location[], opened: Opened | null): LivePin | null {
+  const system = systemNamed(systems, m.spot.system);
+  if (!system) return null;
+  const item = opened?.id === system.id ? markerAt(m, opened)?.item : null;
+  return {
+    id: m.id,
+    name: m.name,
+    note: m.note,
+    kind: m.kind as MarkerKindEnum,
+    near: m.near,
+    position: { system: m.spot.system, body: m.spot.body, pos: m.spot.pos },
+    squad: m.squad,
+    friends: m.friends,
+    fleets: m.fleets,
+    location: { ...system, kind: LocationKindEnum.SYSTEM },
+    path: [...(item && opened ? [item, ...around(opened.scene, item)].map((i) => i.key) : []), system.id],
+    ...("from" in m && m.from ? { user: { username: m.from } } : {}),
+  };
 }

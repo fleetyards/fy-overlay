@@ -1,23 +1,27 @@
 //! The map: a page of the main window, or a window of its own (see
-//! [`crate::popout`]), with the places of a system from Fleetyards, and where
-//! the player is among them.
+//! [`crate::popout`]), with the systems and their places from Fleetyards, what is
+//! known of them there, and where the player is among them.
 //!
 //! The telemetry only names places, so the page finds the player by name.
 //! Nothing here is uploaded.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use reqwest::Method;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
-use crate::auth;
+use crate::hangar::{call, public, Problem};
 use crate::telemetry::{pb, TelemetryStatus};
+use crate::{auth, holo};
 
 pub const WINDOW: &str = "map";
-const SYSTEMS: [&str; 3] = ["stanton", "pyro", "nyx"];
+const UNREADABLE: &str = "Fleetyards sent a map this version can't read.";
 /// The places only change with a game patch.
 const FRESH: Duration = Duration::from_secs(12 * 3600);
 /// Then an old map has to do.
@@ -152,23 +156,12 @@ pub fn map_here(window: WebviewWindow) -> Here {
     .unwrap_or_default()
 }
 
-// ---- The places -------------------------------------------------------------
+// ---- What Fleetyards knows --------------------------------------------------
 
-/// Only to see that it is what the map can show; the window reads the rest.
-#[derive(Deserialize)]
-struct Starmap {
-    places: Vec<serde::de::IgnoredAny>,
-}
-
-fn valid(bytes: &[u8]) -> Option<String> {
-    let map: Starmap = serde_json::from_slice(bytes).ok()?;
-    (!map.places.is_empty()).then(|| String::from_utf8(bytes.to_vec()).ok())?
-}
-
-async fn download(system: &str) -> Result<String, String> {
-    let url = format!("{}/locations/{system}/starmap", auth::api_base());
+async fn download(path: &str) -> Result<String, String> {
+    let url = format!("{}/{path}", auth::api_base());
     let client = reqwest::Client::builder().timeout(PATIENCE).build().map_err(|e| e.to_string())?;
-    let res = client.get(&url).send().await.and_then(|r| r.error_for_status());
+    let res = client.get(&url).header("User-Agent", auth::user_agent()).send().await.and_then(|r| r.error_for_status());
     let mut res = res.map_err(|e| format!("The map could not be loaded: {}", e.without_url()))?;
     let mut bytes = Vec::new();
     while let Some(chunk) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
@@ -177,10 +170,10 @@ async fn download(system: &str) -> Result<String, String> {
             return Err("The map is too large.".into());
         }
     }
-    valid(&bytes).ok_or_else(|| "Fleetyards sent a map this version can't read.".into())
+    String::from_utf8(bytes).map_err(|_| UNREADABLE.into())
 }
 
-fn cached(path: &Path, max_age: Option<Duration>) -> Option<String> {
+fn cached(path: &Path, max_age: Option<Duration>, valid: fn(&str) -> bool) -> Option<String> {
     if let Some(max) = max_age {
         // A file from the future counts as old.
         let age = std::fs::metadata(path).ok()?.modified().ok()?.elapsed().ok()?;
@@ -188,30 +181,159 @@ fn cached(path: &Path, max_age: Option<Duration>) -> Option<String> {
             return None;
         }
     }
-    valid(&std::fs::read(path).ok()?)
+    std::fs::read_to_string(path).ok().filter(|json| valid(json))
 }
 
-/// The places of a system as Fleetyards' API sends them, as JSON.
-#[tauri::command]
-pub async fn map_places(app: AppHandle, system: String) -> Result<String, String> {
-    if !SYSTEMS.contains(&system.as_str()) {
-        return Err("There is no map of this system.".into());
-    }
+/// From the disk while it is fresh, then anew. An old map beats none.
+async fn kept(app: &AppHandle, name: &str, valid: fn(&str) -> bool, load: impl Future<Output = Result<String, String>>) -> Result<String, String> {
     let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("starmap");
-    let path = dir.join(format!("{system}.json"));
-    if let Some(json) = cached(&path, Some(FRESH)) {
+    let path = dir.join(format!("{name}.json"));
+    if let Some(json) = cached(&path, Some(FRESH), valid) {
         return Ok(json);
     }
-    match download(&system).await {
+    match load.await.and_then(|json| valid(&json).then_some(json).ok_or_else(|| UNREADABLE.into())) {
         Ok(json) => {
             // Renamed into place, so a file cut short is never read.
             let part = path.with_extension("part");
             let _ = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&part, &json)).and_then(|_| std::fs::rename(&part, &path));
             Ok(json)
         }
-        // An old map beats none.
-        Err(e) => cached(&path, None).ok_or(e),
+        Err(e) => cached(&path, None, valid).ok_or(e),
     }
+}
+
+/// Only to see that it is what the map can show; the window reads the rest.
+#[derive(Deserialize)]
+struct Starmap {
+    #[serde(rename = "system")]
+    _system: serde::de::IgnoredAny,
+    places: Vec<serde::de::IgnoredAny>,
+}
+
+fn has_places(json: &str) -> bool {
+    serde_json::from_str::<Starmap>(json).is_ok_and(|map| !map.places.is_empty())
+}
+
+/// A system and its places as Fleetyards' API sends them, as JSON.
+#[tauri::command]
+pub async fn map_places(app: AppHandle, system: String) -> Result<String, String> {
+    if !holo::valid_slug(&system) {
+        return Err("There is no map of this system.".into());
+    }
+    let path = format!("locations/{system}/starmap");
+    kept(&app, &system, has_places, download(&path)).await
+}
+
+/// The systems, the jump points between them, and each system's star by its id.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Systems {
+    systems: Vec<Value>,
+    jump_points: Vec<Value>,
+    stars: HashMap<String, Star>,
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Debug)]
+struct Star {
+    color: Option<String>,
+    unstable: bool,
+}
+
+fn star_of(tree: &Value) -> Option<(String, Star)> {
+    let star = tree["children"].as_array()?.iter().map(|c| &c["location"]).find(|l| l["kind"] == "star")?;
+    let star = Star { color: star["color"].as_str().map(str::to_string), unstable: star["unstable"].as_bool().unwrap_or(false) };
+    Some((tree["location"]["id"].as_str()?.to_string(), star))
+}
+
+fn has_systems(json: &str) -> bool {
+    serde_json::from_str::<Systems>(json).is_ok_and(|s| !s.systems.is_empty())
+}
+
+async fn load_systems() -> Result<String, String> {
+    let found = tokio::try_join!(public("locations", &[("q[kindEq]", "system")]), public("locations/jump-points", &[]));
+    let (mut systems, jump_points) = found.map_err(Problem::text)?;
+    let systems: Vec<Value> = serde_json::from_value(systems["items"].take()).map_err(|_| UNREADABLE)?;
+    let jump_points: Vec<Value> = serde_json::from_value(jump_points).map_err(|_| UNREADABLE)?;
+    let mut stars = HashMap::new();
+    for slug in systems.iter().filter_map(|s| s["slug"].as_str()).filter(|s| holo::valid_slug(s)) {
+        // Without its colour a star is a plain yellow one.
+        if let Ok(tree) = public(&format!("locations/{slug}/tree"), &[]).await {
+            stars.extend(star_of(&tree));
+        }
+    }
+    serde_json::to_string(&Systems { systems, jump_points, stars }).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn map_systems(app: AppHandle) -> Result<String, String> {
+    kept(&app, "systems", has_systems, load_systems()).await
+}
+
+/// All that Fleetyards knows of a place.
+#[tauri::command]
+pub async fn map_location(slug: String) -> Result<Value, String> {
+    if !holo::valid_slug(&slug) {
+        return Err("unknown place".into());
+    }
+    public(&format!("locations/{slug}"), &[]).await.map_err(Problem::text)
+}
+
+/// Without an account, or one whose login doesn't include it, there is simply nothing to show.
+fn or_nothing(found: Result<Value, Problem>) -> Result<Option<Value>, String> {
+    match found {
+        Ok(v) => Ok(Some(v)),
+        Err(Problem::Unlinked | Problem::NoScope) => Ok(None),
+        Err(e) => Err(e.text()),
+    }
+}
+
+/// Where the player's ships are, and where their last flight ended.
+#[tauri::command]
+pub async fn map_hangar(app: AppHandle) -> Result<Option<Value>, String> {
+    or_nothing(call(&app, Method::GET, "hangar/starmap", None).await)
+}
+
+/// Where the player's friends and fleet mates are, as far as they say.
+#[tauri::command]
+pub async fn map_people(app: AppHandle) -> Result<Option<Value>, String> {
+    or_nothing(call(&app, Method::GET, "locations/people?limit=200", None).await)
+}
+
+/// What a route needs to know of a ship: how much quantum fuel it takes, and its
+/// slots, which hold its quantum drive.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ship {
+    name: Value,
+    slug: String,
+    metrics: Tank,
+    hardpoints: Value,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Tank {
+    quantum_fuel_tank_size: Value,
+}
+
+#[tauri::command]
+pub async fn map_ship(slug: String) -> Result<Ship, String> {
+    if !holo::valid_slug(&slug) {
+        return Err("unknown ship".into());
+    }
+    let (model, hardpoints) = (format!("models/{slug}"), format!("models/{slug}/hardpoints"));
+    let (mut model, hardpoints) = tokio::try_join!(public(&model, &[]), public(&hardpoints, &[("source", "game_files")])).map_err(Problem::text)?;
+    let metrics = Tank { quantum_fuel_tank_size: model["metrics"]["quantumFuelTankSize"].take() };
+    Ok(Ship { name: model["name"].take(), slug, metrics, hardpoints })
+}
+
+/// A recipe, which says what the quality of its materials changes.
+#[tauri::command]
+pub async fn map_blueprint(slug: String) -> Result<Value, String> {
+    if !holo::valid_slug(&slug.to_lowercase()) {
+        return Err("unknown blueprint".into());
+    }
+    public(&format!("blueprints/{slug}"), &[]).await.map_err(Problem::text)
 }
 
 #[cfg(test)]
@@ -285,9 +407,42 @@ mod tests {
 
     #[test]
     fn only_takes_a_map_with_places() {
-        assert!(valid(br#"{"system":{},"places":[{"id":"a"}]}"#).is_some());
-        for bad in [&b"{}"[..], b"<html>", br#"{"places":[]}"#] {
-            assert!(valid(bad).is_none());
+        assert!(has_places(r#"{"system":{},"places":[{"id":"a"}]}"#));
+        for bad in ["{}", "<html>", r#"{"system":{},"places":[]}"#, r#"{"places":[{"id":"a"}]}"#] {
+            assert!(!has_places(bad));
         }
+        assert!(has_systems(r#"{"systems":[{"id":"a"}],"jumpPoints":[],"stars":{"a":{"color":null,"unstable":false}}}"#));
+        for bad in ["{}", "<html>", r#"{"systems":[],"jumpPoints":[],"stars":{}}"#] {
+            assert!(!has_systems(bad));
+        }
+    }
+
+    #[test]
+    fn the_star_of_a_system() {
+        let star = |l: Value| serde_json::json!({ "location": { "id": "a", "kind": "system" }, "children": [{ "location": { "kind": "station" } }, { "location": l }] });
+        let red = Star { color: Some("#f00".into()), unstable: true };
+        assert_eq!(star_of(&star(serde_json::json!({ "kind": "star", "color": "#f00", "unstable": true }))), Some(("a".into(), red)));
+        assert_eq!(star_of(&star(serde_json::json!({ "kind": "star" }))), Some(("a".into(), Star { color: None, unstable: false })));
+        assert_eq!(star_of(&star(serde_json::json!({ "kind": "planet" }))), None);
+    }
+
+    #[test]
+    fn without_an_account_there_is_nothing_to_show() {
+        assert_eq!(or_nothing(Err(Problem::Unlinked)), Ok(None));
+        assert_eq!(or_nothing(Err(Problem::NoScope)), Ok(None));
+        assert!(or_nothing(Err(Problem::Other("down".into()))).is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "needs the network"]
+    async fn reads_what_fleetyards_sends() {
+        let systems = load_systems().await.unwrap();
+        assert!(has_systems(&systems));
+        let systems: Systems = serde_json::from_str(&systems).unwrap();
+        assert_eq!((systems.stars.len(), systems.jump_points.is_empty()), (systems.systems.len(), false));
+        assert!(has_places(&download("locations/stanton-system/starmap").await.unwrap()));
+        assert_eq!(map_location("orison".into()).await.unwrap()["slug"], "orison");
+        let ship = map_ship("drak-cutlass-black".into()).await.unwrap();
+        assert!(ship.metrics.quantum_fuel_tank_size.is_number() && ship.hardpoints.is_array());
     }
 }

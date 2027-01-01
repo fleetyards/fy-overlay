@@ -1,0 +1,99 @@
+{
+  "repo": "fleetyards/fleetyards",
+  "ref": "main",
+  "root": "app/frontend",
+  "commit": "d81a2cb1335b89bf4cef782937c8f52198ca59e5",
+  "copied": {
+    "frontend/components/Locations/Globe/index.scss": "e834b210239e451a3fe9b21eb6556be5257c48e8",
+    "frontend/components/Locations/Globe/index.vue": "c47e6db9ad70ac7a816470a261e28fd05f14e13d",
+    "frontend/components/Locations/KindIcon/glyphs.ts": "722d8d75dfe38ac73dfe1b592812db8236241971",
+    "frontend/components/Locations/KindIcon/index.vue": "cccd0c3cb17efb0b733338e40f73c46383f09053",
+    "frontend/components/Locations/kinds.ts": "fa3116ba3f6402431ce119bed32137e056f64d9d",
+    "frontend/components/Locations/sun.scss": "60fd3469b3474f9070210372f314870ea422aaec",
+    "frontend/components/Starmap/GroupBadge.vue": "14fef9306d31699ded9eb2897a6913935327bbef",
+    "frontend/components/Starmap/HangarBadge.vue": "cb996ddc144a2fe68fe84e6913d99328b4290445",
+    "frontend/components/Starmap/Label.vue": "3f2d13db1684b280aed49b7f9312945a1dcd3cbe",
+    "frontend/components/Starmap/Panel.vue": "179a16bb0e5b64e1de744d7040eb20f634a0ffb0",
+    "frontend/components/Starmap/RoutePanel.vue": "53a96f96e8196818ca399743431ac560fa8a7719",
+    "frontend/components/Starmap/Scene.vue": "8aa23afc12ce38b9fb4df53524292d6593be2bae",
+    "frontend/components/Starmap/bodies.ts": "e12a40494bfecde43cd1611b925e68b1f283a127",
+    "frontend/components/Starmap/flight.ts": "a69d59da81d6ba4a03d6c11306fef9a956f941f5",
+    "frontend/components/Starmap/hangar.ts": "fc918b5b250c08693407e3800a97711a7509d188",
+    "frontend/components/Starmap/icons.ts": "b1287470b250396fdc4603e5ee25238800d42384",
+    "frontend/components/Starmap/layout.ts": "1992070fbdf03cc9d35c6eb6d2c7a5194eae9590",
+    "frontend/components/Starmap/route.ts": "8389402b36d2dc6855577f5ddb372184dd245a73",
+    "frontend/components/Starmap/screen.ts": "dd8c05f15fc53d10ce622a27011a6fcf32a66a3e",
+    "frontend/components/StatsCard/Location/index.vue": "95ffc324da1deb29bcd16e511541f1176443ce2d",
+    "frontend/components/StatsCard/types.ts": "aee93b3f6aab3b8aa1ff77dc382201c7b6a84a5b",
+    "frontend/composables/craftedComponent.ts": "2cc8eb433d7799a815f721c10f6b7e3921376de1",
+    "frontend/composables/useQualityRamp.ts": "d5d4775785b92e163062ec74565a88a46900edeb",
+    "frontend/utils/quantumDrive.ts": "7ef8d59c25eced853de1e1ed4d495f2700be9881",
+    "frontend/utils/quantumRoute.ts": "a308627763fa7bb3fc9380c381de824f0121fe52",
+    "frontend/utils/travelTimes.ts": "5797e15e4c9dc956481195b4bb9c2e9a5ba0a5cb",
+    "images/skyboxes/nyx_sky_4k.webp": "2c4b5a4711f3d83497395de85e8b3516e5f8ec25",
+    "images/skyboxes/pyro_sky_4k.webp": "8aa4d4235edc682d6a57d69e8392a5e802490ac5",
+    "images/skyboxes/stanton_nebula_spherical_2k.webp": "30c6303d445d3e74e3e404568031ce7193889d98",
+    "shared/components/DuotoneGlyph/glyph.ts": "1e13c5844f21fdd47630ca3e3b31e0048c381ba3",
+    "shared/components/DuotoneGlyph/index.vue": "a7311b7390c6f4ccf0772046937c5799530fa918",
+    "shared/components/HoloViewer/Skybox/index.vue": "afb2af80f96aa08dac4007c72e619bf78ee2af44",
+    "shared/components/HoloViewer/sky.ts": "ecd4b166ee28c37e17ef658942025f0daa863411",
+    "shared/components/base/Alert/index.scss": "efdcdbf70a9eaec5fbe50e9f5cd281ae0b65e498",
+    "shared/components/base/Alert/index.vue": "c13bdaaf6b4045c0b83bd99b000b2e36adb156d2",
+    "shared/components/base/Alert/types.ts": "00875f3812ba51c8a9ccd96cd58c838188daef64",
+    "shared/plugins/Tooltip.ts": "3e86dba5e320951acb8956871a8071431be97962",
+    "shared/utils/LocationGlobe.ts": "15c015279b53d90aa22974bf561200ec548c443c",
+    "shared/utils/Numbers.ts": "3bdb02e2cf53de2185123ba4d262d7b4851cc68c",
+    "shared/utils/floatingPlacement.ts": "bffe0e7acf85e4e1aa6b0b910c0aab7dc23758bc",
+    "stylesheets/variables.scss": "68c6be26c5778644adf3c9391f8b3beec56f7a4e",
+    "translations/en/starmap.json": "f5e03bd16b63b7ae4f8750f4494bcb298b9a5421"
+  },
+  "adapted": {
+    "frontend/components/Models/PickerSelect/index.vue": {
+      "here": "src/web-adapters/frontend/components/Models/PickerSelect/index.vue",
+      "sha": "fe99089ce8f2212e2deb8c95b4199fd9395a2801"
+    },
+    "frontend/components/Starmap/MarkerPin.vue": {
+      "here": "src/web-adapters/frontend/components/Starmap/MarkerPin.vue",
+      "sha": "3517caf17dfa75dd541e855d16188ef40b8a28d7"
+    },
+    "frontend/components/Starmap/index.vue": {
+      "here": "src/MapWindow.vue",
+      "sha": "80ed421ee9f7e754c099d7a2a47860f505ce1500"
+    },
+    "frontend/components/StatsCard/index.scss": {
+      "here": "src/web-adapters/frontend/components/StatsCard/index.vue",
+      "sha": "0afc0d55a6e3ae44a1da844f904e9ced786ea534"
+    },
+    "frontend/components/StatsCard/index.vue": {
+      "here": "src/web-adapters/frontend/components/StatsCard/index.vue",
+      "sha": "96caea503312a5d76ad7e523d635d2be5b90f302"
+    },
+    "frontend/composables/useLoadoutFitting.ts": {
+      "here": "src/web-adapters/frontend/composables/useRouteDrive.ts",
+      "sha": "1d8a746a0da67719d8454b74bd190817999ca5c1"
+    },
+    "frontend/composables/useRouteDrive.ts": {
+      "here": "src/web-adapters/frontend/composables/useRouteDrive.ts",
+      "sha": "9ad3990fb4de36fd34f3f98b1549cd76c032688a"
+    },
+    "shared/utils/I18nHelpers.ts": {
+      "here": "src/web-adapters/shared/composables/useI18n.ts",
+      "sha": "0cc8d3b4343c1a1266b759b7c636d20d0be745de"
+    },
+    "shared/utils/Time.ts": {
+      "here": "src/web-adapters/shared/utils/Time.ts",
+      "sha": "d632273eadf3c6867924cd185f65a9612b7e87fb"
+    }
+  },
+  "parts": {
+    "translations/en/labels.json": {
+      "keys": [
+        "en.labels.location",
+        "en.labels.statsCard",
+        "en.labels.notAvailable",
+        "en.labels.selectModel"
+      ],
+      "sha": "c50bdc109a02e43f8d2acca16ef6a5dd67c54e42"
+    }
+  }
+}

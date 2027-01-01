@@ -1,19 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
+import { computed, nextTick, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { faCheck, faLocationArrow, faPlus, faCopy, faShareNodes, faTrash } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
 import HotkeyRow from "./HotkeyRow.vue";
+import MarkerAudience from "./MarkerAudience.vue";
 import SettingRow from "./SettingRow.vue";
 import { ago, climb, degrees, FEW, KINDS, kindOf, nearestFirst, sharedWith, step, systemName, useMarkers, type Marker } from "../lib/markers";
-import type { SquadStatus } from "../lib/squad";
 
 const { status, markers, error, wait, stopWaiting, edit, remove, guide, code, add, share, keep, theirs, autoShip } = useMarkers();
 const emit = defineEmits<{ openSync: [] }>();
 /** The marker whose audience is being chosen. */
 const sharing = ref<string | null>(null);
-const busy = ref(false);
-const inSquad = ref(false);
 const filter = ref("");
 const pasted = ref("");
 const everything = ref(false);
@@ -31,11 +29,6 @@ const shown = computed(() => markers.value.filter((m) => matches(m)));
 const matching = computed(() => nearestFirst(theirs.value.filter((m) => matches(m, m.from))));
 const shownTheirs = computed(() => (everything.value || query.value ? matching.value : matching.value.slice(0, FEW)));
 
-const fleets = computed(() => status.value?.fleets ?? []);
-const friends = computed(() => status.value?.friendCount ?? 0);
-const canShare = computed(() => ["synced", "error"].includes(status.value?.sync ?? ""));
-const lookForSquad = async () => (inSquad.value = !!(await invoke<SquadStatus>("squad_status")).squad);
-onMounted(lookForSquad);
 const sync = computed(() => {
   const s = status.value;
   switch (s?.sync) {
@@ -74,22 +67,7 @@ async function change(m: Marker, field: "name" | "note" | "kind", e: Event) {
   if (saved) input.value = saved[field];
 }
 
-async function choose(m: Marker) {
-  sharing.value = sharing.value === m.id ? null : m.id;
-  if (sharing.value) await lookForSquad();
-}
-
-/** Applies at once, like everything else on this page. */
-async function toggle(m: Marker, who: { squad?: boolean; friends?: boolean; fleetIds?: string[] }) {
-  busy.value = true;
-  await share(m.id, { squad: m.squad, friends: m.friends, fleetIds: m.fleets.map((f) => f.id), ...who });
-  busy.value = false;
-}
-const inFleet = (m: Marker, id: string) => m.fleets.some((f) => f.id === id);
-const toggleFleet = (m: Marker, id: string) => {
-  const ids = m.fleets.map((f) => f.id);
-  return toggle(m, { fleetIds: inFleet(m, id) ? ids.filter((x) => x !== id) : [...ids, id] });
-};
+const choose = (m: Marker) => (sharing.value = sharing.value === m.id ? null : m.id);
 
 async function copy(m: Marker) {
   const text = await code(m.id);
@@ -242,13 +220,7 @@ async function addTheirs() {
                     <template v-if="removing === m.id">Remove?</template>
                     <FaIcon v-else :icon="faTrash" />
                   </button>
-                  <fieldset v-if="sharing === m.id" class="audience arrive" :disabled="busy || (!canShare && !sharedWith(m))">
-                    <legend>Who sees it</legend>
-                    <button type="button" class="btn btn--xs" :class="{ active: m.squad }" :aria-pressed="m.squad" :disabled="!inSquad && !m.squad" :title="inSquad ? undefined : 'You are in no squad'" @click="toggle(m, { squad: !m.squad })"><FaIcon v-if="m.squad" :icon="faCheck" /> My squad</button>
-                    <button type="button" class="btn btn--xs" :class="{ active: m.friends }" :aria-pressed="m.friends" :disabled="!friends && !m.friends" :title="friends ? undefined : 'You have no friends on Fleetyards yet'" @click="toggle(m, { friends: !m.friends })"><FaIcon v-if="m.friends" :icon="faCheck" /> My friends<template v-if="friends"> ({{ friends }})</template></button>
-                    <button v-for="f in fleets" :key="f.id" type="button" class="btn btn--xs fleet" :class="{ active: inFleet(m, f.id) }" :aria-pressed="inFleet(m, f.id)" :title="f.name" @click="toggleFleet(m, f.id)"><FaIcon v-if="inFleet(m, f.id)" :icon="faCheck" /> <span>{{ f.name }}</span></button>
-                    <p class="sub">{{ canShare ? "They see its exact position, name and note, and your later changes." : "Sharing needs the markers synced with your Fleetyards account." }}</p>
-                  </fieldset>
+                  <MarkerAudience v-if="sharing === m.id" class="audience arrive" :marker="m" :status="status" :share="share" />
                 </li>
               </TransitionGroup>
               <p v-if="!shown.length" class="sub">No marker matches.</p>
@@ -292,11 +264,7 @@ async function addTheirs() {
 .head { display: flex; align-items: center; justify-content: space-between; margin: 22px 0 6px; }
 .tools { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .tools__filter { width: 220px; }
-.audience { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; margin: 2px 0 8px 42px; padding: 0; border: 0; }
-.audience legend { margin-bottom: 6px; padding: 0; font-size: 0.8125rem; color: var(--color-text-dim); }
-.fleet { max-width: 100%; }
-.fleet span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.audience p { flex-basis: 100%; margin: 0; }
+.audience { flex-basis: 100%; margin: 2px 0 8px 42px; }
 .none { margin-top: 18px; }
 ul { margin: 0; padding: 0; list-style: none; }
 @media (min-width: 1200px) { ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 640px), 1fr)); column-gap: 40px; } }

@@ -1,13 +1,12 @@
 <script setup lang="ts">
 // The main window (src-tauri/src/window.rs): a tab for each live
 // page and one for the settings, which have a list of their own. The quick search over the game is App.vue.
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { faArrowsRotate, faCircleDown, faCompress, faExpand, faGamepad, faGear, faHeartPulse, faMagnifyingGlass, faPalette, faTowerBroadcast } from "@fortawesome/free-solid-svg-icons";
 import Dashboard from "./Dashboard.vue";
-import MapWindow from "./MapWindow.vue";
 import TelemetryDashboard from "./TelemetryDashboard.vue";
 import logo from "./assets/logo.png";
 import AppearancePanel from "./components/AppearancePanel.vue";
@@ -34,6 +33,9 @@ import { dashboardHasOtherScreen } from "./lib/screens";
 import { LINUX, type AppSettings } from "./lib/settings";
 import { useSync } from "./lib/sync";
 import { useUpdate } from "./lib/update";
+
+// Only once it is opened: it brings all of three.js.
+const MapWindow = defineAsyncComponent(() => import("./MapWindow.vue"));
 
 // `short` is what the tab says; the page and the tooltip have the full name.
 const TABS = [

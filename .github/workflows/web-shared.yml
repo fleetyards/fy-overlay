@@ -1,0 +1,24 @@
+# Fails when the web app has changed a file the overlay shares with it (web-shared.json).
+# Not on pull requests: they would fail for what somebody changed elsewhere.
+name: Web app drift
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: node scripts/web-shared.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

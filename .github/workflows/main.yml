@@ -47,6 +47,8 @@ jobs:
           key: cargo-v2-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: cargo-v2-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
+      # Nobody edited the web app's files here. Whether it has newer ones: web-shared.yml.
+      - run: node scripts/web-shared.mjs --local
       # Type check and frontend build; the Rust build embeds the result.
       - run: pnpm build
       - run: cargo test --locked

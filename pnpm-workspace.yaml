@@ -1,0 +1,4 @@
+# Their install scripts aren't needed: vue-demi's only matters for Vue 2, and sass watches nothing here.
+allowBuilds:
+  "@parcel/watcher": false
+  vue-demi: false
