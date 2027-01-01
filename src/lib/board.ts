@@ -8,6 +8,9 @@
 // A board that fits the screen gives every panel a share of its height instead,
 // so nothing has to scroll.
 
+import type { TileName } from "../components/TileIcon.vue";
+import { DEFAULT_TILES, TILES } from "./shipActions";
+
 export const COLUMNS = 12;
 export const GAP = 21;
 export const MIN_HEIGHT = 110;
@@ -47,7 +50,7 @@ export const PANELS = [
   { id: "lights", title: "Warnings", x: 8, items: [], empty: GAME },
   { id: "holo", title: "Hologram", x: 0, items: ["Shield ring", "Hull and shields"], empty: PICTURE },
   { id: "body", title: "Body", x: 0, items: [], empty: "Shows up while you're out of a ship." },
-  { id: "ship", title: "Ship", x: 0, items: ["Hull", "Shields", "Shield sides", "Gear", "Doors", "Lights", "VTOL", "Coupled", "G-safe", "Cruise", "Limiter"], empty: SHIP },
+  { id: "ship", title: "Ship", x: 0, items: ["Hull", "Shields", "Shield sides"], empty: SHIP },
   { id: "power", title: "Power", x: 0, items: [], empty: SHIP },
   { id: "weapons", title: "Weapons", x: 0, items: ["Guns", "Countermeasures"], empty: "Shows up in a ship with weapons." },
   { id: "quantum", title: "Quantum travel", x: 4, items: ["Arrival in", "Distance", "Spool", "Calibration", "Fuel"], empty: "Takes the place of the fuel while a route is set." },
@@ -106,6 +109,8 @@ export interface Cell {
   spin: boolean;
   /** The items that are switched off. */
   off: string[];
+  /** The tiles of the ship panel, in their order; none in the others. */
+  tiles: TileName[];
 }
 
 export interface Board {
@@ -121,9 +126,18 @@ const whole = (v: unknown, fallback: number) => (typeof v === "number" && Number
 
 type Row = [id: PanelId, x: number, w: number, share: number, more?: Partial<Cell>];
 
+const tilesOf = (id: PanelId) => (id === "ship" ? [...DEFAULT_TILES] : []);
+
+/** A saved choice of tiles. Up to 0.19 they were items like the others, and only the ones switched off were kept. */
+function readTiles(id: PanelId, tiles: unknown, off: unknown): TileName[] {
+  if (id !== "ship") return [];
+  if (!Array.isArray(tiles)) return tilesOf(id).filter((t) => !(Array.isArray(off) && off.includes(t)));
+  return [...new Set(tiles)].filter((t): t is TileName => TILES.includes(t));
+}
+
 /** The panels of a layout from top to bottom; the ones it doesn't name are hidden, last. */
 function build(rows: Row[]): Board {
-  const cell = (id: PanelId, x: number, w = 4, share = 4): Cell => ({ id, x, w, h: null, share, hidden: false, when: "always", framed: !isPlain(id), view: null, spin: false, off: [] });
+  const cell = (id: PanelId, x: number, w = 4, share = 4): Cell => ({ id, x, w, h: null, share, hidden: false, when: "always", framed: !isPlain(id), view: null, spin: false, off: [], tiles: tilesOf(id) });
   const cells = rows.map(([id, x, w, share, more]) => ({ ...cell(id, x, w, share), ...more }));
   const rest = PANELS.filter((p) => !cells.some((c) => c.id === p.id)).map((p) => ({ ...cell(p.id, p.x), hidden: true }));
   return { free: false, cells: [...cells, ...rest] };
@@ -213,6 +227,7 @@ export function readBoard(json: string | null): Board {
       view: (panel.id === "holo" && VIEWS.find((v) => v.view === c.view)?.view) || null,
       spin: c.spin === true && isHolo(panel.id),
       off: known(c.off, panel.items),
+      tiles: readTiles(panel.id, c.tiles, c.off),
     });
   }
   // Up to 0.16.0, `fit` was off unless asked for: only heights the player pulled show that they want it so.

@@ -43,7 +43,7 @@ export interface Vehicle {
   doors?: { open_state: string; lock_state: string };
   annunciators?: Record<string, string>;
   flight?: {
-    state?: { is_landed: boolean; gear?: string; vtol?: string };
+    state?: { is_landed: boolean; gear?: string; vtol?: string; transformation?: string };
     settings?: Record<string, Availability | boolean>;
     instruments?: {
       speed: number;

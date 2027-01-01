@@ -2,10 +2,12 @@
 // The dashboard's panels, laid out by src/lib/board.ts. While editing, they are
 // dragged by their heading and sized by their corner, or both with arrow keys.
 import { computed, onMounted, onUnmounted, reactive, ref, useTemplateRef, watch } from "vue";
-import { faEyeSlash, faListCheck, faSquare, faUpDownLeftRight } from "@fortawesome/free-solid-svg-icons";
+import { faChevronDown, faChevronUp, faEyeSlash, faListCheck, faSquare, faUpDownLeftRight } from "@fortawesome/free-solid-svg-icons";
 import DashPanel from "./DashPanel.vue";
 import FaIcon from "./FaIcon.vue";
+import type { TileName } from "./TileIcon.vue";
 import { COLUMNS, GAP, MIN_HEIGHT, PANELS, VIEWS, WHENS, drop, fit, hasFrameChoice, isBoth, isHolo, isNow, isPicture, minColumns, place, placeSlots, shift, sizeOf, slotsFor, squeeze, type Cell, type PanelId } from "../lib/board";
+import { TILES } from "../lib/shipActions";
 
 export interface PanelState {
   shown: boolean;
@@ -82,6 +84,19 @@ function setWhen(id: PanelId, when: Cell["when"]) {
 
 function toggleItem(cell: Cell, item: string) {
   change(cell.id, { off: cell.off.includes(item) ? cell.off.filter((i) => i !== item) : [...cell.off, item] });
+}
+
+/** The chosen ones in their order, then the rest. */
+const tileRows = (cell: Cell): TileName[] => [...cell.tiles, ...TILES.filter((t) => !cell.tiles.includes(t))];
+function toggleTile(cell: Cell, tile: TileName) {
+  change(cell.id, { tiles: cell.tiles.includes(tile) ? cell.tiles.filter((t) => t !== tile) : [...cell.tiles, tile] });
+}
+function moveTile(cell: Cell, tile: TileName, by: -1 | 1) {
+  const tiles = [...cell.tiles];
+  const from = tiles.indexOf(tile);
+  if (from < 0 || !tiles[from + by]) return;
+  [tiles[from], tiles[from + by]] = [tiles[from + by], tiles[from]];
+  change(cell.id, { tiles });
 }
 
 /** Calls `move` from the first real movement until the pointer is up. */
@@ -253,6 +268,16 @@ onUnmounted(() => watcher.disconnect());
           </template>
           <label v-if="isHolo(panel.id)"><input type="checkbox" :checked="cell.spin" @change="change(panel.id, { spin: !cell.spin })" /> Turn by itself</label>
           <label v-for="item in panel.items" :key="item"><input type="checkbox" :checked="!cell.off.includes(item)" @change="toggleItem(cell, item)" /> {{ item }}</label>
+          <div v-if="panel.id === 'ship'" class="tiles" role="group" aria-label="Buttons, in their order">
+            <p class="cell__when">Buttons, in their order. Your ship or the game may not have all of them.</p>
+            <div v-for="t in tileRows(cell)" :key="t" class="tiles__row">
+              <label><input type="checkbox" :checked="cell.tiles.includes(t)" @change="toggleTile(cell, t)" /> {{ t }}</label>
+              <template v-if="cell.tiles.includes(t)">
+                <button class="btn btn--xs btn--bare" :aria-disabled="t === cell.tiles[0]" :aria-label="`Move ${t} up`" title="Up" @click="moveTile(cell, t, -1)"><FaIcon :icon="faChevronUp" /></button>
+                <button class="btn btn--xs btn--bare" :aria-disabled="t === cell.tiles.at(-1)" :aria-label="`Move ${t} down`" title="Down" @click="moveTile(cell, t, 1)"><FaIcon :icon="faChevronDown" /></button>
+              </template>
+            </div>
+          </div>
         </div>
         <button
           v-if="editing"
@@ -298,6 +323,8 @@ onUnmounted(() => watcher.disconnect());
   right: 12px;
   display: grid;
   gap: 8px;
+  max-height: min(440px, 60vh);
+  overflow-y: auto;
   padding: 14px 16px;
   font-size: 0.8125rem;
   background: var(--color-gray-black);
@@ -306,6 +333,10 @@ onUnmounted(() => watcher.disconnect());
   box-shadow: 0 12px 30px -8px rgb(0 0 0 / 0.9);
 }
 .cell__options label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.tiles { display: grid; gap: 4px; }
+.tiles__row { display: flex; gap: 4px; align-items: center; min-height: 28px; }
+.tiles__row label { flex: 1; min-width: 0; }
+.tiles__row [aria-disabled="true"] { opacity: 0.35; cursor: default; }
 .cell__options input { margin: 0; accent-color: var(--color-primary); }
 .cell__corner {
   position: absolute;

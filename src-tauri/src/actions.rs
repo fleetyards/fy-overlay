@@ -11,7 +11,7 @@ use crate::telemetry::{pb, request, Client};
 
 /// All the overlay may ask for. The game's list also has ejecting and self-destruction.
 /// Always the state to go to, never a toggle: a second tap can't undo the first.
-const ALLOWED: [&str; 15] = [
+const ALLOWED: [&str; 32] = [
     "v_deploy_landing_system",
     "v_retract_landing_system",
     "v_open_all_doors",
@@ -27,6 +27,23 @@ const ALLOWED: [&str; 15] = [
     "v_ifcs_gsafe_off",
     "v_ifcs_speed_limiter_on",
     "v_ifcs_speed_limiter_off",
+    "v_lock_all_doors",
+    "v_unlock_all_ports",
+    "v_lock_all_ports",
+    "v_light_amplification_on",
+    "v_light_amplification_off",
+    "v_transform_deploy",
+    "v_transform_retract",
+    "v_master_mode_set_nav",
+    "v_master_mode_set_scm",
+    "v_ifcs_gravity_compensation_on",
+    "v_ifcs_gravity_compensation_off",
+    "v_ifcs_wind_compensation_on",
+    "v_ifcs_wind_compensation_off",
+    "v_ifcs_proximity_assist_on",
+    "v_ifcs_proximity_assist_off",
+    "v_ifcs_stability_on",
+    "v_ifcs_stability_off",
 ];
 
 const ANSWERS_WITHIN: Duration = Duration::from_secs(3);

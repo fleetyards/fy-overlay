@@ -30,7 +30,7 @@ import { vFade } from "./lib/fade";
 import { heightOf } from "./lib/flight";
 import { popOut, useLive } from "./lib/live";
 import { labelOf, useOwnShip } from "./lib/ownShip";
-import { shipAction } from "./lib/shipActions";
+import { isCommand, shipAction } from "./lib/shipActions";
 import { SCENES, sampleFleets, sampleSnapshot, type Scene } from "./lib/sample";
 import { DASHBOARD_SCREEN, loadScreens, type Screen } from "./lib/screens";
 import { level, pulseLevel, shieldLevel, shipLabel, worse, type Level } from "./lib/ship";
@@ -372,7 +372,7 @@ const shieldBar = computed(() => {
   const value = fraction(s.level);
   return shieldsOff.value ? { label: "Shields", value: 0, text: "Off" } : { label: "Shields", value, level: shieldLevel(value) };
 });
-/** What the ship has switched on or out. One that the ship doesn't have is left out. */
+/** The tiles the player picked, in their order. One that the ship or the game doesn't have is left out. */
 const parts = computed(() => {
   const v = vehicle.value;
   const state = v?.flight?.state;
@@ -385,17 +385,36 @@ const parts = computed(() => {
     const a = v?.flight?.settings?.[key];
     return typeof a === "object" ? { value: a.active ? "On" : a.enabled ? "Off" : "Not now", tone: a.active ? "on" : "" } : null;
   };
+  const toggle = (on: boolean | undefined) => ({ value: on ? "On" : "Off", tone: on ? "on" : "" });
+  const amplified = v?.flight?.settings?.flight_light_amplification;
+  const master = { VEHICLE_MASTER_MODE_SCM: "SCM", VEHICLE_MASTER_MODE_NAVIGATION: "NAV", VEHICLE_MASTER_MODE_STEALTH: "Stealth" }[v?.master_mode?.mode ?? ""];
+  const locked = v?.doors?.lock_state === "DOOR_LOCK_STATE_LOCKED";
   const open = v?.doors?.open_state === "DOOR_OPEN_STATE_OPENED";
-  return [
-    { label: "Gear", ...deployed(state?.gear, "Down", "Up") },
-    { label: "Doors", ...(v?.doors && { value: open ? "Open" : v.doors.lock_state === "DOOR_LOCK_STATE_LOCKED" ? "Locked" : "Closed", tone: open ? "warn" : "" }) },
-    { label: "Lights", value: v?.lights_enabled ? "On" : "Off", tone: v?.lights_enabled ? "on" : "" },
-    { label: "VTOL", ...deployed(state?.vtol, "On", "Off") },
-    { label: "Coupled", ...assist("ifcs_coupled") },
-    { label: "G-safe", ...assist("ifcs_g_safe") },
-    { label: "Cruise", ...assist("ifcs_cruise_mode") },
-    { label: "Limiter", ...assist("ifcs_speed_limiter") },
-  ].filter((r): r is { label: TileName; value: string; tone: string } => !!r.value && on("ship", r.label));
+  const known: Partial<Record<TileName, { value: string; tone: string } | null>> = {
+    Gear: deployed(state?.gear, "Down", "Up"),
+    Doors: v?.doors ? { value: open ? "Open" : locked ? "Locked" : "Closed", tone: open ? "warn" : "" } : null,
+    "Door lock": v?.doors && v.doors.lock_state !== "DOOR_LOCK_STATE_UNSPECIFIED" ? { value: locked ? "Locked" : "Unlocked", tone: locked ? "on" : "" } : null,
+    Lights: toggle(v?.lights_enabled),
+    "Night vision": typeof amplified === "boolean" ? toggle(amplified) : null,
+    VTOL: deployed(state?.vtol, "On", "Off"),
+    Wings: deployed(state?.transformation, "Out", "In"),
+    Mode: master ? { value: master, tone: "" } : null,
+    Coupled: assist("ifcs_coupled"),
+    "G-safe": assist("ifcs_g_safe"),
+    Cruise: assist("ifcs_cruise_mode"),
+    Limiter: assist("ifcs_speed_limiter"),
+    Gravity: assist("ifcs_gravity_compensation"),
+    Wind: assist("ifcs_wind_compensation"),
+    Proximity: assist("ifcs_proximity_assist"),
+    Stability: assist("ifcs_stability"),
+  };
+  const offered = shownData.value?.actions ?? [];
+  return (board.value.cells.find((c) => c.id === "ship")?.tiles ?? []).flatMap((label) => {
+    const now = isCommand(label) ? { value: "", tone: "" } : known[label];
+    if (!now) return [];
+    const action = shipAction(label, now.value, offered);
+    return action || now.value ? [{ label, ...now, action }] : [];
+  });
 });
 
 /** Why the game didn't do what a tile asked for. */
@@ -706,7 +725,7 @@ onUnmounted(() => {
               <DashBar v-for="(f, i) in vehicle.shields!.faces" :key="i" :label="`${i + 1}`" :value="fraction(f)" :level="shieldLevel(fraction(f))" />
             </div>
             <div v-if="parts.length" class="switches">
-              <ShipTile v-for="r in parts" :key="r.label" v-bind="r" :action="shipAction(r.label, r.value, shownData?.actions ?? [])" :inert="editing" @problem="tell" />
+              <ShipTile v-for="r in parts" :key="r.label" v-bind="r" :inert="editing" @problem="tell" />
             </div>
             <p v-if="refused && !editing" class="warn refused" role="alert">{{ refused }}</p>
           </template>
