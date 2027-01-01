@@ -5,6 +5,7 @@
 // most 30 times a second, only while something changes, and not at all while
 // nobody can see it.
 import { onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
+import LoadingCubes from "./LoadingCubes.vue";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AdditiveBlending,
@@ -323,7 +324,8 @@ onUnmounted(() => stop?.());
   <div class="holo">
     <canvas v-show="state === 'ready'" ref="canvas" class="holo__canvas" role="img" :aria-label="`Hologram of the ${name}`" />
     <img v-if="state === 'failed' && image" :src="image" :alt="name" class="holo__image" />
-    <p v-else-if="state !== 'ready'" class="holo__note" :class="{ 'waiting waiting--middle': state === 'loading' }">{{ state === "loading" ? "Loading the hologram…" : "No hologram of this ship." }}</p>
+    <LoadingCubes v-else-if="state === 'loading'">Loading the hologram…</LoadingCubes>
+    <p v-else-if="state !== 'ready'" class="holo__note">No hologram of this ship.</p>
   </div>
 </template>
 

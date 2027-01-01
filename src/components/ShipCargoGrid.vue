@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { faArrowsRotate, faBoxesStacked } from "@fortawesome/free-solid-svg-icons";
 import CargoLoad from "./CargoLoad.vue";
 import FaIcon from "./FaIcon.vue";
+import LoadingCubes from "./LoadingCubes.vue";
 import type { useCargo } from "../lib/cargo";
 import type { PinnedPlacement } from "../lib/grid/arrangement";
 import { CARGO_SIZES, CONTAINER_DEFS, type CargoHold, type GridItem } from "../lib/grid/containers";
@@ -179,8 +180,7 @@ function again() {
   <section class="grid" :class="{ 'grid--wide': wide }" aria-label="Cargo grid">
     <div class="grid__view pane">
       <canvas ref="canvas" role="img" :aria-label="`Cargo grid of the ${ship.model}`" />
-      <p v-if="!packed && !failed && !problem" class="grid__note waiting waiting--middle" role="status">Loading the cargo grid…</p>
-      <p v-else-if="packed?.holds.length && !settled" class="grid__note waiting waiting--middle" role="status">Loading the crates…</p>
+      <LoadingCubes v-if="packed ? packed.holds.length && !settled : !failed && !problem">{{ packed ? "Loading the crates…" : "Loading the cargo grid…" }}</LoadingCubes>
       <p v-else-if="packed && !packed.holds.length" class="grid__note">Fleetyards doesn't know the shape of this ship's cargo grid.</p>
       <div class="grid__top">
         <div class="seg" role="group" aria-label="What dragging does">

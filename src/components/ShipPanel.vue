@@ -3,6 +3,8 @@
 import { computed, onUnmounted, ref } from "vue";
 import { faArrowLeft, faArrowsRotate } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
+import LoadingLine from "./LoadingLine.vue";
+import LoadingRows from "./LoadingRows.vue";
 import ShipCargo from "./ShipCargo.vue";
 import ShipHeader from "./ShipHeader.vue";
 import ShipLoadout from "./ShipLoadout.vue";
@@ -60,12 +62,13 @@ function choose(id: string) {
 
 <template>
   <section class="ship-page">
+    <LoadingLine :on="loading" />
     <div v-if="access === 'unlinked' || access === 'no-scope' || problem || !ships.length" class="notes">
       <h1 v-if="!ships.length">Ship</h1>
       <p v-if="access === 'unlinked'">Your ships come from your Fleetyards hangar. <button class="btn btn--md btn--primary" @click="emit('openSync')">Connect</button></p>
       <p v-else-if="access === 'no-scope'">Your Fleetyards login needs a new permission for your hangar. <button class="btn btn--md btn--primary" @click="emit('openSync')">Update permissions</button></p>
       <p v-if="problem" class="warn" role="alert">{{ problem }} <button class="btn btn--md" :disabled="loading" @click="load">Try again</button></p>
-      <p v-else-if="loading && !ships.length" class="sub waiting" role="status">Loading your hangar…</p>
+      <LoadingRows v-else-if="loading && !ships.length" cards :count="6">Loading your hangar…</LoadingRows>
       <p v-else-if="access === 'ready' && !ships.length" class="sub">There are no ships in your hangar yet.</p>
     </div>
 
@@ -106,7 +109,7 @@ function choose(id: string) {
 </template>
 
 <style scoped>
-.ship-page { display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: hidden; }
+.ship-page { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: hidden; }
 h1 { margin: 0; font-family: var(--display); font-size: 1.25rem; font-weight: 500; color: var(--color-lifted); }
 .notes { display: grid; flex: none; gap: 14px; padding: 26px 32px 14px; }
 .notes p { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; }

@@ -4,6 +4,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watc
 import { invoke } from "@tauri-apps/api/core";
 import { faArrowsRotate, faCompress, faExpand } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
+import LoadingCubes from "./LoadingCubes.vue";
 import { figuresOf } from "../lib/figures";
 import { everyPlace, KINDS, kindsOf, partNote, type Place } from "../lib/fitting";
 import { mountsOf, type Preview } from "../lib/loadoutHolo";
@@ -110,7 +111,8 @@ onUnmounted(() => {
       </div>
     </template>
     <img v-else-if="state === 'failed' && image" :src="image" :alt="name" />
-    <p v-else class="lholo__note" :class="{ 'waiting waiting--middle': state === 'loading' }" role="status">{{ state === "loading" ? "Loading the hologram…" : "No hologram of this ship." }}</p>
+    <LoadingCubes v-else-if="state === 'loading'">Loading the hologram…</LoadingCubes>
+    <p v-else class="lholo__note" role="status">No hologram of this ship.</p>
     <slot />
   </div>
 </template>
