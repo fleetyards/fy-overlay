@@ -10,8 +10,9 @@ use tonic::Code;
 use crate::telemetry::{pb, request, Client};
 
 /// All the overlay may ask for. The game's list also has ejecting and self-destruction.
-/// Always the state to go to, never a toggle: a second tap can't undo the first.
-const ALLOWED: [&str; 32] = [
+/// Always the state to go to, never a toggle: a second tap can't undo the first. The two to ATC
+/// are requests: whether the game takes a second one as withdrawing the first isn't known.
+const ALLOWED: [&str; 34] = [
     "v_deploy_landing_system",
     "v_retract_landing_system",
     "v_open_all_doors",
@@ -44,6 +45,8 @@ const ALLOWED: [&str; 32] = [
     "v_ifcs_proximity_assist_off",
     "v_ifcs_stability_on",
     "v_ifcs_stability_off",
+    "v_atc_request",
+    "v_atc_loading_area_request",
 ];
 
 const ANSWERS_WITHIN: Duration = Duration::from_secs(3);

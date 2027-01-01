@@ -11,8 +11,6 @@ import { TILES } from "../lib/shipActions";
 
 export interface PanelState {
   shown: boolean;
-  /** Not shown right now, but its column stays. */
-  keep?: boolean;
   /** Belongs here, but there is nothing to show: says so instead. */
   missing?: boolean;
   meta?: string | null;
@@ -36,7 +34,7 @@ watch(() => props.editing, () => (arranging.value = false));
 
 const visible = (id: PanelId) => props.panels[id].shown || !!props.panels[id].missing;
 const inUse = (c: Cell) => !c.hidden && isNow(c, props.inShip);
-const onBoard = (c: Cell) => inUse(c) && (visible(c.id) || !!props.panels[c.id].keep);
+const onBoard = (c: Cell) => inUse(c) && visible(c.id);
 const fitted = computed(() => fit(cells.value.filter(onBoard), width.value));
 const layout = computed(() => {
   const { cells: placed, columns } = arranging.value ? { cells: fitted.value, columns: COLUMNS } : squeeze(fitted.value);
