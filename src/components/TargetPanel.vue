@@ -5,6 +5,8 @@
 import { computed, defineAsyncComponent, nextTick, ref, watch } from "vue";
 import { faArrowUpRightFromSquare, faCheck, faMagnifyingGlass, faXmark } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
+import LoadingLine from "./LoadingLine.vue";
+import LoadingRows from "./LoadingRows.vue";
 import ResultLabel from "./ResultLabel.vue";
 import type { Item } from "../lib/data";
 import { headlines, sections } from "../lib/headlines";
@@ -80,6 +82,7 @@ function onKey(e: KeyboardEvent) {
 
 <template>
   <section class="targets">
+    <LoadingLine :on="loading" />
     <div class="pick">
       <p class="hint">Pick the ships you're up against to see what they can do. The game doesn't share your target, so none of this is live.</p>
 
@@ -120,7 +123,7 @@ function onKey(e: KeyboardEvent) {
       <p v-else-if="query.trim() && ships.length" class="sub" role="status">No ship matches.</p>
 
       <p v-if="error" class="warn" role="alert">{{ error }} <button class="btn btn--xs" @click="load">Try again</button></p>
-      <p v-else-if="loading && !ships.length" class="sub waiting" role="status">Loading ships…</p>
+      <LoadingRows v-else-if="loading && !ships.length">Loading ships…</LoadingRows>
 
       <template v-if="targets.length">
         <div class="head">
@@ -219,6 +222,7 @@ function onKey(e: KeyboardEvent) {
 </template>
 
 <style scoped>
+.targets { position: relative; }
 @media (min-width: 1200px) {
   .targets { display: grid; grid-template-columns: minmax(400px, 2fr) 3fr; align-items: start; gap: 40px; }
   .targets .ship { margin-top: 0; }

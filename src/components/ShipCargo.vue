@@ -2,6 +2,7 @@
 // What a ship carries, as a list and as crates in its holds. Where there is room, both at once.
 import { computed, toRef } from "vue";
 import CargoLoad from "./CargoLoad.vue";
+import LoadingLine from "./LoadingLine.vue";
 import ShipCargoGrid from "./ShipCargoGrid.vue";
 import ShipInventory from "./ShipInventory.vue";
 import { useCargo } from "../lib/cargo";
@@ -22,6 +23,7 @@ const notes = computed(() => {
 
 <template>
   <section class="cargo" :class="{ 'cargo--wide': wide }" aria-label="Cargo">
+    <LoadingLine :on="state.busy.value || (!state.cargo.value && !state.problem.value)" />
     <div v-if="wide" class="cargo__rail">
       <slot />
       <CargoLoad v-if="room" :stock="state.cargo.value?.stock ?? []" :used="used" :room="room">{{ notes }}</CargoLoad>
@@ -34,7 +36,7 @@ const notes = computed(() => {
 </template>
 
 <style scoped>
-.cargo { display: flex; flex: 1; gap: 24px; min-height: 0; padding: 18px 24px; }
+.cargo { position: relative; display: flex; flex: 1; gap: 24px; min-height: 0; padding: 18px 24px; }
 .cargo > * { flex: 1; min-width: 0; min-height: 0; }
 .cargo > .cargo__rail { display: flex; flex: none; flex-direction: column; gap: 14px; width: 380px; overflow-y: auto; }
 @media (max-width: 900px) { .cargo { flex: none; padding: 14px 16px 20px; } }

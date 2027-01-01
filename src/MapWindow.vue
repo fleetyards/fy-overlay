@@ -30,6 +30,7 @@ import { getLocationStarmapQueryOptions, LocationKindEnum, MarkerKindEnum, type 
 import Skybox from "@/shared/components/HoloViewer/Skybox/index.vue";
 import { useI18n } from "@/shared/composables/useI18n";
 import FaIcon from "./components/FaIcon.vue";
+import LoadingCubes from "./components/LoadingCubes.vue";
 import MapLines, { type Line } from "./components/MapLines.vue";
 import MapLive from "./components/MapLive.vue";
 import logo from "./assets/logo.png";
@@ -196,11 +197,11 @@ const crumbs = computed(() => {
   const list: { key: string; label: string; go?: () => void }[] = [{ key: "systems", label: t("starmap.systems"), go: systemSlug.value ? () => ((follow.value = false), void leaveSystem()) : undefined }];
   if (!systemSlug.value) return list;
   const steps = chain.value.slice(1);
-  list.push({ key: "system", label: openedStarmap.value?.system.name ?? systemSlug.value, go: steps.length ? () => star.value && go(star.value) : undefined });
+  list.push({ key: "system", label: systems.value.find((s) => s.slug === systemSlug.value)?.name ?? systemSlug.value, go: steps.length ? () => star.value && go(star.value) : undefined });
   steps.forEach((entry, index) => list.push({ key: entry.key, label: entry.name, go: index < steps.length - 1 ? () => go(entry) : undefined }));
   return list;
 });
-const title = computed(() => (systemSlug.value ? (openedStarmap.value?.system.name ?? systemSlug.value) : t("starmap.systems")));
+const title = computed(() => (systemSlug.value ? (systems.value.find((s) => s.slug === systemSlug.value)?.name ?? systemSlug.value) : t("starmap.systems")));
 
 // ---- The player -------------------------------------------------------------
 
@@ -630,7 +631,7 @@ onUnmounted(() => {
         </TresCanvas>
         <p v-else class="starmap__status">This computer can't draw the map: WebGL 2 is not available.</p>
 
-        <p v-if="loading" class="starmap__status starmap__status--loading"><i class="fa-duotone fa-spinner-third fa-spin" aria-hidden="true" /> {{ t("starmap.loading") }}</p>
+        <LoadingCubes v-if="loading" :class="{ 'starmap__loading--under': shownScene }">{{ t("starmap.loading") }}</LoadingCubes>
         <p v-else-if="failed && !scene" class="starmap__status starmap__status--failed" role="alert">{{ t("starmap.unavailable") }} <button class="btn btn--xs" @click="again">Try again</button></p>
         <p v-else-if="empty" class="starmap__status">{{ t("starmap.empty") }}</p>
 
@@ -904,11 +905,11 @@ $bottom: $gap;
     &--failed > * {
       pointer-events: auto;
     }
+  }
 
-    // Under the star the camera is on, not over it.
-    &--loading {
-      transform: translateY(48px);
-    }
+  // Under the star the camera is on, not over it.
+  &__loading--under {
+    transform: translateY(110px);
   }
 
   // As tall as what it lists, and scrolling only once that is taller than

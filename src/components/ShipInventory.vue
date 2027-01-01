@@ -4,6 +4,7 @@ import { computed, onUnmounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { faArrowDown, faArrowUp, faArrowsRotate, faRotateLeft, faTrash } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
+import LoadingRows from "./LoadingRows.vue";
 import { amount, CATEGORIES, categoryOf, lotKey, lotNote, unitsOf, useCargo, withdrawal, type Goods, type Lot, type Unit } from "../lib/cargo";
 import { coloursOf } from "../lib/grid/load";
 
@@ -123,7 +124,7 @@ async function twice(key: string, act: () => Promise<unknown>) {
         <button class="btn btn--md btn--bare btn--icon" aria-label="Load again" title="Load again" :disabled="busy" @click="load"><FaIcon :icon="faArrowsRotate" /></button>
         <button v-if="cargo?.inventory.entriesCount" class="btn btn--md btn--bare" :disabled="busy" @click="twice('clear', clear)" @blur="sure = null"><FaIcon :icon="faTrash" /> {{ sure === "clear" ? "Remove everything and its log?" : "Clear" }}</button>
       </div>
-      <p v-if="!cargo && !problem" class="sub waiting" role="status">Loading…</p>
+      <LoadingRows v-if="!cargo && !problem">Loading what is on board…</LoadingRows>
       <p v-else-if="cargo && !cargo.stock.length" class="sub arrive">Nothing on board.</p>
       <table v-if="cargo?.stock.length">
         <thead><tr><th scope="col">Goods</th><th scope="col" class="kind">Kind</th><th scope="col" class="right quality">Quality</th><th scope="col" class="right">Amount</th><th><span class="unseen">Take out</span></th></tr></thead>

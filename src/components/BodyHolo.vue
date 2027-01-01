@@ -6,6 +6,7 @@
 // most 30 times a second, less often while it only stands there, and not at all
 // while nobody can see it.
 import { onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
+import LoadingCubes from "./LoadingCubes.vue";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AmbientLight,
@@ -462,7 +463,8 @@ onUnmounted(() => stop?.());
       role="img"
       :aria-label="dead ? 'Hologram of you: dead' : injuries.length ? `Hologram of you, injured: ${injuries.map((i) => i.part.replace('_', ' ')).join(', ')}` : 'Hologram of you'"
     />
-    <p v-if="state !== 'ready'" class="holo__note" :class="{ 'waiting waiting--middle': state === 'loading' }">{{ state === "loading" ? "Loading the hologram…" : "No hologram: Fleetyards can't be reached." }}</p>
+    <LoadingCubes v-if="state === 'loading'">Loading the hologram…</LoadingCubes>
+    <p v-else-if="state !== 'ready'" class="holo__note">No hologram: Fleetyards can't be reached.</p>
   </div>
 </template>
 

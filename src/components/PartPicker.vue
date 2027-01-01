@@ -4,6 +4,8 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef } fro
 import { invoke } from "@tauri-apps/api/core";
 import { faCheck, faXmark } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
+import LoadingLine from "./LoadingLine.vue";
+import LoadingRows from "./LoadingRows.vue";
 import { changeOf, figuresOf, type Figure } from "../lib/figures";
 import { above, partNote, slotSize, slotTitle, type Module, type Option, type Part, type Place } from "../lib/fitting";
 
@@ -92,7 +94,7 @@ onUnmounted(() => (gone = true));
       </li>
     </ul>
     <p v-else-if="problem" class="warn note" role="alert">{{ problem }} <button class="btn btn--sm" @click="look">Try again</button></p>
-    <p v-else-if="!options" class="sub note waiting" role="status">Loading the parts…</p>
+    <div v-else-if="!options" class="picker__wait"><LoadingLine on /><LoadingRows :count="6">Loading the parts…</LoadingRows></div>
     <template v-else>
       <div v-if="options.length > 8 || sorts.length > 1" class="picker__tools">
         <input v-if="options.length > 8" v-model="filter" class="text" placeholder="Filter by name, class or grade" aria-label="Filter parts" spellcheck="false" autocomplete="off" />
@@ -141,6 +143,7 @@ h2 { margin: 0; font-size: 0.9375rem; font-weight: 600; line-height: 20px; color
 .picker__sorts button:hover { color: var(--color-lifted); border-color: var(--color-edge); }
 .picker__sorts button.on { color: var(--color-strong); background: color-mix(in srgb, var(--color-primary) 28%, transparent); border-color: var(--color-primary); }
 .picker__sorts button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.picker__wait { position: relative; padding: 14px; }
 .note { margin: 6px 14px 14px; }
 ul { display: flex; flex: 1; flex-direction: column; gap: 2px; min-height: 120px; margin: 0; padding: 6px; overflow-y: auto; list-style: none; }
 li button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 4px 12px; font: inherit; font-size: 0.875rem; text-align: left; color: var(--color-lifted); background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
