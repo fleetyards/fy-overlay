@@ -327,8 +327,8 @@ Under **Route**, pick a ship, a start and a destination, in another system too. 
 to refuel on the way; **Fly the route** plays them. It takes the ship's standard quantum drive, or the one in a loadout of a ship in your hangar.
 
 The game names the place you are at, but not your exact position, so a pin stands at that place. In open space the game only names the
-system, and the map can't show you there. During a jump your position is estimated from the distance left. A marker on a planet or moon counts
-at the place it was saved near, because the ground turns; the HUD still guides you to the exact spot.
+system, and the map can't show you there. During a jump your position is estimated from the distance left. A marker on a planet or moon stands
+at the place it was saved near, with a dashed outline, because the ground turns; the HUD still guides you to the exact spot.
 
 The places come from Fleetyards and need no account. They are kept on your computer, so the map also opens offline after the first time, then without the pictures of the planets.
 
