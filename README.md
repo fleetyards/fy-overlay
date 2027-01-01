@@ -279,15 +279,21 @@ page needs no key: it switches to the game for a moment, asks it the same way, a
 To name a marker right away, set a **marker key with a name** on the same page; it has none at first. It saves the marker where you are, also while the HUD guides you to another
 one, then opens a small window over the game: type the name and press **Enter**. **Esc**, or clicking back into the game, keeps the name of the place.
 
+<img src="docs/images/marker-name.png" alt="The window that asks for the name of a marker just saved" width="600">
+
 **New marker** on the page adds one with the name, kind and note you enter: where you are, or at coordinates you paste, as `/showlocation` gives them. Planets and moons turn, so
 coordinates on the ground are only right at the moment the game told them. To rename a marker, click its name in the list, or the pen beside it. The dashboard has both too, in its
 **Markers** panel: it is hidden at first, and **Customize** shows it.
+
+<img src="docs/images/dashboard-markers.png" alt="The Markers panel on the dashboard: a form for a new marker, and the list" width="726">
 
 The game doesn't tell the overlay where you move. While you fly over a planet or moon, the overlay estimates it from your ship's heading, speed and
 climb, so the way and the arrow follow you; the HUD then says **Estimated**. Once the game says you are at the marker, the guiding ends. The estimate gets worse the further you fly, most of all when you fly sideways
 or backwards: press the key again to correct it. In space, on foot, as a passenger and after a quantum jump there is no estimate, and the HUD says how
 old your position is. Markers and beacons only ever use the exact position.
 Markers follow the turning of planets and moons. On a fast one, expect a place to be off by up to a few hundred metres to the east or west.
+
+<img src="docs/images/hud-there.png" alt="The HUD at a marker, and when it was chosen where you were 5 minutes ago" width="664">
 
 ### Your ship
 
