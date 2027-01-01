@@ -51,7 +51,6 @@ img[data-fade="waiting"] { opacity: 0; }
   background: linear-gradient(var(--color-primary), var(--color-primary)) 0 0 / 40% 100% no-repeat color-mix(in srgb, var(--color-gray-light) 18%, transparent);
   border-radius: 1px;
 }
-.waiting--middle::after { margin-inline: auto; }
 
 @keyframes motion-in { from { opacity: 0; } }
 @keyframes motion-aside { from { opacity: 0; transform: translateX(14px); } }
@@ -62,4 +61,5 @@ img[data-fade="waiting"] { opacity: 0; }
 @keyframes motion-relit { from { background: color-mix(in srgb, var(--color-primary) 55%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-primary) 55%, transparent); } }
 @keyframes motion-sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @keyframes motion-turn { to { transform: rotate(360deg); } }
-@keyframes motion-slide { 0% { background-position-x: 0; } 50% { background-position-x: 100%; } 100% { background-position-x: 0; } }
+/* From beside the line to beside it, as <LoadingLine> does. */
+@keyframes motion-slide { from { background-position-x: -66.7%; } to { background-position-x: 166.7%; } }

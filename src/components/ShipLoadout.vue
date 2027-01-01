@@ -4,6 +4,9 @@ import { computed, onMounted, ref, watch } from "vue";
 import { faArrowUpRightFromSquare, faCopy, faPen, faPlus, faTrash } from "@fortawesome/free-solid-svg-icons";
 import DuotoneGlyph from "./DuotoneGlyph.vue";
 import FaIcon from "./FaIcon.vue";
+import LoadingCubes from "./LoadingCubes.vue";
+import LoadingLine from "./LoadingLine.vue";
+import LoadingRows from "./LoadingRows.vue";
 import LoadoutEditor from "./LoadoutEditor.vue";
 import LoadoutHolo from "./LoadoutHolo.vue";
 import LoadoutSlots from "./LoadoutSlots.vue";
@@ -102,6 +105,7 @@ function saved(id: string) {
   <LoadoutEditor v-if="draft" :ship="ship" :state="state" :first="first" :wide="wide" @saved="saved" />
 
   <section v-else class="loadout" :class="{ 'loadout--wide': wide }" aria-label="Loadouts">
+    <LoadingLine :on="busy || (loadouts ? !linked && !opened && !unread : !problem)" />
     <div class="rail">
       <slot />
       <div class="rail__head">
@@ -109,7 +113,7 @@ function saved(id: string) {
         <button class="btn btn--md" :disabled="busy" @click="((first = null), edit(null))"><FaIcon :icon="faPlus" /> New loadout</button>
       </div>
       <p v-if="problem" class="warn" role="alert">{{ problem }} <button v-if="!loadouts" class="btn btn--sm" @click="((problem = null), load())">Try again</button></p>
-      <p v-else-if="!loadouts" class="sub waiting" role="status">Loading…</p>
+      <LoadingRows v-else-if="!loadouts" icon>Loading the loadouts…</LoadingRows>
       <TransitionGroup v-if="loadouts" tag="ul" name="list" appear class="rail__list">
         <li v-for="l in loadouts" :key="l.id" class="entry" :class="{ on: selected?.id === l.id }">
           <button class="entry__pick" :aria-pressed="selected?.id === l.id" @click="chosen = l.id">
@@ -148,7 +152,7 @@ function saved(id: string) {
       </div>
       <p v-if="linked" class="sub">This loadout is on another site. The overlay can't show what is in it.</p>
       <p v-else-if="unread" class="warn" role="alert">{{ unread }} <button class="btn btn--sm" @click="read">Try again</button></p>
-      <p v-else-if="!opened" class="sub waiting" role="status">Loading the parts…</p>
+      <div v-else-if="!opened" class="shown__holo"><LoadingCubes>Loading the parts…</LoadingCubes></div>
       <template v-else>
         <p v-if="opened.refused.length" class="warn shown__refused">{{ opened.refused.length === 1 ? "One part no longer fits" : `${opened.refused.length} parts no longer fit` }} since a game update. Edit the loadout to see which.</p>
         <LoadoutHolo class="shown__holo" :slug="ship.slug" :name="ship.model" :image="ship.image" :tree="opened.tree" :picks="picks" @pick="change" />
@@ -172,7 +176,7 @@ function saved(id: string) {
 </template>
 
 <style scoped>
-.loadout { display: grid; flex: 1; grid-template-columns: 290px minmax(0, 1fr); gap: 20px; min-height: 0; padding: 18px 24px; }
+.loadout { position: relative; display: grid; flex: 1; grid-template-columns: 290px minmax(0, 1fr); gap: 20px; min-height: 0; padding: 18px 24px; }
 .rail { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow-y: auto; }
 .rail p { margin: 0; }
 .rail__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -193,7 +197,7 @@ h2, h3 { margin: 0; }
 .shown > p { margin: 0; }
 .shown__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
 .shown__head h2 { overflow: hidden; font-family: var(--display); font-size: 1.25rem; font-weight: 500; line-height: 26px; text-overflow: ellipsis; white-space: nowrap; color: var(--color-lifted); }
-.shown .shown__holo { grid-column: 1; min-height: 220px; border: 1px solid var(--color-edge-soft); border-radius: 8px; }
+.shown .shown__holo { position: relative; grid-column: 1; min-height: 220px; border: 1px solid var(--color-edge-soft); border-radius: 8px; }
 .shown .shown__sums { display: flex; grid-column: 2; flex-direction: column; gap: 7px; min-height: 0; }
 .shown__sums dl { flex: 1; }
 .shown__cards { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -221,6 +225,7 @@ h2, h3 { margin: 0; }
 .loadout--wide { grid-template-columns: 380px minmax(0, 1fr); gap: 24px; }
 .loadout--wide .rail__head { order: 1; }
 .loadout--wide .rail__list { order: 2; gap: 10px; }
+.loadout--wide .rail > .loading-rows { order: 2; }
 .loadout--wide .shown { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) clamp(240px, 12vw, 310px) clamp(560px, 30vw, 760px); gap: 14px 24px; max-height: none; padding: 0; overflow: visible; background: none; border: 0; border-radius: 0; }
 .loadout--wide .shown__head { grid-column: 1 / 3; }
 .loadout--wide .shown__holo { grid-area: 2 / 1; border-color: var(--color-edge); border-radius: 12px; }

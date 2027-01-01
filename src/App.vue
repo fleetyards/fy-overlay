@@ -11,6 +11,7 @@ import logo from "./assets/logo.png";
 import EnemiesPanel from "./components/EnemiesPanel.vue";
 import FaIcon from "./components/FaIcon.vue";
 import ItemCard from "./components/ItemCard.vue";
+import LoadingRows from "./components/LoadingRows.vue";
 import ResultLabel from "./components/ResultLabel.vue";
 import CompareView from "./components/CompareView.vue";
 import SquadPanel from "./components/SquadPanel.vue";
@@ -307,7 +308,7 @@ const generated = computed(() => {
               <FaIcon :icon="faCrosshairs" />
               <span class="enemy__text"><b>{{ e.name }}</b> is on your kill on sight list<span v-if="e.note" class="sub enemy__note">{{ e.note }}</span></span>
             </button>
-            <p v-if="loading && !dataset" class="state waiting waiting--middle">Loading data…</p>
+            <LoadingRows v-if="loading && !dataset" :count="8">Loading data…</LoadingRows>
             <p v-else-if="error && !dataset" class="state state--error">{{ error }}</p>
             <p v-else-if="!results.length" class="state">
               {{ query ? "No matches." : "Type a name, manufacturer or class name." }}

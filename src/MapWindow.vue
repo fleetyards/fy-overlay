@@ -8,6 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { faArrowUpRightFromSquare, faCircleUser, faExpand, faLocationCrosshairs, faLocationDot, faThumbtack, faUsers } from "@fortawesome/free-solid-svg-icons";
 import DuotoneGlyph from "./components/DuotoneGlyph.vue";
 import FaIcon from "./components/FaIcon.vue";
+import LoadingCubes from "./components/LoadingCubes.vue";
 import StarmapView, { type Line, type Pin } from "./components/StarmapView.vue";
 import logo from "./assets/logo.png";
 import { kindOf as beaconKind, placeName, useBeacons, type Beacon } from "./lib/beacons";
@@ -276,10 +277,8 @@ onUnmounted(() => {
 
     <component :is="page ? 'div' : 'main'" class="map__body">
       <StarmapView v-if="map" ref="view" :map="map" :pins="pins" :lines="lines" :selected="selected?.id ?? null" :name="systemName" :covered="260" @select="selected = $event" @pin="goToPin" />
-      <p v-else class="map__note">
-        <template v-if="problem">{{ problem }} <button class="btn btn--xs" @click="load">Try again</button></template>
-        <span v-else class="waiting">Loading the map…</span>
-      </p>
+      <p v-else-if="problem" class="map__note">{{ problem }} <button class="btn btn--xs" @click="load">Try again</button></p>
+      <LoadingCubes v-else>Loading the map…</LoadingCubes>
 
       <aside class="side">
         <p v-if="moveError" class="card warn" role="alert">{{ moveError }}</p>
