@@ -5,9 +5,11 @@
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
-use crate::{dashboard, hotkey, popout, startup, vitals};
+use crate::{dashboard, hotkey, place, popout, startup, vitals};
 
 pub const WINDOW: &str = "app";
+/// In CSS pixels.
+pub const SIZE: (f64, f64) = (1180.0, 720.0);
 
 /// Opens the window, on `page` if given, or the page's own window if it is in
 /// one. Must not run on the main thread:
@@ -30,14 +32,19 @@ fn open_now(app: &AppHandle, page: Option<&str>) -> Result<(), String> {
         return w.set_focus().map_err(|e| e.to_string());
     }
     let url = page.map_or("index.html".into(), |p| format!("index.html#{p}"));
-    WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App(url.into()))
+    let w = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App(url.into()))
         .title("Fleetyards Overlay")
-        .inner_size(1180.0, 720.0)
-        .min_inner_size(760.0, 480.0)
+        .inner_size(SIZE.0, SIZE.1)
+        // As wide as an upright Edge.
+        .min_inner_size(720.0, 480.0)
         .center()
+        // Until it is where it was last.
+        .visible(false)
         .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    place::restore(&w);
+    w.show().map_err(|e| e.to_string())?;
+    w.set_focus().map_err(|e| e.to_string())
 }
 
 pub fn open(app: &AppHandle, page: Option<&'static str>) {
@@ -153,6 +160,7 @@ pub fn app_transparent(app: AppHandle) -> bool {
 /// For desktops that show no tray icons, like GNOME.
 #[tauri::command]
 pub fn app_quit(app: AppHandle) {
+    place::keep(&app);
     app.exit(0);
 }
 

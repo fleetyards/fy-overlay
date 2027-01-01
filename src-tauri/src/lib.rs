@@ -17,6 +17,7 @@ mod inspector;
 mod linux;
 mod markers;
 mod notify;
+mod place;
 mod popout;
 mod session;
 mod ships;
@@ -261,6 +262,7 @@ pub fn run() {
             window::app_set_hud_squad,
             window::app_set_dashboard_with_game,
             window::app_quit,
+            place::app_to_screen,
             window::app_transparent,
             window::app_move_hud,
             vitals::vitals_snapshot,
@@ -354,7 +356,10 @@ pub fn run() {
                         std::thread::spawn(move || vitals::set_locked(&app, !vitals::locked()));
                     }
                     "update" => update::update_install(app.clone()),
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        place::keep(app);
+                        app.exit(0);
+                    }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -378,6 +383,7 @@ pub fn run() {
         .on_window_event(|window, event| match event {
             // The main window and the pages in windows of their own are ordinary
             // windows: they close for real and never auto-hide.
+            WindowEvent::CloseRequested { .. } if window.label() == window::WINDOW => place::keep(window.app_handle()),
             WindowEvent::Destroyed => {
                 popout::window_closed(window.app_handle(), window.label());
                 // A hotkey being recorded there would stay paused.

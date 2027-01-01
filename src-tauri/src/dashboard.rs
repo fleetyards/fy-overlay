@@ -267,7 +267,7 @@ pub struct Screen {
 }
 
 /// The Xeneon Edge is 2560×720, mounted either way round.
-fn edge(width: u32, height: u32) -> Option<&'static str> {
+pub fn edge(width: u32, height: u32) -> Option<&'static str> {
     match (width, height) {
         (2560, 720) => Some("wide"),
         (720, 2560) => Some("tall"),
@@ -275,7 +275,7 @@ fn edge(width: u32, height: u32) -> Option<&'static str> {
     }
 }
 
-fn screen_id(m: &Monitor, index: usize) -> String {
+pub fn screen_id(m: &Monitor, index: usize) -> String {
     m.name().cloned().unwrap_or_else(|| format!("screen-{}", index + 1))
 }
 

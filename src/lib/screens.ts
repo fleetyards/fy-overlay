@@ -11,6 +11,8 @@ export interface Screen {
   edge: "wide" | "tall" | null;
 }
 
+export const screenName = (s: Screen, i: number) => `${s.edge ? "Xeneon Edge" : `Screen ${i + 1}`} · ${s.width}×${s.height}${s.primary ? ", main" : ""}`;
+
 /** Where the dashboard's own window keeps the screen it fills. */
 export const DASHBOARD_SCREEN = "fy-overlay.dashboard-screen";
 
