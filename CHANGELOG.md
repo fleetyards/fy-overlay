@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.20.0](https://github.com/fleetyards/fy-overlay/compare/v0.19.0...v0.20.0) (2027-01-01)
+
+
+### Features
+
+* **dashboard:** pick and order the ship panel's buttons, and unlock ports ([#133](https://github.com/fleetyards/fy-overlay/issues/133)) ([a86aecd](https://github.com/fleetyards/fy-overlay/commit/a86aecd6c0e4ea846f36b36e5286085b93f440d6))
+* **dashboard:** show quantum jumps in the hologram, follow the flight, and call ATC ([#135](https://github.com/fleetyards/fy-overlay/issues/135)) ([291a237](https://github.com/fleetyards/fy-overlay/commit/291a23799793bb61d6a826e626971fa599b0e135))
+* give the overlay its own icon ([#136](https://github.com/fleetyards/fy-overlay/issues/136)) ([f3f3bda](https://github.com/fleetyards/fy-overlay/commit/f3f3bdab5e7426f1a0eefd8103ed7a064cd89ca8))
+* let the game keep the keyboard while you tap in the overlay ([#137](https://github.com/fleetyards/fy-overlay/issues/137)) ([b246ff1](https://github.com/fleetyards/fy-overlay/commit/b246ff19dae6a8ad16b1c2d3f1d1002ba27de5cb))
+* **markers:** name markers, add your own, and locate without typing ([#134](https://github.com/fleetyards/fy-overlay/issues/134)) ([b856d57](https://github.com/fleetyards/fy-overlay/commit/b856d5770366bc258474394392ca33b346270e3d))
+* **window:** open where it was, and move it to another screen ([#132](https://github.com/fleetyards/fy-overlay/issues/132)) ([4239f7a](https://github.com/fleetyards/fy-overlay/commit/4239f7ab26a8a9c47944fc9052689ff4ac28d608))
+
+
+### Bug Fixes
+
+* **map:** show every marker with its name, and the map under its bar ([#130](https://github.com/fleetyards/fy-overlay/issues/130)) ([7119b7f](https://github.com/fleetyards/fy-overlay/commit/7119b7f44c8fd4276d1911cc322a25e4e4179962))
+
 ## [0.19.0](https://github.com/fleetyards/fy-overlay/compare/v0.18.0...v0.19.0) (2027-01-01)
 
 
