@@ -10,6 +10,7 @@ import { CARGO_GLYPH, INVENTORY_GLYPH, WEAPONS_GLYPH, type Glyph } from "../lib/
 import { carries, shipDetails, shipTitle, useHangar, type HangarShip } from "../lib/hangar";
 import { isEditing } from "../lib/loadout";
 import { vFade } from "../lib/fade";
+import { dropCrateModels } from "../lib/grid/models";
 import { dropModels } from "../lib/loadoutScene";
 
 const emit = defineEmits<{ openSync: [] }>();
@@ -29,6 +30,7 @@ query.addEventListener("change", measure);
 onUnmounted(() => {
   query.removeEventListener("change", measure);
   dropModels();
+  dropCrateModels();
 });
 
 type View = "loadout" | "inventory" | "grid";

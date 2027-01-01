@@ -214,6 +214,7 @@ pub fn run() {
             hangar::ship_cargo_arrange,
             hangar::ship_holds,
             hangar::cargo_shapes,
+            hangar::cargo_containers,
             hangar::ship_fitting,
             hangar::slot_parts,
             hangar::ship_loadouts,

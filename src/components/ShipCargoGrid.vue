@@ -10,7 +10,8 @@ import type { useCargo } from "../lib/cargo";
 import type { PinnedPlacement } from "../lib/grid/arrangement";
 import { CARGO_SIZES, CONTAINER_DEFS, type CargoHold, type GridItem } from "../lib/grid/containers";
 import { coloursOf, crates, drawable, stow, thingKey, thingOf } from "../lib/grid/load";
-import { pack, placementsOf, type Lifted, type Target } from "../lib/grid/pack";
+import { containerLooks, loadModel, modelOf, type Look } from "../lib/grid/models";
+import { pack, placementsOf, type Crate, type Lifted, type Target } from "../lib/grid/pack";
 import { gridScene, type GridScene } from "../lib/grid/scene";
 import type { HangarShip } from "../lib/hangar";
 import { paint } from "../lib/theme";
@@ -19,7 +20,7 @@ const props = defineProps<{ ship: HangarShip; state: ReturnType<typeof useCargo>
 
 interface Shapes {
   sizes: Record<string, number[] | null>;
-  things: Record<string, { name: string; cells: { x: number; y: number; z: number } | null; volume: number | null }>;
+  things: Record<string, { name: string; cells: { x: number; y: number; z: number } | null; volume: number | null; model: string | null; frame: string | null }>;
 }
 
 const { cargo, problem, busy, load, change } = props.state;
@@ -98,9 +99,54 @@ function moved(lifted: Lifted, target: Target) {
 
 const canvas = useTemplateRef<HTMLCanvasElement>("canvas");
 let scene: GridScene | null = null;
-const show = () => packed.value && scene?.show(packed.value, goods.value.map((g) => colour.value(g.label)), paint.value.tint);
+/** More models than this are too much for a graphics card with a game on it: then only the things are drawn as themselves. */
+const MODELS = 250;
+/** As on the website: what isn't there by then is drawn as a plain box first. */
+const PATIENCE = 4000;
+let lookOf: Awaited<ReturnType<typeof containerLooks>> | null = null;
+function lookOfCrate(crate: Crate): Look | undefined {
+  if (!crate.item) return lookOf?.(crate.size, goods.value[crate.goods]?.commodity);
+  const found = shapes.value?.things[crate.item.id];
+  // A storage container without a model of its own still looks like the cargo of its size.
+  if (found?.model) return { url: found.model, frame: found.frame ?? undefined, thing: true };
+  return crate.item.id.startsWith("equipment/") ? lookOf?.(crate.size) : undefined;
+}
+/** What to draw each crate as. */
+function looksOf(all: Crate[]): Map<Crate, Look> {
+  const few = all.length > MODELS ? all.filter((c) => c.item) : all;
+  return new Map(few.length > MODELS ? [] : few.flatMap((c) => { const look = lookOfCrate(c); return look ? [[c, look] as const] : []; }));
+}
+const settled = ref(false);
+let showing = 0;
+async function show() {
+  if (!packed.value || !scene) return;
+  const mine = ++showing;
+  const all = packed.value.holds.flatMap((h) => h.crates);
+  const draw = (looks: Map<Crate, Look> | null) => {
+    if (mine !== showing || !packed.value) return;
+    const model = (c: Crate) => { const look = looks?.get(c); return (look && modelOf(look)) ?? null; };
+    scene?.show(packed.value, goods.value.map((g) => colour.value(g.label)), paint.value.tint, looks && model);
+    settled.value ||= !!looks;
+  };
+  const missing = () => [...looksOf(all).values()].filter((l) => modelOf(l) === undefined);
+  if (all.length && (!lookOf || missing().length)) {
+    // The empty hold at least; later the picture stays until the new ones are there.
+    if (!settled.value) draw(null);
+    const load = async () => {
+      lookOf ??= await containerLooks().catch((e) => (console.error("[crate]", e), null));
+      await Promise.all(missing().map(loadModel));
+    };
+    const late = load();
+    let waited = false;
+    await Promise.race([late, new Promise((r) => setTimeout(r, PATIENCE)).then(() => (waited = true))]);
+    draw(looksOf(all));
+    if (!waited) return;
+    await late;
+  }
+  draw(looksOf(all));
+}
 watch([packed, paint], show);
-watch([arranging, busy], () => scene?.arrange(arranging.value && !busy.value));
+watch([arranging, busy, settled], () => scene?.arrange(arranging.value && !busy.value && settled.value));
 const onKey = (e: KeyboardEvent) => e.key.toLowerCase() === "r" && scene?.turn() && e.preventDefault();
 
 onMounted(() => {
@@ -108,7 +154,7 @@ onMounted(() => {
   window.addEventListener("keydown", onKey);
   try {
     scene = gridScene(canvas.value!, moved);
-    show();
+    void show();
   } catch (e) {
     console.error("[grid]", e);
     failed.value = "This computer can't draw the cargo grid.";
@@ -116,6 +162,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   asked++;
+  showing++;
   window.removeEventListener("keydown", onKey);
   scene?.dispose();
 });
@@ -133,6 +180,7 @@ function again() {
     <div class="grid__view pane">
       <canvas ref="canvas" role="img" :aria-label="`Cargo grid of the ${ship.model}`" />
       <p v-if="!packed && !failed && !problem" class="grid__note waiting waiting--middle" role="status">Loading the cargo grid…</p>
+      <p v-else-if="packed?.holds.length && !settled" class="grid__note waiting waiting--middle" role="status">Loading the crates…</p>
       <p v-else-if="packed && !packed.holds.length" class="grid__note">Fleetyards doesn't know the shape of this ship's cargo grid.</p>
       <div class="grid__top">
         <div class="seg" role="group" aria-label="What dragging does">
