@@ -58,6 +58,7 @@ export const PANELS = [
   { id: "you", title: "You", x: 8, items: ["Health", "Oxygen", "Food", "Water", "Injuries", "Outside", "Intoxication", "Crime stat"], empty: GAME },
   { id: "contract", title: "Contracts", x: 8, items: ["Current objective", "Objectives", "Time left", "Rewards", "Other contracts", "Finished"], empty: "Shows up once you accept a contract in the game." },
   { id: "fleet-contracts", title: "Fleet contracts", x: 8, items: ["Yours", "Open"], empty: "Shows up while your fleets on Fleetyards have contracts. Needs a connected account with up-to-date permissions." },
+  { id: "markers", title: "Markers", x: 8, items: ["New marker", "Your markers"], empty: "Your markers, and a form for a new one." },
   { id: "performance", title: "Performance", x: 4, items: ["FPS", "Frame time", "Server FPS", "Ping", "Packet loss", "Video memory"], empty: GAME },
   ...VIEWS.map((v) => ({ ...v, items: [], empty: PICTURE })),
 ] as const satisfies readonly { id: string; title: string; x: number; items: readonly string[]; empty: string }[];
@@ -81,7 +82,7 @@ export const WHENS = [
 ] as const;
 export type When = (typeof WHENS)[number]["id"];
 /** The panels that have something to show in a ship and out of one. */
-const BOTH: readonly PanelId[] = ["pulse", "surroundings", "location", "you", "contract", "fleet-contracts", "performance"];
+const BOTH: readonly PanelId[] = ["pulse", "surroundings", "location", "you", "contract", "fleet-contracts", "markers", "performance"];
 export const isBoth = (id: PanelId) => BOTH.includes(id);
 export const isNow = (c: Pick<Cell, "when">, inShip: boolean) => c.when === "always" || (c.when === "ship") === inShip;
 

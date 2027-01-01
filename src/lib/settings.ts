@@ -24,7 +24,7 @@ export interface Hotkey {
 }
 
 // Mirrors hotkey::Action.
-export type HotkeyAction = "search" | "hud" | "mark" | "beacon" | "ship";
+export type HotkeyAction = "search" | "hud" | "mark" | "beacon" | "ship" | "name";
 
 // The "hotkey" event.
 export interface HotkeyChange {
@@ -40,6 +40,7 @@ export interface DesktopShortcut {
   markTrigger: string;
   beaconTrigger: string;
   shipTrigger: string;
+  nameTrigger: string;
   configurable: boolean;
   command: string;
 }

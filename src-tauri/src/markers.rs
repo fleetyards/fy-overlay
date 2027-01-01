@@ -2,8 +2,8 @@
 //!
 //! The telemetry says what a place is called but not where the player is. Only
 //! the chat command `/showlocation` does: the game answers by putting the
-//! coordinates on the clipboard. On Windows the marker keys type it
-//! (markers/chat.rs); on Linux, or without a key, the player does, while the
+//! coordinates on the clipboard. On Windows the overlay types it, for the marker
+//! keys and for its buttons (markers/chat.rs); on Linux the player does, while the
 //! overlay watches the clipboard for the answer.
 //!
 //! In between, the way is followed from the ship's instruments (markers/reckon.rs).
@@ -38,9 +38,10 @@ mod chair;
 mod chat;
 pub mod cloud;
 mod geo;
+pub mod naming;
 mod reckon;
 
-use book::{Book, Change, Sharing};
+use book::{Book, Change, Details, Sharing};
 use chair::{Chair, Ship};
 pub use geo::Spot;
 use geo::Way;
@@ -59,6 +60,7 @@ pub struct Body {
 }
 
 /// How long the player has to type the command themselves.
+#[cfg(not(windows))]
 const WAIT: Duration = Duration::from_secs(120);
 /// How long the game may take to answer a typed command.
 #[cfg(windows)]
@@ -335,7 +337,7 @@ pub struct Status {
     problem_at: Option<chrono::DateTime<Utc>>,
     heading: Option<f32>,
     notice: Option<Notice>,
-    /// The marker keys type the command by themselves.
+    /// The overlay types the command by itself.
     types: bool,
     /// How it stands with Fleetyards: as `cloud::Link`.
     sync: &'static str,
@@ -509,7 +511,7 @@ fn follow(app: &AppHandle) -> Result<(), String> {
         let busy = || "The overlay was busy with another position.".to_string();
         let why = match TYPING.try_lock() {
             Ok(_typing) if idle => match ready() {
-                Ok(ready) => return ask(app, ready, Then::Ship),
+                Ok(ready) => return ask(app, ready, Then::Ship).map(|_| ()),
                 Err(why) => why,
             },
             _ => busy(),
@@ -558,29 +560,44 @@ fn copies() -> u32 {
 }
 
 /// What to do with the position once the game has said it.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 enum Then {
     /// Save a marker there, unless the HUD guides to one: then only the way is
     /// worked out again.
     Decide,
-    Save,
+    Save(Details),
+    /// Save a marker there and ask for its name.
+    Name,
     Guide,
     /// Move the marker of the player's ship there.
     Ship,
 }
 
-fn located(app: &AppHandle, (pos, seen): (geo::Vec3, Instant), then: Then) -> Result<(), String> {
-    let here = with(|l| l.here.clone()).unwrap_or_default();
-    let body = geo::body_at(here.system, pos);
-    let system = here.system.or(body.map(|b| b.system)).ok_or("The overlay can't tell which system you're in. Check the game connection.")?;
-    let spot = Spot {
+/// What a position means, seen at that moment.
+fn spot_at(here: &Here, pos: geo::Vec3, seen: Instant, body: Option<&'static Body>) -> Result<Spot, String> {
+    let system = body.map(|b| b.system).or(here.system).ok_or("The overlay can't tell which system this is in. Check the game connection.")?;
+    Ok(Spot {
         system: system.into(),
         body: body.map(|b| b.id.into()),
         pos,
         at: Utc::now() - seen.elapsed(),
         // It runs six times as fast as ours since the last frame that told it.
         game_time: here.clock.map(|(ms, at)| ms + seen.saturating_duration_since(at).as_millis() as i64 * 6),
-    };
+    })
+}
+
+/// Where the coordinates the player entered are. They can be somebody else's, from
+/// another system: there is no telling apart only in open space.
+fn entered(here: &Here, text: &str) -> Result<Spot, String> {
+    let pos = geo::parse(&format!("coordinates {text}")).ok_or("These are no coordinates. Paste what /showlocation copies, with x:, y: and z:.")?;
+    let body = geo::body_at(here.system, pos).or_else(|| geo::body_at(None, pos));
+    spot_at(here, pos, Instant::now(), body)
+}
+
+fn located(app: &AppHandle, (pos, seen): (geo::Vec3, Instant), then: Then) -> Result<(), String> {
+    let here = with(|l| l.here.clone()).unwrap_or_default();
+    let body = geo::body_at(here.system, pos);
+    let spot = spot_at(&here, pos, seen, body)?;
     let fix = Fix { spot, near: here.place };
     if then == Then::Ship {
         let ship = ship().ok_or(NO_SHIP)?;
@@ -594,12 +611,41 @@ fn located(app: &AppHandle, (pos, seen): (geo::Vec3, Instant), then: Then) -> Re
         return Ok(());
     }
     with(|l| (l.fix, l.state, l.problem) = (Some(fix.clone()), "idle", None));
-    if then == Then::Save || (then == Then::Decide && !GUIDING.load(Ordering::Relaxed)) {
+    if then == Then::Name {
+        // Saved before the player types, so it is where they pressed the key.
+        let mut new = None;
+        change(app, |book| {
+            book.add(fix.spot, fix.near)?;
+            new = book.markers.first().map(|m| (m.id.clone(), m.name.clone()));
+            Ok(())
+        })?;
+        if let Some((id, name)) = new {
+            naming::ask(app, id, name);
+        }
+    } else if let Then::Save(details) = &then {
+        change(app, |book| book.add_as(fix.spot, fix.near, details))?;
+    } else if then == Then::Decide && !GUIDING.load(Ordering::Relaxed) {
         change(app, |book| book.add(fix.spot, fix.near))?;
     } else {
-        emit(app);
+        let mut found = None;
+        change(app, |book| {
+            found = arrive(book, &fix.spot);
+            Ok(())
+        })?;
+        if let Some((kind, name)) = found {
+            tell(app, &kind, "You're there".into(), name);
+        }
     }
     Ok(())
+}
+
+/// Ends the guiding once the player is at the marker; returns its kind and name.
+/// Not to somebody who sent a beacon: that ends with the beacon.
+fn arrive(book: &mut Book, here: &Spot) -> Option<(String, String)> {
+    let marker = book.target().filter(|m| !m.helper && matches!(geo::way(here, &m.spot), Way::There { .. }))?;
+    let found = (marker.kind.clone(), marker.name.clone());
+    book.guiding = None;
+    Some(found)
 }
 
 /// Takes an earlier answer off the clipboard; returns what is there afterwards.
@@ -657,42 +703,73 @@ fn answer(watch: u64, old: bool, wait: Duration) -> Option<Result<(geo::Vec3, In
     Some(Err(()))
 }
 
-/// Returns the problem too, once the windows have it.
-fn finish(app: &AppHandle, answer: Option<Result<(geo::Vec3, Instant), ()>>, then: Then, nothing: &str) -> Result<(), String> {
+/// Whether the position came; not if another watch took over. Returns the problem
+/// too, once the windows have it.
+fn finish(app: &AppHandle, answer: Option<Result<(geo::Vec3, Instant), ()>>, then: Then, nothing: &str) -> Result<bool, String> {
     let result = match answer {
-        None => return Ok(()),
+        None => return Ok(false),
         Some(Ok(pos)) => located(app, pos, then),
         Some(Err(())) => Err(nothing.to_string()),
     };
-    result.inspect_err(|problem| set_state(app, "idle", Some(problem.clone())))
+    result.map(|()| true).inspect_err(|problem| set_state(app, "idle", Some(problem.clone())))
 }
 
 /// The player types the command; blocks until they did.
-fn wait_for_player(app: &AppHandle, then: Then) {
+#[cfg(not(windows))]
+fn locate(app: &AppHandle, then: Then) -> Result<bool, String> {
     let watch = WATCH.fetch_add(1, Ordering::Relaxed) + 1;
     set_state(app, "waiting", None);
-    let _ = finish(app, answer(watch, true, WAIT), then, "No position came. Type /showlocation into the game's chat and try again.");
+    finish(app, answer(watch, true, WAIT), then, "No position came. Type /showlocation into the game's chat and try again.")
+}
+
+/// Asks from one of the overlay's windows: the game comes to the front for it, and
+/// the window comes back.
+#[cfg(windows)]
+fn locate(app: &AppHandle, then: Then) -> Result<bool, String> {
+    let _typing = TYPING.try_lock().map_err(|_| "The overlay is asking the game already.")?;
+    let asked = hotkey::GameInFront::bring().and_then(|front| Ok((ready()?, front)));
+    match asked {
+        Ok((ready, _front)) => ask(app, ready, then),
+        Err(text) => {
+            refuse(app, text.clone());
+            Err(text)
+        }
+    }
+}
+
+/// Tells of a problem from before the game was asked; a watch goes on.
+#[cfg(windows)]
+fn refuse(app: &AppHandle, text: String) {
+    with(|l| l.problem = Some(Problem { text, at: Utc::now() }));
+    emit(app);
 }
 
 /// Held while the overlay asks the game: meanwhile, the clipboard holds the command.
 #[cfg(windows)]
 static TYPING: Mutex<()> = Mutex::new(());
 
-/// The marker key, or the ship marker's; not on the main thread, it takes a second.
+/// What the key of `action` wants the position for.
+fn purpose(action: Action) -> Then {
+    match action {
+        Action::Ship => Then::Ship,
+        Action::Name => Then::Name,
+        _ => Then::Decide,
+    }
+}
+
+/// One of the marker keys; not on the main thread, it takes a second.
 #[cfg(windows)]
-pub fn hotkey(app: &AppHandle, for_ship: bool) {
+pub fn hotkey(app: &AppHandle, action: Action) {
+    let then = purpose(action);
     let Ok(_typing) = TYPING.try_lock() else { return };
     // First, so that a press for nothing leaves the clipboard alone, and a watch
     // for the player's own command goes on.
-    let ready = if for_ship && ship().is_none() { Err(NO_SHIP.into()) } else { ready() };
+    let ready = if then == Then::Ship && ship().is_none() { Err(NO_SHIP.into()) } else { ready() };
     match ready {
         Ok(ready) => {
-            let _ = ask(app, ready, if for_ship { Then::Ship } else { Then::Decide });
+            let _ = ask(app, ready, then);
         }
-        Err(text) => {
-            with(|l| l.problem = Some(Problem { text, at: Utc::now() }));
-            emit(app);
-        }
+        Err(text) => refuse(app, text),
     }
 }
 
@@ -704,7 +781,7 @@ fn ready() -> Result<(hotkey::Typing, Option<String>), String> {
 
 /// Types the command and takes the answer. Only with [`TYPING`] held.
 #[cfg(windows)]
-fn ask(app: &AppHandle, (typing, before): (hotkey::Typing, Option<String>), then: Then) -> Result<(), String> {
+fn ask(app: &AppHandle, (typing, before): (hotkey::Typing, Option<String>), then: Then) -> Result<bool, String> {
     let watch = WATCH.fetch_add(1, Ordering::Relaxed) + 1;
     set_state(app, "typing", None);
     let asked = put(chat::COMMAND).map_err(|_| "The clipboard is in use. Try again.".to_string()).and_then(|()| chat::paste(typing));
@@ -731,12 +808,15 @@ fn ask(app: &AppHandle, (typing, before): (hotkey::Typing, Option<String>), then
 }
 
 #[cfg(not(windows))]
-pub fn hotkey(app: &AppHandle, for_ship: bool) {
-    if for_ship && ship().is_none() {
+pub fn hotkey(app: &AppHandle, action: Action) {
+    let then = purpose(action);
+    if then == Then::Ship && ship().is_none() {
         return set_state(app, "idle", Some(NO_SHIP.into()));
     }
     let app = app.clone();
-    std::thread::spawn(move || wait_for_player(&app, if for_ship { Then::Ship } else { Then::Decide }));
+    std::thread::spawn(move || {
+        let _ = locate(&app, then);
+    });
 }
 
 // ---- Commands ---------------------------------------------------------------
@@ -747,10 +827,20 @@ pub fn markers_list(app: AppHandle) -> Result<Status, String> {
     status(&app)
 }
 
-/// Watches for the player's own `/showlocation`: to save a marker, or to find the way.
+/// Finds out where the player is: to save a marker with these details, or else for
+/// the way. Returns whether the position came; not if the player cancelled.
 #[tauri::command]
-pub fn markers_wait(app: AppHandle, save: bool) {
-    std::thread::spawn(move || wait_for_player(&app, if save { Then::Save } else { Then::Guide }));
+pub async fn markers_locate(app: AppHandle, details: Option<Details>) -> Result<bool, String> {
+    let then = details.map_or(Then::Guide, Then::Save);
+    tauri::async_runtime::spawn_blocking(move || locate(&app, then)).await.map_err(|e| e.to_string())?
+}
+
+/// Saves a marker at coordinates the player entered, as `/showlocation` gives them.
+#[tauri::command(async)]
+pub fn markers_create(app: AppHandle, details: Details, coordinates: String) -> Result<Status, String> {
+    let here = with(|l| l.here.clone()).unwrap_or_default();
+    let spot = entered(&here, &coordinates)?;
+    change(&app, |book| book.place(spot, &details, Utc::now()))
 }
 
 #[tauri::command(async)]
@@ -762,6 +852,12 @@ pub fn markers_stop_waiting(app: AppHandle) {
 #[tauri::command(async)]
 pub fn markers_edit(app: AppHandle, id: String, name: String, note: String, kind: String) -> Result<Status, String> {
     change(&app, |book| book.edit(&id, &name, &note, &kind))
+}
+
+/// Changes the name alone.
+#[tauri::command(async)]
+pub fn markers_rename(app: AppHandle, id: String, name: String) -> Result<Status, String> {
+    change(&app, |book| book.rename(&id, &name))
 }
 
 #[tauri::command(async)]
@@ -824,6 +920,40 @@ mod tests {
         assert_eq!(system(&path("Stanton2b")), Some("stanton"));
         assert_eq!(system(&path("Terra")), None);
         assert_eq!(system(&[]), None);
+    }
+
+    #[test]
+    fn places_the_entered_coordinates() {
+        let daymar = "x:-18930539539.5 y:-2610158765.5 z:295200.0";
+        let stanton = Here { system: Some("stanton"), ..Here::default() };
+        let pyro = Here { system: Some("pyro"), ..Here::default() };
+        for here in [Here::default(), stanton.clone(), pyro] {
+            let spot = entered(&here, &format!("Coordinates: {daymar}")).unwrap();
+            assert_eq!((spot.system.as_str(), spot.body.as_deref()), ("stanton", Some("Stanton2b")));
+        }
+        assert!(entered(&stanton, daymar).is_ok());
+        let space = "x: 5000000000 y: 0 z: 0";
+        assert_eq!(entered(&stanton, space).unwrap().body, None);
+        assert!(entered(&Here::default(), space).is_err());
+        assert!(entered(&stanton, "Daymar").is_err());
+    }
+
+    #[test]
+    fn guiding_ends_on_arrival() {
+        let spot = |x: f64| Spot { system: "stanton".into(), body: None, pos: [x, 0.0, 0.0], at: Utc::now(), game_time: None };
+        let mut book = Book::default();
+        book.add(spot(5e9), Some("Wreck".into())).unwrap();
+        let id = book.markers[0].id.clone();
+        book.guide(Some(id.clone())).unwrap();
+        assert_eq!(arrive(&mut book, &spot(5e9 + 1000.0)), None);
+        assert_eq!(book.guiding, Some(id.clone()));
+        assert_eq!(arrive(&mut book, &spot(5e9 + 10.0)).unwrap().1, "Wreck");
+        assert_eq!(book.guiding, None);
+
+        book.markers[0].helper = true;
+        book.guide(Some(id.clone())).unwrap();
+        assert_eq!(arrive(&mut book, &spot(5e9)), None);
+        assert_eq!(book.guiding, Some(id));
     }
 
     #[test]

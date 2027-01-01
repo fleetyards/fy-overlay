@@ -273,11 +273,18 @@ distance, the course and how much higher or lower the place is. In a ship, an ar
 Press the **marker key**, End unless you change it on the **Markers** page. The game only tells your exact position when asked with its chat command
 `/showlocation`, so on Windows the key does that for you: it opens the chat with Enter, pastes the command, sends it, and reads the
 coordinates the game puts on the clipboard. Text you had copied is put back afterwards; anything else, like a picture, is not. Your own keys don't reach the game for that second, so they can't end up in the message.
-Don't press it while you are writing in the chat: that message would be sent. Both marker keys only work in game, and can be removed. On Linux, or without the key, type
-the command yourself after choosing **Save a marker**.
+Don't press it while you are writing in the chat: that message would be sent. All marker keys only work in game, and can be removed. **Mark where I am** on the
+page needs no key: it switches to the game for a moment, asks it the same way, and comes back. On Linux, type the command yourself after either.
+
+To name a marker right away, set a **marker key with a name** on the same page; it has none at first. It saves the marker where you are, also while the HUD guides you to another
+one, then opens a small window over the game: type the name and press **Enter**. **Esc**, or clicking back into the game, keeps the name of the place.
+
+**New marker** on the page adds one with the name, kind and note you enter: where you are, or at coordinates you paste, as `/showlocation` gives them. Planets and moons turn, so
+coordinates on the ground are only right at the moment the game told them. To rename a marker, click its name in the list, or the pen beside it. The dashboard has both too, in its
+**Markers** panel: it is hidden at first, and **Customize** shows it.
 
 The game doesn't tell the overlay where you move. While you fly over a planet or moon, the overlay estimates it from your ship's heading, speed and
-climb, so the way and the arrow follow you; the HUD then says **Estimated**. The estimate gets worse the further you fly, most of all when you fly sideways
+climb, so the way and the arrow follow you; the HUD then says **Estimated**. Once the game says you are at the marker, the guiding ends. The estimate gets worse the further you fly, most of all when you fly sideways
 or backwards: press the key again to correct it. In space, on foot, as a passenger and after a quantum jump there is no estimate, and the HUD says how
 old your position is. Markers and beacons only ever use the exact position.
 Markers follow the turning of planets and moons. On a fast one, expect a place to be off by up to a few hundred metres to the east or west.

@@ -1,5 +1,6 @@
 //! The overlay's hotkeys: one opens the quick search, one unlocks the vitals
-//! HUD to move and size it, one marks a place, one the player's ship, one answers beacons. How a key reaches the overlay while the game has the
+//! HUD to move and size it, one marks a place, one does and asks for its name, one
+//! marks the player's ship, one answers beacons. How a key reaches the overlay while the game has the
 //! focus differs: a low-level keyboard hook on Windows (hotkey/windows.rs), a
 //! key grab and the desktop's shortcut portal on Linux (hotkey/linux.rs).
 //!
@@ -11,7 +12,8 @@
 //! ship's. The game leaves Delete free and has End, like Home, only for the
 //! advanced camera; Page Up and Page Down set the zeroing of a scope. Other
 //! programs need both keys, so the marker keys only count in game.
-//! The beacon key has no default, as it promises somebody help.
+//! The beacon key has no default, as it promises somebody help, and neither has
+//! the one for a marker with a name: no other key nearby is free.
 
 use std::fs;
 use std::path::PathBuf;
@@ -26,7 +28,7 @@ use tauri::{AppHandle, Emitter};
 #[cfg_attr(not(windows), path = "hotkey/linux.rs")]
 mod sys;
 #[cfg(windows)]
-pub use sys::{Typing, OWN_KEYS};
+pub use sys::{GameInFront, Typing, OWN_KEYS};
 #[cfg(windows)]
 pub use sys::{game_in_front, is_foreground, take_focus};
 #[cfg(target_os = "linux")]
@@ -68,10 +70,12 @@ pub enum Action {
     Beacon,
     /// Moves the marker of the player's ship to where they are.
     Ship,
+    /// Saves a marker where the player is and asks for its name.
+    Name,
 }
 
 impl Action {
-    pub const ALL: [Action; COUNT] = [Action::Search, Action::Hud, Action::Mark, Action::Beacon, Action::Ship];
+    pub const ALL: [Action; COUNT] = [Action::Search, Action::Hud, Action::Mark, Action::Beacon, Action::Ship, Action::Name];
 
     pub(crate) fn index(self) -> usize {
         self as usize
@@ -84,6 +88,7 @@ impl Action {
             Action::Mark => "marker-hotkey.json",
             Action::Beacon => "beacon-hotkey.json",
             Action::Ship => "ship-marker-hotkey.json",
+            Action::Name => "named-marker-hotkey.json",
         }
     }
 
@@ -93,18 +98,18 @@ impl Action {
             Action::Hud => Some(Hotkey { vk: 0x24, label: "Home".into(), ..Hotkey::default() }),
             Action::Mark => Some(Hotkey { vk: 0x23, label: "End".into(), ..Hotkey::default() }),
             Action::Ship => Some(Hotkey { vk: 0x2E, label: "Delete".into(), ..Hotkey::default() }),
-            Action::Beacon => None,
+            Action::Beacon | Action::Name => None,
         }
     }
 
     /// The marker keys do nothing elsewhere, so other programs keep them.
     pub(crate) fn only_in_game(self) -> bool {
-        matches!(self, Action::Mark | Action::Ship)
+        matches!(self, Action::Mark | Action::Ship | Action::Name)
     }
 }
 
 /// How many hotkeys there are.
-pub(crate) const COUNT: usize = 5;
+pub(crate) const COUNT: usize = 6;
 
 const CTRL: u32 = 1;
 const SHIFT: u32 = 2;
@@ -139,7 +144,7 @@ impl Slot {
 }
 
 /// By [`Action::index`].
-pub(crate) static SLOTS: [Slot; COUNT] = [Slot::new(0x2D), Slot::new(0x24), Slot::new(0), Slot::new(0), Slot::new(0)];
+pub(crate) static SLOTS: [Slot; COUNT] = [Slot::new(0x2D), Slot::new(0x24), Slot::new(0), Slot::new(0), Slot::new(0), Slot::new(0)];
 /// While the settings ask for a new key, the hook lets every key through.
 static CAPTURING: AtomicBool = AtomicBool::new(false);
 /// The hook only signals this channel: Windows silently removes a low-level
@@ -220,8 +225,8 @@ pub fn install(app: &AppHandle) {
                 // Can create the HUD window, so not on the main thread.
                 Action::Hud => crate::vitals::hotkey(&handle),
                 // Takes a second; the other keys go on working.
-                Action::Mark | Action::Ship => {
-                    std::thread::spawn(move || crate::markers::hotkey(&handle, action == Action::Ship));
+                Action::Mark | Action::Ship | Action::Name => {
+                    std::thread::spawn(move || crate::markers::hotkey(&handle, action));
                 }
                 Action::Beacon => crate::beacons::hotkey(&handle),
             }
@@ -295,11 +300,11 @@ mod tests {
     #[test]
     fn a_default_gives_way_to_a_chosen_key() {
         let vks = |saved| assign(saved).map(|k| k.map_or(0, |k| k.vk));
-        assert_eq!(vks([const { None }; COUNT]), [0x2D, 0x24, 0x23, 0, 0x2E]);
+        assert_eq!(vks([const { None }; COUNT]), [0x2D, 0x24, 0x23, 0, 0x2E, 0]);
         // End opens the HUD, and the ship marker's key was taken away.
         let end = Hotkey { vk: 0x23, ..Hotkey::default() };
-        assert_eq!(vks([None, Some(Some(end)), None, None, Some(None)]), [0x2D, 0x23, 0, 0, 0]);
-        assert_eq!(vks([Some(None), None, None, None, None])[0], 0x2D);
+        assert_eq!(vks([None, Some(Some(end)), None, None, Some(None), None]), [0x2D, 0x23, 0, 0, 0, 0]);
+        assert_eq!(vks([Some(None), None, None, None, None, None])[0], 0x2D);
     }
 
     #[test]

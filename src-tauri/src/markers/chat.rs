@@ -1,7 +1,8 @@
 //! Asks the game where the player is: Enter, paste `/showlocation`, Enter.
 //!
-//! Always this one command: once per press of a marker key, or, if the player
-//! switched that on, once when they get up from the pilot seat. And only while
+//! Always this one command: once per press of a marker key or of a button that
+//! needs the position, or, if the player switched that on, once when they get up
+//! from the pilot seat. And only while
 //! Star Citizen is the window in front, checked again before every step.
 
 use std::sync::Mutex;
@@ -78,7 +79,7 @@ pub fn ready() -> Result<Typing, String> {
     loop {
         while modifier_held() {
             if start.elapsed() > LET_GO {
-                return Err("Let go of Shift, Ctrl and Alt, then press the key again.".into());
+                return Err("Let go of Shift, Ctrl and Alt, then try again.".into());
             }
             std::thread::sleep(Duration::from_millis(20));
         }

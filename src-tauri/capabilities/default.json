@@ -9,7 +9,8 @@
     "map",
     "vitals",
     "squad",
-    "toasts"
+    "toasts",
+    "marker-name"
   ],
   "permissions": [
     "core:default",

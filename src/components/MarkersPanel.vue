@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { faCheck, faLocationArrow, faPlus, faCopy, faShareNodes, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { faCheck, faLocationArrow, faPen, faPlus, faCopy, faShareNodes, faTrash } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
 import HotkeyRow from "./HotkeyRow.vue";
 import MarkerAudience from "./MarkerAudience.vue";
+import MarkerForm from "./MarkerForm.vue";
 import SettingRow from "./SettingRow.vue";
 import { ago, climb, degrees, FEW, KINDS, kindOf, nearestFirst, sharedWith, step, systemName, useMarkers, type Marker } from "../lib/markers";
 
-const { status, markers, error, wait, stopWaiting, edit, remove, guide, code, add, share, keep, theirs, autoShip } = useMarkers();
+const { status, markers, error, locate, stopWaiting, edit, remove, guide, code, add, share, keep, theirs, autoShip } = useMarkers();
 const emit = defineEmits<{ openSync: [] }>();
 /** The marker whose audience is being chosen. */
 const sharing = ref<string | null>(null);
@@ -69,6 +70,13 @@ async function change(m: Marker, field: "name" | "note" | "kind", e: Event) {
 
 const choose = (m: Marker) => (sharing.value = sharing.value === m.id ? null : m.id);
 
+/** The name can be typed over at any time; this only shows where. */
+function rename(e: MouseEvent) {
+  const name = (e.currentTarget as HTMLElement).closest("li")?.querySelector<HTMLInputElement>(".name");
+  name?.focus();
+  name?.select();
+}
+
 async function copy(m: Marker) {
   const text = await code(m.id);
   if (!text) return;
@@ -97,6 +105,10 @@ async function addTheirs() {
     <div class="columns">
       <div>
         <p class="intro">Save where you are in game, and let the vitals HUD guide you back. The game only gives your exact position when asked with its chat command /showlocation.</p>
+        <h2>New marker</h2>
+        <MarkerForm :status="status" />
+        <p v-if="error || status?.problem" class="warn" role="alert">{{ error ?? status?.problem }}</p>
+        <h2>Keys and codes</h2>
         <HotkeyRow
           action="mark"
           title="Marker key"
@@ -104,6 +116,15 @@ async function addTheirs() {
             status?.types
               ? 'In game: opens the chat, sends /showlocation for you and saves a marker. While the HUD guides you to one, it updates the way instead. Don\'t press it while you write in the chat: the message would be sent.'
               : 'In game: then type /showlocation into the chat to save a marker, or to update the way while the HUD guides you to one.'
+          "
+        />
+        <HotkeyRow
+          action="name"
+          title="Marker key with a name"
+          :hint="
+            status?.types
+              ? 'In game: saves a marker the same way, also while the HUD guides you, then lets you type its name. Esc keeps the name of the place.'
+              : 'In game: then type /showlocation into the chat to save a marker, also while the HUD guides you, and type its name. Esc keeps the name of the place.'
           "
         />
         <HotkeyRow
@@ -122,12 +143,9 @@ async function addTheirs() {
           :on="status.autoShip"
           @change="autoShip"
         />
-        <SettingRow title="Without the key" hint="Choose Save a marker, then type /showlocation into the game's chat within 2 minutes">
-          <button v-if="status?.state === 'waiting'" class="btn btn--xs active" @click="stopWaiting">Waiting for the game… Cancel</button>
-          <template v-else>
-            <button class="btn btn--xs" :disabled="status?.state === 'typing'" @click="wait(true)">Save a marker</button>
-            <button v-if="status?.guide" class="btn btn--xs" :disabled="status?.state === 'typing'" @click="wait(false)">Update the way</button>
-          </template>
+        <SettingRow v-if="status?.guide" title="Update the way without the key" :hint="status.types ? 'Switches to the game for a moment to ask it where you are' : 'Then type /showlocation into the game\'s chat within 2 minutes'">
+          <button v-if="status.state === 'waiting'" class="btn btn--xs active" @click="stopWaiting">Waiting for the game… Cancel</button>
+          <button v-else class="btn btn--xs" :disabled="status.state === 'typing'" @click="locate">{{ status.state === "typing" ? "Asking the game…" : "Update the way" }}</button>
         </SettingRow>
         <SettingRow title="Marker from somebody else" hint="Paste the code they gave you">
           <form class="code" @submit.prevent="addTheirs">
@@ -135,8 +153,6 @@ async function addTheirs() {
             <button class="btn btn--xs" type="submit" :disabled="!pasted.trim()"><FaIcon :icon="faPlus" /> Add</button>
           </form>
         </SettingRow>
-        <p v-if="error || status?.problem" class="warn" role="alert">{{ error ?? status?.problem }}</p>
-
       </div>
 
       <div class="places">
@@ -202,6 +218,7 @@ async function addTheirs() {
                   <button class="btn btn--xs go" :class="{ active: status?.guiding === m.id }" @click="guide(status?.guiding === m.id ? null : m.id)">
                     {{ status?.guiding === m.id ? "Stop" : "Guide me" }}
                   </button>
+                  <button class="btn btn--xs" title="Rename" :aria-label="`Rename ${m.name}`" @click="rename"><FaIcon :icon="faPen" /></button>
                   <button
                     v-if="!m.helper"
                     class="btn btn--xs"
@@ -253,6 +270,7 @@ async function addTheirs() {
   .lists--two .head { min-height: 29px; }
   :global(html.edge .lists--two .head) { min-height: var(--tap); }
 }
+h2 { margin: 24px 0 10px; font-size: 1rem; font-weight: 600; color: var(--color-lifted); }
 .code { display: flex; gap: 8px; }
 .code .text { width: 200px; }
 .warn { margin: 12px 0 0; }

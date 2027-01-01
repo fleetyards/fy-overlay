@@ -14,6 +14,7 @@ import FleetContracts from "./components/FleetContracts.vue";
 import GameContracts from "./components/GameContracts.vue";
 import FuelGauge from "./components/FuelGauge.vue";
 import FlightDeck from "./components/FlightDeck.vue";
+import MarkersTile from "./components/MarkersTile.vue";
 import HeartTrace from "./components/HeartTrace.vue";
 import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
 import ScaleBar from "./components/ScaleBar.vue";
@@ -549,6 +550,7 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
   location: { shown: !!actor.value },
   contract: { shown: contractsShown.value, meta: accepted.value > 1 ? `${accepted.value} accepted` : contract.value?.giver_name },
   "fleet-contracts": { shown: jobs.value.length > 0 || (!editing.value && !!contractsProblem.value), missing: editing.value, meta: jobs.value.length === 1 ? jobs.value[0].name : null },
+  markers: { shown: true },
   performance: { shown: performance.value.length > 0 },
 }));
 
@@ -803,6 +805,9 @@ onUnmounted(() => {
         </template>
         <template #fleet-contracts>
           <FleetContracts :fleets="jobs" :mine="on('fleet-contracts', 'Yours')" :open="on('fleet-contracts', 'Open')" :problem="editing ? null : contractsProblem" :now="editing ? now : contractsAt" />
+        </template>
+        <template #markers>
+          <MarkersTile :form="on('markers', 'New marker')" :list="on('markers', 'Your markers')" />
         </template>
         <template #performance>
           <div class="list slot-few">
