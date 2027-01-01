@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.18.0](https://github.com/fleetyards/fy-overlay/compare/v0.17.0...v0.18.0) (2026-12-31)
+
+
+### Features
+
+* add motion across the app ([#124](https://github.com/fleetyards/fy-overlay/issues/124)) ([edf9793](https://github.com/fleetyards/fy-overlay/commit/edf979353948c721637774c0988b361ac5eaf95a))
+* **dashboard:** show your ship from above in the compass ([#121](https://github.com/fleetyards/fy-overlay/issues/121)) ([42d81c6](https://github.com/fleetyards/fy-overlay/commit/42d81c696b997c6d964b4134e23ec328ca9150e2))
+* **markers:** share markers with the squad and sync them to Fleetyards ([#122](https://github.com/fleetyards/fy-overlay/issues/122)) ([adc055d](https://github.com/fleetyards/fy-overlay/commit/adc055dcf6e703bd4bc8964a1cf52b560b467607))
+* **ship:** add a Ship tab with loadouts, inventory and cargo grid ([#119](https://github.com/fleetyards/fy-overlay/issues/119)) ([3ba335d](https://github.com/fleetyards/fy-overlay/commit/3ba335d0fcdfbbb93698cda25782e5385bf391ea))
+* **ship:** let crates glide to their new place in the cargo grid ([#125](https://github.com/fleetyards/fy-overlay/issues/125)) ([9ec63bb](https://github.com/fleetyards/fy-overlay/commit/9ec63bbbec725a0014183bc556efe9131da6a237))
+* **targets:** add a Targets tab for the ships you're up against ([#120](https://github.com/fleetyards/fy-overlay/issues/120)) ([eaf2545](https://github.com/fleetyards/fy-overlay/commit/eaf254513f2c14dd386d8e9719c8c93bb5fa3ac6))
+
 ## [0.17.0](https://github.com/fleetyards/fy-overlay/compare/v0.16.0...v0.17.0) (2026-12-31)
 
 
