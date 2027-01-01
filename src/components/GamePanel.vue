@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { faCircleCheck, faCircleExclamation } from "@fortawesome/free-solid-svg-icons";
 import FaIcon from "./FaIcon.vue";
 import SettingRow from "./SettingRow.vue";
-import type { AppSettings } from "../lib/settings";
+import { LINUX, type AppSettings } from "../lib/settings";
 import { useSync } from "../lib/sync";
 
 defineProps<{ settings: AppSettings | null }>();
@@ -35,10 +35,10 @@ async function save(value: string | null) {
   }
 }
 const settingError = ref<string | null>(null);
-async function openWithGame(on: boolean) {
+async function set(command: string, on: boolean) {
   settingError.value = null;
   try {
-    emit("saved", await invoke<AppSettings>("app_set_dashboard_with_game", { on }));
+    emit("saved", await invoke<AppSettings>(command, { on }));
   } catch (e) {
     settingError.value = String(e);
   }
@@ -70,7 +70,8 @@ async function openWithGame(on: boolean) {
     </ol>
 
     <h2>On a second screen</h2>
-    <SettingRow v-if="settings" title="Open the dashboard with the game" hint="On the screen it filled last, or in this window if that is open there. The game keeps the focus." :on="settings.dashboardWithGame" @change="openWithGame" />
+    <SettingRow v-if="settings" title="Open the dashboard with the game" hint="On the screen it filled last, or in this window if that is open there. The game keeps the focus." :on="settings.dashboardWithGame" @change="set('app_set_dashboard_with_game', $event)" />
+    <SettingRow v-if="settings && !LINUX" title="Taps leave the keyboard to the game" hint="While you play, you can tap and click in this window, the dashboard and the map, and the game keeps listening to your keys. A text field takes them while you type, until Enter, Esc or a tap elsewhere." :on="settings.gameKeepsFocus" @change="set('app_set_game_keeps_focus', $event)" />
     <p v-if="settingError" class="warn" role="alert">{{ settingError }}</p>
   </section>
 </template>

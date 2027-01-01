@@ -11,6 +11,8 @@ import SquadHud from "./SquadHud.vue";
 import ToastHud from "./ToastHud.vue";
 import VitalsHud from "./VitalsHud.vue";
 import { followEdge } from "./lib/edge";
+import { shareKeyboard } from "./lib/focus";
+import { LINUX } from "./lib/settings";
 import { followTheme } from "./lib/theme";
 import "./style.css";
 import "./theme.css";
@@ -27,7 +29,10 @@ const WINDOWS: Record<string, object> = { app: AppWindow, dashboard: Dashboard, 
 // What the map asks for (src/web-adapters). The Rust side keeps what rarely changes.
 const QUERIES = { staleTime: 3_600_000, refetchOnWindowFocus: false, networkMode: "always", retry: 1 } as const;
 const { label } = getCurrentWindow();
-if (["app", "dashboard", "map"].includes(label)) followEdge();
+if (["app", "dashboard", "map"].includes(label)) {
+  followEdge();
+  if (!LINUX) shareKeyboard();
+}
 // First the look, so no window flashes in the default one.
 followTheme(label)
   .catch((e) => console.error("[theme]", e))

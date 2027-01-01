@@ -34,6 +34,8 @@ pub fn create(app: &AppHandle, page: &str, focused: bool) -> Result<(), String> 
         .focused(focused)
         .build()
         .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    crate::focus::refresh(app);
     changed(app, None);
     Ok(())
 }

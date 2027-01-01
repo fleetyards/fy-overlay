@@ -6,6 +6,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import SettingRow from "./SettingRow.vue";
+import { holdKeyboard } from "../lib/focus";
 import { LINUX, type DesktopShortcut, type Hotkey, type HotkeyAction, type HotkeyChange } from "../lib/settings";
 
 const props = withDefaults(defineProps<{ action?: HotkeyAction; title?: string; hint?: string }>(), {
@@ -45,8 +46,11 @@ function capture(on: boolean) {
   capturing.value = on;
   error.value = null;
   invoke("capture_hotkey", { active: on });
+  holdKeyboard(on);
 }
 const stop = () => capture(false);
+/** The page loses the focus for a moment too while it gets the keyboard from the game. */
+const left = () => window.setTimeout(() => document.hasFocus() || stop(), 150);
 
 async function onKey(e: KeyboardEvent) {
   if (!capturing.value) return;
@@ -74,7 +78,7 @@ async function clear() {
 
 onMounted(async () => {
   window.addEventListener("keydown", onKey, true);
-  window.addEventListener("blur", stop);
+  window.addEventListener("blur", left);
   unlisten.push(await listen<HotkeyChange>("hotkey", (e) => e.payload.action === props.action && (hotkey.value = e.payload.hotkey)));
   hotkey.value = await invoke<Hotkey | null>("get_hotkey", { action: props.action });
   if (LINUX) {
@@ -85,7 +89,7 @@ onMounted(async () => {
 onUnmounted(() => {
   unlisten.forEach((u) => u());
   window.removeEventListener("keydown", onKey, true);
-  window.removeEventListener("blur", stop);
+  window.removeEventListener("blur", left);
   stop();
 });
 </script>
