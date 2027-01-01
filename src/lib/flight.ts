@@ -39,3 +39,14 @@ export function compassTicks(heading: number, reach = 180): Tick[] {
   }
   return ticks;
 }
+
+/** At this speed the climb begins to tilt the ship, and at the other it does so fully: a slow ship may just as well be lifting off. */
+const TILT_SPEED = [30, 100] as const;
+const MAX_TILT = 45;
+/** How far the ship flies up or down, in whole degrees. The game tells no pitch: this is the nose's only while flying forward. */
+export function climbAngle(i: { speed: number; vertical_speed_indicator: number }): number {
+  const share = Math.min(1, Math.max(0, (i.speed - TILT_SPEED[0]) / (TILT_SPEED[1] - TILT_SPEED[0])));
+  if (!(share > 0)) return 0;
+  const angle = (Math.asin(Math.min(1, Math.max(-1, (i.vertical_speed_indicator || 0) / i.speed))) * 180) / Math.PI;
+  return Math.round(Math.min(MAX_TILT, Math.max(-MAX_TILT, angle)) * share);
+}

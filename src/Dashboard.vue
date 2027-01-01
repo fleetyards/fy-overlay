@@ -21,14 +21,13 @@ import ScaleBar from "./components/ScaleBar.vue";
 import ShieldRing from "./components/ShieldRing.vue";
 import ShipTile from "./components/ShipTile.vue";
 import type { TileName } from "./components/TileIcon.vue";
-import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
 import { PANELS, PRESETS, VIEWS, isUntouched, presetBoard, readBoard, startBoard, type Board, type PanelId, type Preset } from "./lib/board";
 import { shipLamps, type Lamp } from "./lib/annunciator";
 import { useContracts } from "./lib/contracts";
 import { edge as edgeShape } from "./lib/edge";
 import { vFade } from "./lib/fade";
-import { heightOf } from "./lib/flight";
+import { climbAngle, heightOf } from "./lib/flight";
 import { popOut, useLive } from "./lib/live";
 import { labelOf, useOwnShip } from "./lib/ownShip";
 import { isCommand, shipAction } from "./lib/shipActions";
@@ -671,12 +670,14 @@ onUnmounted(() => {
         <template #holo>
           <template v-if="ship && vehicle">
             <div class="stage">
-              <Transition name="fade"><WarpField v-if="jump" class="stage__stars" /></Transition>
               <ShipHolo
                 v-bind="ship"
                 :landed="landed"
                 :view="holoView"
                 :spin="spins('holo')"
+                :heading="instruments && on('holo', 'Follow the flight') ? Math.round(instruments.heading) : null"
+                :climb="instruments && !landed && on('holo', 'Follow the flight') ? climbAngle(instruments) : 0"
+                :chase="!!jump"
                 :hull="level(fraction(vehicle.health))"
                 :shields="shieldsOff ? 0 : fraction(vehicle.shields?.level)"
                 :hit="/_M(AJ|IN)OR_/.test(vehicle.annunciators?.hit ?? '')"
@@ -913,7 +914,6 @@ button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 .board--fit .board__body { display: flex; flex-direction: column; }
 .board--fit .board__body > :not(.cells) { flex: none; }
 /* The quantum jump, in the hologram: over the picture, so nothing moves when it starts. */
-.stage__stars { position: absolute; inset: 0; }
 .jump {
   position: absolute;
   inset: auto 0 0;
