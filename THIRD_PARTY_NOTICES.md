@@ -15,6 +15,6 @@ It bundles the following third-party assets under their own licenses.
 | Font Awesome Free 6 icons | via `@fortawesome/free-solid-svg-icons` | Icons: CC BY 4.0, code: MIT, by Fonticons, Inc. (https://fontawesome.com/license/free) |
 | The map and its skies | `src/web/*` | GNU General Public License v3.0, from the Fleetyards web app (https://github.com/fleetyards/fleetyards); the sky images are made from Star Citizen's, © Cloud Imperium |
 | "Made by the Community" logo | `docs/images/community-logo.png` | Cloud Imperium, for Star Citizen fan projects |
-| Fleetyards logo | `src/assets/logo.png`, `src-tauri/icons/*` | Fleetyards, used by the Fleetyards project |
+| Fleetyards Overlay logo | `src/assets/logo*`, `src-tauri/icons/*` | Based on the Fleetyards logo by Fleetyards, used by the Fleetyards project |
 
 npm and Cargo dependencies keep their licenses as declared in `pnpm-lock.yaml` and `src-tauri/Cargo.lock`.
