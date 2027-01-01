@@ -6,6 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import App from "./App.vue";
 import AppWindow from "./AppWindow.vue";
 import Dashboard from "./Dashboard.vue";
+import MarkerName from "./MarkerName.vue";
 import SquadHud from "./SquadHud.vue";
 import ToastHud from "./ToastHud.vue";
 import VitalsHud from "./VitalsHud.vue";
@@ -19,10 +20,10 @@ import "./motion.css";
 
 // Only once it is opened: it brings all of three.js.
 const MapWindow = defineAsyncComponent(() => import("./MapWindow.vue"));
-// One bundle, seven windows: the main window ("app"), the quick search over the
-// game ("main"), the vitals HUD, its squad list and its notifications, and the
+// One bundle, eight windows: the main window ("app"), the quick search over the
+// game ("main"), the vitals HUD, its squad list and its notifications, the name of a new marker, and the
 // dashboard and the map when they are moved out of the main window.
-const WINDOWS: Record<string, object> = { app: AppWindow, dashboard: Dashboard, map: MapWindow, vitals: VitalsHud, squad: SquadHud, toasts: ToastHud };
+const WINDOWS: Record<string, object> = { app: AppWindow, dashboard: Dashboard, map: MapWindow, vitals: VitalsHud, squad: SquadHud, toasts: ToastHud, "marker-name": MarkerName };
 // What the map asks for (src/web-adapters). The Rust side keeps what rarely changes.
 const QUERIES = { staleTime: 3_600_000, refetchOnWindowFocus: false, networkMode: "always", retry: 1 } as const;
 const { label } = getCurrentWindow();

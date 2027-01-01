@@ -4,10 +4,11 @@
 //! never acts on it.
 
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, WebviewWindow};
 use windows_sys::Win32::Foundation::{CloseHandle, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU, VK_RETURN, VK_SHIFT, VK_SPACE};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::System::Threading::{
@@ -15,7 +16,7 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, THREAD_PRIORITY_TIME_CRITICAL,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow, SetTimer,
+    BringWindowToTop, FindWindowExW, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, SetTimer, ShowWindow, SW_RESTORE,
     UnhookWindowsHookEx, WM_TIMER, CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage, KBDLLHOOKSTRUCT,
     MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
@@ -82,10 +83,82 @@ fn exe_name(pid: u32) -> Option<String> {
     (ok != 0).then(|| path.rsplit('\\').next().unwrap_or_default().to_string())
 }
 
-pub fn game_in_front() -> bool {
+fn is_game(hwnd: HWND) -> bool {
     let mut pid = 0;
-    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
     exe_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("StarCitizen.exe"))
+}
+
+pub fn game_in_front() -> bool {
+    is_game(unsafe { GetForegroundWindow() })
+}
+
+fn game_window() -> Option<HWND> {
+    let mut hwnd = std::ptr::null_mut();
+    loop {
+        hwnd = unsafe { FindWindowExW(std::ptr::null_mut(), hwnd, std::ptr::null(), std::ptr::null()) };
+        if hwnd.is_null() {
+            return None;
+        }
+        if unsafe { IsWindowVisible(hwnd) } != 0 && is_game(hwnd) {
+            return Some(hwnd);
+        }
+    }
+}
+
+/// How long the game may take to come to the front.
+const COMES: Duration = Duration::from_secs(2);
+/// It takes a moment more until it listens to the keyboard again.
+const LISTENS: Duration = Duration::from_millis(500);
+
+/// The game in front, for as long as this lives; then the window the player was in
+/// comes back, unless they went elsewhere meanwhile.
+pub struct GameInFront {
+    before: HWND,
+}
+
+impl GameInFront {
+    /// Blocks until the game has the keyboard.
+    pub fn bring() -> Result<Self, String> {
+        let game = game_window().ok_or("Star Citizen isn't running.")?;
+        // The key that pressed the button would go on in the game: Enter opens its chat.
+        let start = Instant::now();
+        while pressed(VK_RETURN) || pressed(VK_SPACE) {
+            if start.elapsed() > COMES {
+                return Err("Let go of the key, then try again.".into());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let before = unsafe { GetForegroundWindow() };
+        if is_game(before) {
+            return Ok(GameInFront { before });
+        }
+        unsafe {
+            if IsIconic(game) != 0 {
+                ShowWindow(game, SW_RESTORE);
+            }
+        }
+        focus(game);
+        let start = Instant::now();
+        while !game_in_front() {
+            if start.elapsed() > COMES {
+                return Err("Star Citizen didn't come to the front.".into());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // From here on, so that a failure below gives the window back too.
+        let front = GameInFront { before };
+        std::thread::sleep(LISTENS);
+        Ok(front)
+    }
+}
+
+impl Drop for GameInFront {
+    fn drop(&mut self) {
+        if !is_game(self.before) && game_in_front() {
+            focus(self.before);
+        }
+    }
 }
 
 unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -128,12 +201,16 @@ pub fn is_foreground(window: &WebviewWindow) -> bool {
     window.hwnd().is_ok_and(|hwnd| unsafe { GetForegroundWindow() } == hwnd.0 as HWND)
 }
 
-/// Moves keyboard focus from the game to the overlay. Windows refuses
-/// SetForegroundWindow from a background process, so join the foreground
-/// window's input queue for the call, as the game's thread is the one with focus.
+/// Moves keyboard focus from the game to the overlay.
 pub fn take_focus(window: &WebviewWindow) {
-    let Ok(hwnd) = window.hwnd() else { return };
-    let hwnd = hwnd.0 as HWND;
+    if let Ok(hwnd) = window.hwnd() {
+        focus(hwnd.0 as HWND);
+    }
+}
+
+/// Windows refuses SetForegroundWindow from a background process, so join the
+/// foreground window's input queue for the call, as its thread is the one with focus.
+fn focus(hwnd: HWND) {
     unsafe {
         let fg = GetForegroundWindow();
         if fg == hwnd {

@@ -24,6 +24,13 @@ export const KINDS: Record<string, { title: string; icon: IconDefinition }> = {
   danger: { title: "Danger", icon: faTriangleExclamation },
   meeting: { title: "Meeting point", icon: faUsers },
 };
+/** What the player calls a new marker. Without a name it gets that of the place. */
+export interface Details {
+  name: string;
+  note: string;
+  kind: string;
+}
+
 export const kindOf = (kind: string) => KINDS[kind] ?? KINDS.spot;
 
 /** "your squad, your friends, Fleet" for the player's own, "a friend, Fleet" for somebody else's. */
@@ -197,12 +204,13 @@ export function useMarkers() {
     theirs,
     heading,
     error,
-    wait: (save: boolean) => run("markers_wait", { save }),
+    locate: () => run<boolean>("markers_locate"),
     stopWaiting: () => run("markers_stop_waiting"),
     edit: (m: Marker, change: Partial<Marker>) => {
       const { id, name, note, kind } = { ...m, ...change };
       return call("markers_edit", { id, name, note, kind });
     },
+    rename: (id: string, name: string) => call("markers_rename", { id, name }),
     remove: (id: string) => call("markers_remove", { id }),
     guide: (id: string | null) => call("markers_guide", { id }),
     code: (id: string) => run<string>("markers_code", { id }),

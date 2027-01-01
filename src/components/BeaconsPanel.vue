@@ -12,7 +12,7 @@ import { memberView, type SquadStatus } from "../lib/squad";
 const emit = defineEmits<{ openSync: [] }>();
 
 const { status, error, busy, refresh, send, close, respond, withdraw, decline, mute } = useBeacons();
-const { status: marks, wait } = useMarkers();
+const { status: marks, error: unlocated, locate: ask } = useMarkers();
 const squad = ref<SquadStatus | null>(null);
 const here = ref<BeaconHere | null>(null);
 const now = ref(Date.now());
@@ -53,6 +53,11 @@ async function submit() {
     exact: form.exact && !!here.value?.fixAt,
   });
   if (ok) Object.assign(form, { note: "", reward: null, helpers: 1, exact: false });
+}
+
+async function locate() {
+  await ask();
+  await look();
 }
 
 async function look() {
@@ -134,7 +139,8 @@ const member = (b: Beacon) => {
                 <input v-model="form.exact" type="checkbox" :disabled="!here?.fixAt || !form.place" /> My exact position, only for helpers<small v-if="fixAge">: located {{ fixAge }}</small>
               </label>
               <button v-if="marks?.state === 'waiting'" type="button" class="btn btn--xs active" @click="invoke('markers_stop_waiting')">Type /showlocation into the chat… Cancel</button>
-              <button v-else type="button" class="btn btn--xs" title="Then type /showlocation into the game's chat within 2 minutes" @click="wait(false)">{{ fixAge ? "Locate me again" : "Locate me" }}</button>
+              <button v-else type="button" class="btn btn--xs" :disabled="marks?.state === 'typing'" :title="marks?.types ? 'Switches to the game for a moment to ask it where you are' : 'Then type /showlocation into the game\'s chat within 2 minutes'" @click="locate">{{ marks?.state === "typing" ? "Asking the game…" : fixAge ? "Locate me again" : "Locate me" }}</button>
+              <p v-if="unlocated" class="warn" role="alert">{{ unlocated }}</p>
             </fieldset>
             <div class="buttons">
               <button class="btn btn--xs send" type="submit" :disabled="busy || !reaches">Send the beacon</button>

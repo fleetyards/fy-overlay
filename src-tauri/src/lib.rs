@@ -36,16 +36,21 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::Wry;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 
 /// When set, the overlay stays open after it loses focus (e.g. clicking back into the game).
 static PINNED: AtomicBool = AtomicBool::new(false);
 
+/// Shows a window over the game and moves the keyboard focus to it.
+pub(crate) fn bring_up(window: &WebviewWindow) {
+    let _ = window.show();
+    hotkey::take_focus(window);
+    let _ = window.set_focus();
+}
+
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        hotkey::take_focus(&window);
-        let _ = window.set_focus();
+        bring_up(&window);
         let _ = app.emit("overlay-shown", ());
         enemies::look();
     }
@@ -104,17 +109,22 @@ pub(crate) fn update_tray_label(app: &AppHandle) {
     }
 }
 
+/// Whether a window stays open without the focus. Only the quick search can.
+fn stays(label: &str) -> bool {
+    label == "main" && PINNED.load(Ordering::Relaxed)
+}
+
 /// Hides the overlay once another window really has the focus. While the
 /// overlay opens, focus moves between its window and the page inside for a
 /// moment; hiding right then would close it again.
-fn hide_if_left(app: &AppHandle) {
-    let app = app.clone();
+fn hide_if_left(app: &AppHandle, label: &str) {
+    let (app, label) = (app.clone(), label.to_string());
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(100));
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
-            let Some(window) = handle.get_webview_window("main") else { return };
-            if !hotkey::is_foreground(&window) && !PINNED.load(Ordering::Relaxed) {
+            let Some(window) = handle.get_webview_window(&label) else { return };
+            if !hotkey::is_foreground(&window) && !stays(&label) {
                 let _ = window.hide();
             }
         });
@@ -190,9 +200,12 @@ pub fn run() {
             enemies::enemies_set_note,
             enemies::enemies_remove,
             markers::markers_list,
-            markers::markers_wait,
+            markers::markers_locate,
+            markers::markers_create,
             markers::markers_stop_waiting,
             markers::markers_edit,
+            markers::markers_rename,
+            markers::naming::markers_naming,
             markers::markers_remove,
             markers::markers_guide,
             markers::markers_code,
@@ -396,9 +409,9 @@ pub fn run() {
                     vitals::moved(window.app_handle(), part);
                 }
             }
-            // Only the quick search hides by itself.
-            _ if window.label() != "main" => {}
-            WindowEvent::Focused(false) if !PINNED.load(Ordering::Relaxed) => hide_if_left(window.app_handle()),
+            // Only the quick search and the marker's name hide by themselves.
+            _ if !["main", markers::naming::WINDOW].contains(&window.label()) => {}
+            WindowEvent::Focused(false) if !stays(window.label()) => hide_if_left(window.app_handle(), window.label()),
             WindowEvent::CloseRequested { api, .. } => {
                 // Closing only hides; the tray icon's Quit ends the app.
                 api.prevent_close();

@@ -90,6 +90,15 @@ pub struct Theirs {
     pub marker: Marker,
 }
 
+/// What the player calls a new marker. Without a name it gets that of the place.
+#[derive(Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(default)]
+pub struct Details {
+    pub name: String,
+    pub note: String,
+    pub kind: String,
+}
+
 /// What Fleetyards has.
 pub struct Answer {
     pub markers: Vec<Marker>,
@@ -160,6 +169,25 @@ impl Book {
         self.insert(Marker { id: new_id(), name, note: String::new(), kind: kind(""), near, shared: false, ship: None, spot, change: Change::Added, helper: false, sharing: Sharing::default() })
     }
 
+    pub fn add_as(&mut self, spot: Spot, near: Option<String>, details: &Details) -> Result<(), String> {
+        self.add(spot, near)?;
+        let m = &mut self.markers[0];
+        let name = clean(&details.name, MAX_NAME);
+        if !name.is_empty() {
+            m.name = name;
+        }
+        (m.note, m.kind) = (clean(&details.note, MAX_NOTE), kind(&details.kind));
+        Ok(())
+    }
+
+    /// Adds one at coordinates the player entered.
+    pub fn place(&mut self, spot: Spot, details: &Details, now: DateTime<Utc>) -> Result<(), String> {
+        if !exists(&spot, now) {
+            return Err("This position doesn't exist.".into());
+        }
+        self.add_as(spot, None, details)
+    }
+
     /// The marker of the player's ship of this class.
     pub fn ship(&self, class_name: &str) -> Option<&Marker> {
         self.markers.iter().find(|m| m.ship.as_deref() == Some(class_name))
@@ -201,6 +229,17 @@ impl Book {
         let m = self.find(id)?;
         (m.name, m.note, m.kind) = (name, clean(note, MAX_NOTE), kind(new_kind));
         m.edited();
+        Ok(())
+    }
+
+    /// An empty name keeps the old one.
+    pub fn rename(&mut self, id: &str, name: &str) -> Result<(), String> {
+        let name = clean(name, MAX_NAME);
+        let m = self.find(id)?;
+        if !name.is_empty() && name != m.name {
+            m.name = name;
+            m.edited();
+        }
         Ok(())
     }
 
@@ -438,6 +477,35 @@ mod tests {
         assert!(book.edit(&id, " ", "", "cave").is_err());
         book.edit(&id, "a", "", "nonsense").unwrap();
         assert_eq!(book.markers.last().unwrap().kind, "spot");
+    }
+
+    #[test]
+    fn a_marker_can_come_with_its_details() {
+        let mut book = Book::default();
+        let details = Details { name: " Loot\n cave ".into(), note: "two boxes".into(), kind: "cave".into() };
+        book.place(spot(), &details, now()).unwrap();
+        let m = &book.markers[0];
+        assert_eq!((m.name.as_str(), m.note.as_str(), m.kind.as_str()), ("Loot cave", "two boxes", "cave"));
+        book.add_as(spot(), Some("Levski".into()), &Details::default()).unwrap();
+        assert_eq!((book.markers[0].name.as_str(), book.markers[0].kind.as_str()), ("Levski", "spot"));
+        let nowhere = Spot { pos: [1e13, 0.0, 0.0], body: None, ..spot() };
+        assert!(book.place(nowhere, &details, now()).is_err());
+        assert_eq!(book.markers.len(), 2);
+    }
+
+    #[test]
+    fn a_new_name_leaves_the_rest() {
+        let (mut book, id) = book();
+        book.edit(&id, "Cave", "two boxes", "cave").unwrap();
+        book.markers[0].change = Change::None;
+        for same in [" ", "Cave"] {
+            book.rename(&id, same).unwrap();
+            assert_eq!((book.markers[0].name.as_str(), book.markers[0].change), ("Cave", Change::None));
+        }
+        book.rename(&id, " Loot\n cave ").unwrap();
+        let m = &book.markers[0];
+        assert_eq!((m.name.as_str(), m.note.as_str(), m.kind.as_str(), m.change), ("Loot cave", "two boxes", "cave", Change::Edited));
+        assert!(book.rename("gone", "a").is_err());
     }
 
     #[test]
