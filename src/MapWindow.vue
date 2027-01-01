@@ -37,8 +37,9 @@ import logo from "./assets/logo.png";
 import { kindOf as beaconKind, useBeacons } from "./lib/beacons";
 import { useDoubleClick } from "./lib/doubleClick";
 import { popOut, useEvent, useLive } from "./lib/live";
-import { distance, nearestFirst, useMarkers, type Marker } from "./lib/markers";
+import { distance, kindOf, nearestFirst, useMarkers, type Marker } from "./lib/markers";
 import { openUrl } from "./lib/open";
+import { usePinStack } from "./lib/pinStack";
 import { memberView, type SquadStatus } from "./lib/squad";
 import { along, findPlace, gap, locate, markerAt, onMap, systemNamed, systemOf, type Here, type Opened } from "./lib/starmap";
 
@@ -341,23 +342,30 @@ function goToMarker(id: string) {
 const pins = computed<{ marker: LivePin; position: StarmapVector }[]>(() => {
   const map = opened.value;
   if (!map || shownScene.value?.kind !== "system") return [];
-  const list: { marker: LivePin; position: StarmapVector }[] = shownMarkers.value
-    .filter((marker) => isAdrift(marker) && marker.location?.id === map.id)
-    .map((marker) => ({ marker, position: toScene(marker.position.pos, map.star, UNIT) }));
-
-  const levels = new Map<string, number>();
-  const put = (id: string, name: string, item: StarmapItem | null, position: StarmapVector, look: Omit<NonNullable<LivePin["live"]>, "above">) => {
-    const above = item ? (levels.get(item.key) ?? 0) + 1 : undefined;
-    if (item && above) levels.set(item.key, above);
+  const list: { marker: LivePin; position: StarmapVector }[] = [];
+  const put = (id: string, name: string, item: StarmapItem | null, position: StarmapVector, look: NonNullable<LivePin["live"]>, about: Partial<LivePin> = {}) => {
+    const live = { ...look, above: !!item };
+    const marker: LivePin = { id, name, note: "", kind: MarkerKindEnum.SPOT, near: null, position: { system: "", body: null, pos: [0, 0, 0] }, squad: false, friends: false, fleets: [], location: null, path: item ? [item.key] : [], ...about, live };
     // The scene draws a pin once, so one that looks different has to be another.
-    const marker: LivePin = { id: [id, name, look.faint, above].join("|"), name, note: "", kind: MarkerKindEnum.SPOT, near: null, position: { system: "", body: null, pos: [0, 0, 0] }, squad: false, friends: false, fleets: [], location: null, path: item ? [item.key] : [], live: { ...look, above } };
+    marker.id = [id, name, marker.note, live.icon.iconName, live.faint, live.above].join("|");
     list.push({ marker, position });
   };
+  // The most important first: it stands lowest where several are close.
   if (me.value) put("me", "You", me.value.about ? null : myItem.value, me.value.pos, { tone: "me", icon: faCircleUser, faint: me.value.about });
   const places = new Map<StarmapItem, string[]>();
   for (const m of mates.value) if (m.item) places.set(m.item, [...(places.get(m.item) ?? []), m.name]);
   for (const [item, names] of places) put(`squad:${item.key}`, names.length > 3 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", "), item, item.position, { tone: "squad", icon: faUsers });
   for (const b of beacons.value) if (b.item) put(`beacon:${b.id}`, `${b.user.username} ${beaconKind(b.kind).needs}`, b.item, b.item.position, { tone: "beacon", icon: beaconKind(b.kind).icon });
+  for (const marker of shownMarkers.value) {
+    if (marker.location?.id !== map.id) continue;
+    if (isAdrift(marker)) {
+      list.push({ marker, position: toScene(marker.position.pos, map.star, UNIT) });
+      continue;
+    }
+    // On the ground it stands at its place, where the web app's map only counts it.
+    const item = map.scene.items.find((i) => i.key === marker.path[0]);
+    if (item) put(`marker:${marker.id}`, marker.name, item, item.position, { tone: marker.user ? "theirs" : "marker", icon: kindOf(marker.kind).icon, faint: true }, { note: marker.note, user: marker.user });
+  }
   return list;
 });
 function onPin(marker: StarmapMarker) {
@@ -381,7 +389,8 @@ const lines = computed<Line[]>(() => {
   return list;
 });
 
-const hangarMarks = computed(() => (scene.value ? starmapMarks(new Set(scene.value.items.map((item) => item.key)), shownHangar.value, shownPeople.value, shownMarkers.value) : new Map()));
+// In a system every marker has a pin of its own.
+const hangarMarks = computed(() => (scene.value ? starmapMarks(new Set(scene.value.items.map((item) => item.key)), shownHangar.value, shownPeople.value, scene.value.kind === "systems" ? shownMarkers.value : []) : new Map()));
 const held = computed(() => heldAt(focused.value?.key, shownHangar.value));
 const peopleHere = computed(() => peopleAt(focused.value?.key, shownPeople.value));
 const markersHere = computed(() => markersAt(focused.value?.key, shownMarkers.value));
@@ -504,14 +513,15 @@ const { width: cardW, height: cardH } = useElementSize(hoverCard, undefined, { b
 const hoverCardAt = computed(() => {
   const { x, y } = tooltip.value ?? { x: 0, y: 0 };
   const [w, h, W, H] = [cardW.value, cardH.value, stageW.value, stageH.value];
-  const within = (at: number, size: number, room: number) => Math.max(8, Math.min(at, room - size - 8));
+  const first = headHeight.value + 6;
+  const within = (at: number, size: number, room: number, from = 8) => Math.max(from, Math.min(at, room - size - 8));
   const above = y - h - 12;
   const below = y + 36;
   let left = x - w / 2;
   let top = above;
-  if (above < 8 && below + h <= H - 8) top = below;
-  else if (above < 8) left = x + 40 + w <= W - 8 ? x + 40 : x - 40 - w;
-  return { left: `${within(left, w, W)}px`, top: `${within(top, h, H)}px`, visibility: h ? undefined : ("hidden" as const) };
+  if (above < first && below + h <= H - 8) top = below;
+  else if (above < first) left = x + 40 + w <= W - 8 ? x + 40 : x - 40 - w;
+  return { left: `${within(left, w, W)}px`, top: `${within(top, h, H, first)}px`, visibility: h ? undefined : ("hidden" as const) };
 });
 
 // ---- The view ---------------------------------------------------------------
@@ -530,6 +540,8 @@ const liveOpen = ref(saved("live") !== "0" && window.innerWidth >= 900);
 watch(liveOpen, (on) => save("live", on ? "1" : "0"));
 const hasLive = computed(() => beacons.value.length + mates.value.length + markersInSystem.value.length > 0);
 
+const head = useTemplateRef<HTMLElement>("head");
+const { height: headHeight } = useElementSize(head, undefined, { box: "border-box" });
 const card = useTemplateRef<HTMLElement>("card");
 const { height: cardHeight } = useElementSize(card, undefined, { box: "border-box" });
 const { release } = useDoubleClick(stage, {
@@ -554,6 +566,8 @@ function stir() {
 watch([focusKey, systemSlug, shownScene, curtain], stir, { immediate: true });
 onUnmounted(() => window.clearTimeout(settle));
 const fps = computed(() => (moving.value ? 60 : flight.value !== null ? 30 : inFront.value ? 24 : 8));
+
+usePinStack(stage, () => pins.value.map((p) => p.marker.id), () => fps.value);
 
 const webgl = !!document.createElement("canvas").getContext("webgl2");
 
@@ -585,8 +599,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="map" data-colour="fleetyards" data-lettering="standard">
-    <header class="map__head">
+  <div class="map" data-colour="fleetyards" data-lettering="standard" :style="{ '--head': `${headHeight}px` }">
+    <header ref="head" class="map__head">
       <img v-if="!page" :src="logo" alt="" />
       <h1>Map</h1>
       <div class="map__systems" role="group" aria-label="System">
@@ -822,16 +836,18 @@ onUnmounted(() => {
   --color-endcap: #7a8288;
   --radius-control-inner: 7px;
   --radius-surface-slim: 12px;
-  display: flex; flex-direction: column; height: 100%; color: var(--color-text); background: #03050a;
+  position: relative; display: flex; flex-direction: column; height: 100%; color: var(--color-text); background: #03050a;
 }
-.map__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 9px 14px; background: var(--color-gray-black); border-bottom: 1px solid var(--color-edge-faint); }
+/* The map goes on under the bar, which only darkens it; between its buttons the map can be turned. */
+.map__head { position: absolute; z-index: 30; inset: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 9px 16px; background: linear-gradient(rgb(3 5 10 / 0.75), transparent); pointer-events: none; }
+.map__head button { pointer-events: auto; backdrop-filter: blur(12px); }
 .map__head img { width: 26px; height: 26px; }
 .map__head h1 { margin: 0; font-family: var(--display); font-size: 1rem; font-weight: 600; color: var(--color-lifted); }
 .map__systems { display: flex; gap: 4px; margin-left: 8px; }
 .map__where { flex: 1; min-width: 120px; overflow: hidden; font-size: 0.8125rem; text-overflow: ellipsis; white-space: nowrap; }
 .map__where i { display: inline-block; width: 8px; height: 8px; margin: 0 7px 0 4px; background: var(--color-gray); border-radius: 50%; }
 .map__where i.on { background: var(--color-success); }
-.map__problem { margin: 0; padding: 8px 14px; font-size: 0.8125rem; }
+.map__problem { position: absolute; z-index: 30; inset: var(--head) 0 auto; margin: 0; padding: 4px 16px; font-size: 0.8125rem; }
 </style>
 <style lang="scss" scoped>
 // Above the map's labels, which sit in layers of their own over the canvas.
@@ -919,7 +935,7 @@ $bottom: $gap;
   &__column {
     position: absolute;
     z-index: $overlay;
-    top: $gap;
+    top: calc(var(--head, 48px) + 6px);
     bottom: $bottom;
     transition: bottom 0.2s ease;
     left: $gap;
@@ -1025,7 +1041,7 @@ $bottom: $gap;
   &__side {
     position: absolute;
     z-index: $overlay;
-    top: $gap;
+    top: calc(var(--head, 48px) + 6px);
     right: $gap;
     bottom: $bottom;
     display: flex;
