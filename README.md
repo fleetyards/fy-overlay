@@ -143,6 +143,8 @@ also takes the place of the ship's name beside the tabs. In the **Hologram**, th
 
 ![Customizing the dashboard with example data in a ship](docs/images/dashboard-customize.png)
 
+![The options of the Ship panel, with its buttons in their order](docs/images/dashboard-ship-options.png)
+
 ![The same layout on foot](docs/images/dashboard-customize-foot.png)
 
 With **Fit to screen**, the panels fill the height of the window and nothing scrolls. Each takes a third, half, two thirds or
