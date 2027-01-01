@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.19.0](https://github.com/fleetyards/fy-overlay/compare/v0.18.0...v0.19.0) (2027-01-01)
+
+
+### Features
+
+* **map:** bring the map level with the web app's starmap ([#129](https://github.com/fleetyards/fy-overlay/issues/129)) ([b64768a](https://github.com/fleetyards/fy-overlay/commit/b64768a4ab36ab45a9e5f5cb2237276dd1c25cc9))
+* **ship:** show the cargo in the game's own crates ([#126](https://github.com/fleetyards/fy-overlay/issues/126)) ([b86833e](https://github.com/fleetyards/fy-overlay/commit/b86833ed5f105ee23fd6bc20f80884ff99667c1e))
+* show loading the way the website does ([#127](https://github.com/fleetyards/fy-overlay/issues/127)) ([c19b5c4](https://github.com/fleetyards/fy-overlay/commit/c19b5c4617d0a1703f0cf98ec9c0d36f13094bb5))
+
 ## [0.18.0](https://github.com/fleetyards/fy-overlay/compare/v0.17.0...v0.18.0) (2026-12-31)
 
 
