@@ -32,7 +32,7 @@ import { popOut, useLive } from "./lib/live";
 import { labelOf, useOwnShip } from "./lib/ownShip";
 import { shipAction } from "./lib/shipActions";
 import { SCENES, sampleFleets, sampleSnapshot, type Scene } from "./lib/sample";
-import { DASHBOARD_SCREEN, loadScreens, type Screen } from "./lib/screens";
+import { DASHBOARD_SCREEN, loadScreens, screenName, type Screen } from "./lib/screens";
 import { level, pulseLevel, shieldLevel, shipLabel, worse, type Level } from "./lib/ship";
 import {
   connection,
@@ -95,7 +95,6 @@ function cancelEdit() {
 const screens = ref<Screen[]>([]);
 const fullScreen = ref<string | null>(null);
 const screenError = ref<string | null>(null);
-const screenName = (s: Screen, i: number) => `${s.edge ? "Xeneon Edge" : `Screen ${i + 1}`} · ${s.width}×${s.height}${s.primary ? ", main" : ""}`;
 const findScreens = async () => (screens.value = await loadScreens());
 async function fill(screen: string | null) {
   screenError.value = null;

@@ -19,6 +19,7 @@ import HotkeyRow from "./components/HotkeyRow.vue";
 import HudPanel from "./components/HudPanel.vue";
 import MarkersPanel from "./components/MarkersPanel.vue";
 import PoppedOut from "./components/PoppedOut.vue";
+import ScreenRow from "./components/ScreenRow.vue";
 import SettingRow from "./components/SettingRow.vue";
 import ShipPanel from "./components/ShipPanel.vue";
 import SquadPanel from "./components/SquadPanel.vue";
@@ -206,6 +207,7 @@ onUnmounted(() => {
         </section>
         <section v-else-if="page === 'general'">
           <SettingRow :title="LINUX ? 'Start when you sign in' : 'Start with Windows'" hint="Waits in the tray until you need it" :on="settings.startup" @change="setStartup" />
+          <ScreenRow />
           <p v-if="error" class="warn" role="alert">{{ error }}</p>
           <SettingRow title="Help and bug reports" hint="Open source under the GPLv3">
             <button class="btn btn--xs" @click="openUrl('https://github.com/fleetyards/fy-overlay/issues')">Report a bug</button>

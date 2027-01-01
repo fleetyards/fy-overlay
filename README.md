@@ -178,6 +178,8 @@ is something on a board. If you connected yours before it existed, update its pe
 ![The dashboard with fleet contracts](docs/images/dashboard-contracts.png)
 
 The expand button next to **Settings**, or **F11**, makes the overlay's window full screen, whichever tab is open.
+With more than one screen, **Settings → General → Screen** moves the window to another one; on an Edge it fills the screen. The window opens where you last
+closed it, also after an update.
 In its own window, the expand button fills the screen the dashboard is on, and **Screen** in the customize bar
 picks another; it opens there again next time. **Open the dashboard with the game**, under
 **Game connection**, opens that window whenever Star Citizen starts, without taking the focus from the

@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Notify;
 
-use crate::{dashboard, inspector, notify, starmap, startup, sync, telemetry, window};
+use crate::{dashboard, inspector, notify, place, starmap, startup, sync, telemetry, window};
 
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// After a failed check or download, e.g. without a connection yet.
@@ -268,6 +268,8 @@ fn install(app: &AppHandle, quiet: bool) {
         }
     });
     let Some((update, bytes)) = ready else { return };
+    // The new version opens its window there.
+    place::keep(app);
     if let Err(e) = run_installer(app, &update, &bytes, quiet) {
         eprintln!("[update] {e}");
         set(app, |i| {
