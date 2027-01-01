@@ -26,8 +26,8 @@ const vehicle = (className: string, route: boolean): Vehicle => ({
   doors: { open_state: "DOOR_OPEN_STATE_CLOSED", lock_state: "DOOR_LOCK_STATE_LOCKED" },
   annunciators: Object.fromEntries(["pwr", "wpn", "thr", "shld", "cool", "qdrv", "radr", "prox", "hit", "misl"].map((l) => [l, `ANNUNCIATOR_STATE_${l === "prox" ? "MINOR_ON" : "NOMINAL"}`])),
   flight: {
-    state: { is_landed: false, gear: "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED", vtol: "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED" },
-    settings: { ifcs_coupled: active, ifcs_g_safe: active, ifcs_cruise_mode: idle, ifcs_speed_limiter: idle },
+    state: { is_landed: false, gear: "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED", vtol: "VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED", transformation: "VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED" },
+    settings: { ifcs_coupled: active, ifcs_g_safe: active, ifcs_cruise_mode: idle, ifcs_speed_limiter: idle, ifcs_gravity_compensation: active, ifcs_wind_compensation: active, ifcs_proximity_assist: idle, ifcs_stability: active, flight_light_amplification: false },
     instruments: {
       speed: 214,
       hydrogen_fuel: 0.86,

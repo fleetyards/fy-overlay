@@ -5,25 +5,35 @@ import { onUnmounted, ref, watch } from "vue";
 import type { ShipAction } from "../lib/shipActions";
 import TileIcon, { type TileName } from "./TileIcon.vue";
 
-const props = defineProps<{ label: TileName; value: string; tone: string; action: ShipAction | null }>();
+const props = defineProps<{ label: TileName; /** Empty: the game tells no state, the tile only asks. */ value: string; tone: string; action: ShipAction | null }>();
 const emit = defineEmits<{ problem: [text: string | null] }>();
 
 /** Until the ship shows the change, or doesn't. */
 const PATIENCE_MS = 3000;
 const waiting = ref(false);
+/** Without a state to follow, the tile says itself that the game took it. */
+const sent = ref(false);
+const SENT_MS = 2000;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 function done() {
   clearTimeout(timer);
   waiting.value = false;
+  sent.value = false;
 }
 async function press() {
   if (!props.action || waiting.value) return;
+  clearTimeout(timer);
+  sent.value = false;
   waiting.value = true;
   emit("problem", null);
   try {
     await invoke("ship_action", { action: props.action.action });
-    if (waiting.value) timer = setTimeout(done, PATIENCE_MS);
+    if (!props.value) {
+      waiting.value = false;
+      sent.value = true;
+      timer = setTimeout(done, SENT_MS);
+    } else if (waiting.value) timer = setTimeout(done, PATIENCE_MS);
   } catch (e) {
     done();
     emit("problem", String(e));
@@ -40,11 +50,11 @@ onUnmounted(() => clearTimeout(timer));
     :class="[tone && `switch--${tone}`, { 'switch--button': action, 'switch--waiting': waiting }]"
     :type="action ? 'button' : undefined"
     :title="action?.title"
-    :aria-label="action ? `${label}: ${value}. ${action.title}` : undefined"
+    :aria-label="action ? value ? `${label}: ${value}. ${action.title}` : action.title : undefined"
     :aria-busy="waiting || undefined"
     @click="press"
   >
-    <TileIcon :name="label" /><span class="switch__text"><span class="switch__name">{{ label }}</span><span class="switch__state">{{ value }}</span></span>
+    <TileIcon :name="label" /><span class="switch__text"><span class="switch__name">{{ label }}</span><span v-if="value || sent" class="switch__state" :role="sent ? 'status' : undefined">{{ sent ? "Sent" : value }}</span></span>
   </component>
 </template>
 

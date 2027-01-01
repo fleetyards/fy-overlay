@@ -138,10 +138,12 @@ there is neither. The game tells no pitch or roll, so there is no artificial hor
 
 **Warnings** is the annunciator panel from the ships: ten lamps in two rows, each always in its place. Outlined in the look's colour is normal, filled orange a caution, filled red a warning, grey off. What can't wait blinks: a hit, or on foot health at 30 % or less. Shields that are down and weapons that are offline don't. Nothing blinks if Windows' animation effects are off. A missile or a hit
 also takes the place of the ship's name beside the tabs. In the **Hologram**, the ship is orange or red when its hull is low. So is each part of the ring around it when the shields are at 30 % or 5 %, and the bubble with all of them; shields that are off are grey. **Ship** shows what is out or switched on: gear, doors, lights, VTOL and the flight assists. Its tiles are buttons: tap one to raise the gear, close the doors or switch the lights. For that, switch on **Game Telemetry Actions** in the game's options, under
-**Comms, FOIP, VR & Head Tracking**; it is off by default. The game does it itself, without any of your keys. A tile pulses until the ship has followed, and the panel says why if the game refuses. Locked doors take two taps, and **Cruise** only shows, as the game offers no action for it.
+**Comms, FOIP, VR & Head Tracking**; it is off by default. The game does it itself, without any of your keys. A tile pulses until the ship has followed, and the panel says why if the game refuses. Locked doors take two taps, and **Cruise** only shows, as the game offers no action for it. **Unlock ports** opens the locks of all ports; the game doesn't tell whether they are locked, so the button only says that it was sent. Pick the buttons and their order in the panel's options while you customize: there are also door lock, lock ports, night vision, wings, SCM or navigation mode, and the gravity, wind, proximity and stability assists.
 **Fuel** makes way for **Quantum travel** while a route is set, which has the fuel too.
 
 ![Customizing the dashboard with example data in a ship](docs/images/dashboard-customize.png)
+
+![The options of the Ship panel, with its buttons in their order](docs/images/dashboard-ship-options.png)
 
 ![The same layout on foot](docs/images/dashboard-customize-foot.png)
 

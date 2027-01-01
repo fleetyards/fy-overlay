@@ -170,7 +170,7 @@ def assist(on):
     return {"enabled": True, "active": on}
 
 
-# What each action changes in the vehicle's state, at once.
+# What each action changes in the vehicle's state, at once. The game tells no state of the ports.
 ACTIONS = {
     "v_deploy_landing_system": ("flight.state.gear", deployed(True)),
     "v_retract_landing_system": ("flight.state.gear", deployed(False)),
@@ -187,6 +187,23 @@ ACTIONS = {
     "v_ifcs_gsafe_off": ("flight.settings.ifcs_g_safe", assist(False)),
     "v_ifcs_speed_limiter_on": ("flight.settings.ifcs_speed_limiter", assist(True)),
     "v_ifcs_speed_limiter_off": ("flight.settings.ifcs_speed_limiter", assist(False)),
+    "v_lock_all_doors": ("doors.lock_state", "DOOR_LOCK_STATE_LOCKED"),
+    "v_unlock_all_ports": None,
+    "v_lock_all_ports": None,
+    "v_light_amplification_on": ("flight.settings.flight_light_amplification", True),
+    "v_light_amplification_off": ("flight.settings.flight_light_amplification", False),
+    "v_transform_deploy": ("flight.state.transformation", deployed(True)),
+    "v_transform_retract": ("flight.state.transformation", deployed(False)),
+    "v_master_mode_set_nav": ("master_mode.mode", "VEHICLE_MASTER_MODE_NAVIGATION"),
+    "v_master_mode_set_scm": ("master_mode.mode", "VEHICLE_MASTER_MODE_SCM"),
+    "v_ifcs_gravity_compensation_on": ("flight.settings.ifcs_gravity_compensation", assist(True)),
+    "v_ifcs_gravity_compensation_off": ("flight.settings.ifcs_gravity_compensation", assist(False)),
+    "v_ifcs_wind_compensation_on": ("flight.settings.ifcs_wind_compensation", assist(True)),
+    "v_ifcs_wind_compensation_off": ("flight.settings.ifcs_wind_compensation", assist(False)),
+    "v_ifcs_proximity_assist_on": ("flight.settings.ifcs_proximity_assist", assist(True)),
+    "v_ifcs_proximity_assist_off": ("flight.settings.ifcs_proximity_assist", assist(False)),
+    "v_ifcs_stability_on": ("flight.settings.ifcs_stability", assist(True)),
+    "v_ifcs_stability_off": ("flight.settings.ifcs_stability", assist(False)),
 }
 
 
@@ -242,7 +259,7 @@ class Service:
         name = request.action_name
         if not self.actions:
             context.abort(grpc.StatusCode.PERMISSION_DENIED, "trigger_actions_enabled=0")
-        if name in ACTIONS:
+        if ACTIONS.get(name):
             path, value = ACTIONS[name]
             self.switched[path] = value
         print(f"action {name}", flush=True)
