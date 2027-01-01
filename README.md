@@ -216,7 +216,7 @@ Your ships from your Fleetyards hangar. The **Ship** page opens on the one you a
 
 - **Loadout:** the ship's loadouts, and which one is active. A hologram shows the hull with the parts in it, as on the website: point at one to see what it is, click it to swap it. Create, copy and change loadouts slot by slot; each part shows how it compares with the one it replaces. Only for ships that can be flown in the game.
 - **Inventory:** what is on board. Put goods in, take them out, and look at the log.
-- **Cargo grid:** your cargo as crates in the ship's holds. Switch on **Move crates** to stand them where you want them; **R** turns the one you hold. Every move is saved.
+- **Cargo grid:** your cargo in the ship's holds, in the crates the game hauls it in. The edges have the colour of the goods in the list. With more than 250 crates they are plain boxes, to spare the graphics card. Switch on **Move crates** to stand them where you want them; **R** turns the one you hold. Every move is saved.
 
 Inventory and cargo grid only show for ships that have room for them. The game doesn't tell the overlay what you load or fit, so nothing here changes by itself.
 

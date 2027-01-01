@@ -373,19 +373,18 @@ pub async fn holo_loadout(slug: String) -> Result<serde_json::Value, String> {
     res.json().await.map_err(|e| e.to_string())
 }
 
-/// Only files of the server the overlay uses: the window names the address.
-fn own_file(url: &str, api: &str) -> bool {
-    match (reqwest::Url::parse(url), reqwest::Url::parse(api)) {
-        (Ok(url), Ok(api)) => matches!(url.scheme(), "http" | "https") && url.origin() == api.origin(),
-        _ => false,
-    }
+/// Only files of the server the overlay uses: the window names the address. Fleetyards gives
+/// some under the address of its API and some under that of its site.
+fn own_file(url: &str, servers: [&str; 2]) -> bool {
+    let Ok(url) = reqwest::Url::parse(url) else { return false };
+    matches!(url.scheme(), "http" | "https") && servers.iter().any(|s| reqwest::Url::parse(s).is_ok_and(|s| s.origin() == url.origin()))
 }
 
-/// A hull or a part that [`holo_loadout`] or a loadout's slots name. Its address changes with
-/// the file, so what is cached never gets old.
+/// A hull or a part that [`holo_loadout`] or a loadout's slots name, or what stands on a cargo
+/// grid. Its address changes with the file, so what is cached never gets old.
 #[tauri::command]
 pub async fn holo_part(app: AppHandle, url: String) -> Result<tauri::ipc::Response, String> {
-    if !own_file(&url, &auth::api_base()) {
+    if !own_file(&url, [&auth::api_base(), &auth::site()]) {
         return Err("not a file of Fleetyards".into());
     }
     // Apart from the ships: one loadout has dozens of small files.
@@ -490,11 +489,12 @@ mod tests {
 
     #[test]
     fn loads_parts_from_its_own_server_only() {
-        let api = "https://api.fleetyards.net/v1";
-        assert!(own_file("https://api.fleetyards.net/files/blobs/redirect/x/part.glb", api));
-        assert!(own_file("http://localhost:8270/files/part.glb", "http://localhost:8270/v1"));
-        for bad in ["https://example.com/part.glb", "http://api.fleetyards.net/part.glb", "https://api.fleetyards.net.example.com/x", "https://api.fleetyards.net@example.com/x", "https://api.fleetyards.net:8443/x", "file:///c:/x", "x", ""] {
-            assert!(!own_file(bad, api), "{bad}");
+        let servers = ["https://api.fleetyards.net/v1", "https://fleetyards.net"];
+        assert!(own_file("https://api.fleetyards.net/files/blobs/redirect/x/part.glb", servers));
+        assert!(own_file("https://fleetyards.net/files/blobs/redirect/x/part.glb", servers));
+        assert!(own_file("http://localhost:8270/files/part.glb", ["http://localhost:8270/v1", ""]));
+        for bad in ["https://example.com/part.glb", "http://api.fleetyards.net/part.glb", "https://api.fleetyards.net.example.com/x", "https://api.fleetyards.net@example.com/x", "https://x.fleetyards.net/x", "https://api.fleetyards.net:8443/x", "file:///c:/x", "x", ""] {
+            assert!(!own_file(bad, servers), "{bad}");
         }
     }
 

@@ -338,6 +338,9 @@ pub struct Shape {
     /// A component's cells, or the SCU of a storage container.
     cells: Value,
     volume: Value,
+    /// Where its model is, and that of what it is hauled in.
+    model: Value,
+    frame: Value,
 }
 
 #[derive(Serialize)]
@@ -372,9 +375,44 @@ pub async fn cargo_shapes(commodities: Vec<String>, things: Vec<String>) -> Resu
             _ => return Err("unknown goods".into()),
         };
         let mut found = public(&path, &[]).await.map_err(Problem::text)?;
-        shapes.insert(thing, Shape { name: found["name"].take(), cells: found["gridCells"].take(), volume: found["volume"].take() });
+        let shape = Shape {
+            name: found["name"].take(),
+            cells: found["gridCells"].take(),
+            volume: found["volume"].take(),
+            model: found["media"]["holoTextured"]["url"].take(),
+            frame: found["gridFrame"]["url"].take(),
+        };
+        shapes.insert(thing, shape);
     }
     Ok(Shapes { sizes, things: shapes })
+}
+
+/// A cargo container as it looks in the game.
+#[derive(Serialize, Deserialize)]
+pub struct Container {
+    key: String,
+    /// In SCU; there are boxes smaller than one.
+    size: f64,
+    /// The one drawn when nobody knows what is in it.
+    default: bool,
+    /// The slugs of what is hauled in it.
+    commodities: Vec<String>,
+    #[serde(rename(deserialize = "holoTextured"), deserialize_with = "address")]
+    model: String,
+}
+
+fn address<'de, D: serde::Deserializer<'de>>(de: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    struct File {
+        url: String,
+    }
+    File::deserialize(de).map(|f| f.url)
+}
+
+#[tauri::command]
+pub async fn cargo_containers() -> Result<Vec<Container>, String> {
+    let list = public("cargo-containers", &[]).await.map_err(Problem::text)?;
+    serde_json::from_value(list).map_err(|e| e.to_string())
 }
 
 #[derive(Deserialize, Serialize)]
@@ -594,6 +632,15 @@ mod tests {
         assert_eq!(refusal(body).as_deref(), Some("Quantity exceeds the stock"));
         assert_eq!(refusal(r#"{"message":"Invalid"}"#).as_deref(), Some("Invalid"));
         assert_eq!(refusal("<html>"), None);
+    }
+
+    #[test]
+    fn a_container_with_its_model() {
+        let c: Container = serde_json::from_value(json!({
+            "key": "crate_8scu", "name": "Crate", "size": 8.0, "default": true, "commodities": ["gold"], "holoTextured": { "url": "https://example.net/c.glb", "size": 1 }
+        }))
+        .unwrap();
+        assert_eq!(serde_json::to_value(c).unwrap(), json!({ "key": "crate_8scu", "size": 8.0, "default": true, "commodities": ["gold"], "model": "https://example.net/c.glb" }));
     }
 
     #[test]

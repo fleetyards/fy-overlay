@@ -28,11 +28,7 @@ import {
   type Object3D,
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import dracoJs from "three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url";
-import dracoWasm from "three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url";
-import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { gltf } from "./gltf";
 import type { Mount } from "./loadoutHolo";
 import { BUILD_SECONDS, buildUp, type BuildUp } from "./materialize";
 import { pinchZoom } from "./pinch";
@@ -40,15 +36,12 @@ import { pinchZoom } from "./pinch";
 // ---- The files ------------------------------------------------------------------
 /** Kept while the Ship page is open: the same part sits in many slots, and in the next loadout too. */
 const models = new Map<string, Promise<Group>>();
-let loader: GLTFLoader | null = null;
 
 function load(url: string): Promise<Group> {
   const known = models.get(url);
   if (known) return known;
-  loader ??= new GLTFLoader().setDRACOLoader(new DRACOLoader().setWorkerLimit(2).setDecoderPath({ js: dracoJs, wasm: dracoWasm })).setMeshoptDecoder(MeshoptDecoder);
-  const reader = loader;
   const found = invoke<ArrayBuffer>("holo_part", { url })
-    .then((bytes) => reader.parseAsync(bytes, ""))
+    .then((bytes) => gltf().parseAsync(bytes, ""))
     .then((g) => g.scene);
   models.set(url, found);
   // Asked for again, it may work.
