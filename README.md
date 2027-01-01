@@ -7,7 +7,7 @@ Connects Star Citizen to your [Fleetyards](https://fleetyards.net) hangar and yo
 - **Vitals HUD:** the same for yourself, on top of the game.
 - **Beacons:** call your squad, fleets and friends for help, with a reward if you like, and answer theirs.
 - **Markers:** save a place in game or where you left your ship, find your way back to it, and share it with your squad, friends and fleets or with a code.
-- **Map:** Stanton, Pyro and Nyx in 3D, with you, your squad, open beacons and your markers on it.
+- **Map:** Stanton, Pyro and Nyx in 3D, with you, your squad, open beacons and your markers on it, and quantum routes for your ship.
 - **Quick search:** look up items and ships in game, and compare two side by side.
 
 ![The squad page](docs/images/squad.png)
@@ -313,23 +313,28 @@ Without an account, your markers stay on your computer and only need the [game c
 
 ## Map (preview)
 
-A page with the planets, moons, stations and outposts of Stanton, Pyro and Nyx. Like the dashboard, it can move to a window of its own
-for a second screen. Drag to turn it, scroll to zoom, double-click a place to go there, or search for it by name.
+The star map of [fleetyards.net](https://fleetyards.net/locations/starmap/) as a page of the overlay, with what the game says on top of it. Like the dashboard, it can move to
+a window of its own for a second screen. Drag to turn it, scroll or double-click to zoom in, click a planet or place to go there, or pick it from the list.
+**Escape** steps back out, up to all systems and the jump points between them.
 
 - **You:** the place the game says you are at, and your quantum jump with its destination. **Follow me** keeps the map on you.
 - **Your squad:** members who share their location.
 - **Beacons:** open ones that name their place. You can answer them here too.
-- **Your markers,** and those shared with you: one you are guided to has a line to it.
+- **Your markers,** and those shared with you: one you are guided to has a line to it. You can share yours from here.
+- **Your ships, friends and fleet mates:** where Fleetyards knows them to be, with a [connected account](#game-sync-preview).
+
+Under **Route**, pick a ship, a start and a destination, in another system too. The map shows the jumps with their distance, time and fuel, and where
+to refuel on the way; **Fly the route** plays them. It takes the ship's standard quantum drive, or the one in a loadout of a ship in your hangar.
 
 The game names the place you are at, but not your exact position, so a pin stands at that place. In open space the game only names the
-system, and the map can't show you there. During a jump your position is estimated from the distance left. A marker on a planet or moon stands at the
-place it was saved near, with a dashed outline, because the ground turns; the HUD still guides you to the exact spot.
+system, and the map can't show you there. During a jump your position is estimated from the distance left. A marker on a planet or moon counts
+at the place it was saved near, because the ground turns; the HUD still guides you to the exact spot.
 
-The places come from Fleetyards and need no account. They are kept on your computer, so the map also opens offline after the first time.
+The places come from Fleetyards and need no account. They are kept on your computer, so the map also opens offline after the first time, then without the pictures of the planets.
 
 ![The map of Stanton with the player, a squad member and a marker](docs/images/map.png)
 
-![The map of Nyx with an open beacon, the squad and the player on Nyx I](docs/images/map-beacons.png)
+![A route from Orison to Levski in Nyx, through the jump point](docs/images/map-route.png)
 
 ![The map close to the moon Daymar, with its outposts](docs/images/map-moon.png)
 
@@ -454,6 +459,17 @@ What differs between the two is in `hotkey/`, `startup/` and `telemetry/` (`wind
 in `linux.rs`, all in `src-tauri/src`.
 
 `FY_OVERLAY_DATA` overrides the data source: an https base URL, or a local folder in the export layout. The format is in [issue #1](https://github.com/fleetyards/fy-overlay/issues/1).
+
+### Shared with the web app
+
+The map is the web app's: `src/web` holds its files unchanged, listed in `web-shared.json`, and `src/web-adapters` what they
+import that is different here. Change them in [the web app](https://github.com/fleetyards/fleetyards), never here.
+
+```
+pnpm web-shared             # has the web app changed since?
+pnpm web-shared --update    # take its files; lists adapted ones to look through
+pnpm web-shared --seen      # those are done
+```
 
 ### Releasing
 

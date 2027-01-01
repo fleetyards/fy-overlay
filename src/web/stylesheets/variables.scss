@@ -1,0 +1,158 @@
+@use "sass:color";
+
+$background: #000;
+
+$text-color: #c8c8c8;
+$primary: #428bca;
+$success: #5cb85c;
+$danger: #dc3545;
+$warning: #fa6800;
+
+$gray-lighter: #999;
+$gray-light: #7a8288;
+$gray: #52575c;
+$gray-dark: #3a3f44;
+$gray-darker: #272b30;
+// --color-control-press, i.e. the fill of a recessed slot: a hardpoint mount,
+// a stat tile, a bar track. Was #222, the one neutral grey in a blue-tinted
+// ladder, which read a shade warm beside every surface it sat in.
+$gray-black: #1a1d21;
+// The lift a recessed slot answers the cursor with. Small on purpose: a slot is
+// a surface you read, not a control you press, so it acknowledges the pointer
+// without promoting itself to $gray-darker and reading as a raised control.
+$gray-black-hover: #1e2226;
+
+$gold: #d4af37;
+$cyan: #38bec9;
+
+$input-bg: $gray-dark;
+$input-border: $gray-darker;
+$input-color: $text-color;
+$input-placerholder: #757575;
+
+$tablet-breakpoint: 768px;
+$desktop-breakpoint: 992px;
+$large-desktop-breakpoint: 1800px;
+
+$tap-target-min: 32px;
+
+// What a modal's phone sheet leaves above itself, so the page behind still
+// shows that the sheet is a layer over it.
+$modal-sheet-gap: 24px;
+
+// The space between the rows of a list: records, catalogue rows,
+// notifications. Every row is a framed card, so on a phone the gap read as a
+// column of separate boxes rather than one list, and it halves there.
+$list-row-gap: 8px;
+$list-row-gap-phone: 4px;
+
+@mixin list-row-gap {
+  gap: $list-row-gap;
+
+  @media (max-width: 576px) {
+    gap: $list-row-gap-phone;
+  }
+}
+
+// Grows a small control's hit area to the minimum on a touch screen without
+// changing how it looks. The control must not use its own `::after`.
+@mixin touch-tap-target($min: $tap-target-min) {
+  @media (pointer: coarse) {
+    position: relative;
+
+    &::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, #{$min});
+      height: max(100%, #{$min});
+      transform: translate(-50%, -50%);
+    }
+  }
+}
+
+// Where the notification center splits into a list and a reading pane. Below
+// it the two panes would each be too narrow to read, so one shows at a time.
+$notifications-two-pane-breakpoint: 1200px;
+
+$border-radius-base: 4px;
+
+$panel-bg: rgba($gray-darker, 0.9);
+$panel-outer-border: color.adjust(#555, $lightness: 10%);
+$panel-inner-border: rgba(#c8c8c8, 0.9);
+$panel-border-width: 2px;
+$panel-border-radius: 10px;
+$panel-content-border-radius: 6px;
+$panelOuterBorderRadius: 24px;
+$panelInnerBorderRadius: 20px;
+/*
+ * Content that meets a panel's frame from the inside, so it is the panel's radius
+ * less its 2px border - not the same 16px. At 16 the corner of a background
+ * image is 2px rounder than the border it sits in, and the two curves visibly
+ * fail to share a centre. Every use of this is that same case.
+ */
+$panelContentBorderRadius: var(--radius-surface-inner, 14px);
+
+$navigation-mobile-height: 60px;
+$navigation-mobile-bottom-offset: 20px;
+
+$transition-base-speed: 0.5s;
+
+$grid-breakpoints: (
+  xs: 0,
+  sm: 576px,
+  md: 992px,
+  lg: 1500px,
+  xl: 2100px,
+  xxl: 2800px,
+  3xl: 3200px,
+);
+
+$grid-gutter-width: 30px;
+
+$content-max-width: 3840px;
+
+$container-max-widths: (
+  xs: 100%,
+  sm: 100%,
+  md: 95%,
+  lg: 95%,
+  xl: 95%,
+  xxl: 95%,
+  3xl: 95%,
+);
+
+$font-size-base: 1rem;
+$h1-large-font-size: $font-size-base * 2.5;
+$h1-font-size: $font-size-base * 2.15;
+$h2-font-size: $font-size-base * 1.7;
+$h3-font-size: $font-size-base * 1.25;
+$h4-font-size: $font-size-base;
+$h5-font-size: $font-size-base * 0.85;
+$h6-font-size: $font-size-base * 0.85;
+
+$body-bg: $background;
+$body-color: $text-color;
+
+$progress-bg: #1c1e22;
+
+// A panel that opens inside a modal's body but has no room there, covering the
+// modal's phone sheet instead. The open dialog keeps a `transform`, which makes
+// it the containing block of a fixed box, so this fills the dialog rather than
+// the screen. It starts below the gap and the safe area the sheet keeps clear.
+@mixin modal-sheet {
+  @media (max-width: $tablet-breakpoint) {
+    position: fixed;
+    top: calc(#{$modal-sheet-gap} + env(safe-area-inset-top));
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    max-height: none;
+    background: $gray-darker;
+    border: 0;
+    border-radius: $panel-border-radius $panel-border-radius 0 0;
+    box-shadow: none;
+  }
+}

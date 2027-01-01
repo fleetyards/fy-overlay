@@ -1,0 +1,145 @@
+{
+  "en": {
+    "starmap": {
+      "systems": "Systems",
+      "level": "Starmap level",
+      "loading": "Loading the starmap…",
+      "unavailable": "The starmap could not be loaded.",
+      "notFound": "This place is not on the starmap.",
+      "empty": "The game files place nothing in this system yet.",
+      "footnote": "The game files place no system relative to another, so this level only shows how the jump tunnels join them.",
+      "parent": "In",
+      "radius": "Radius",
+      "openLocation": "Location page",
+      "openSystem": "Open %{name}",
+      "distanceFrom": "From %{name}",
+      "search": "Find a place",
+      "noMatches": "Nothing here goes by that name.",
+      "reframe": "Recentre",
+      "people": {
+        "toggle": "Friends and fleet mates",
+        "count": {
+          "one": "%{count} friend or fleet mate",
+          "other": "%{count} friends and fleet mates"
+        },
+        "title": "Friends & fleet here"
+      },
+      "members": {
+        "toggle": "Fleet members",
+        "count": {
+          "one": "%{count} fleet member",
+          "other": "%{count} fleet members"
+        },
+        "title": "Fleet members here"
+      },
+      "hangar": {
+        "toggle": "Your ships",
+        "ships": {
+          "one": "%{count} of your ships",
+          "other": "%{count} of your ships"
+        },
+        "lastSeen": "Where your last flight ended",
+        "title": "Your ships here",
+        "lastSeenHere": "Your last flight ended here",
+        "synced": "Set by the game sync"
+      },
+      "markers": {
+        "toggle": "Your markers and those shared with you",
+        "count": {
+          "one": "%{count} marker",
+          "other": "%{count} markers"
+        },
+        "title": "Markers here",
+        "sharedBy": "from %{name}",
+        "shared": "Shared with others",
+        "sharing": {
+          "title": "Who sees it",
+          "open": "Choose who sees %{name}",
+          "hint": "They see its exact position, name and note, and your later changes.",
+          "squad": "My squad",
+          "noSquad": "You are in no squad.",
+          "friends": "My friends (%{count})",
+          "saved": "Saved who sees %{name}.",
+          "failed": "That could not be saved. Try again."
+        }
+      },
+      "route": {
+        "ship": "Ship",
+        "drive": "Quantum drive",
+        "stockDrive": "Stock drive",
+        "from": "From",
+        "to": "To",
+        "swap": "Swap start and destination",
+        "useFocused": "Use %{name}",
+        "pickShip": "Pick a ship to plan a route with its quantum drive.",
+        "loading": "Loading the ship and the systems…",
+        "noDrive": "This ship has no quantum drive.",
+        "pickEnds": "Pick where the route starts and ends.",
+        "noRoute": "No chain of quantum jumps connects these places.",
+        "distance": "Distance",
+        "time": "Time",
+        "fuel": "Fuel",
+        "scu": "%{value} SCU",
+        "exceedsTank": "No chain of jumps gets there on one tank, even refuelling where vehicle services are: the route burns %{needed} of quantum fuel and the tank holds %{tank}.",
+        "fly": "Fly the route",
+        "stopFlight": "Stop",
+        "tunnel": "Jump tunnel",
+        "refuel": "Refuel at %{name}",
+        "missingLoadout": "That loadout is not one of yours, so the route uses the ship's stock drive.",
+        "loadoutsFailed": "Your loadouts could not be loaded, so the route uses the ship's stock drive.",
+        "note": "Times include each jump's spool-up and the cooldown between jumps, not refuelling. Every jump goes around the stars, planets and moons in its way, and the tank is refilled where vehicle services are when it would not last."
+      },
+      "panel": {
+        "show": "Show the place list",
+        "hide": "Hide the place list",
+        "tabs": "Panel sections",
+        "places": "Places",
+        "route": "Route"
+      },
+      "units": {
+        "gm": "%{value} Gm",
+        "mm": "%{value} Mm",
+        "km": "%{value} km"
+      },
+      "bodies": "Bodies",
+      "moons": "Moons",
+      "places": "Places",
+      "view": "View",
+      "labels": "Names",
+      "orbits": "Orbits",
+      "zoom": "Zoom",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "armistice": {
+        "title": "Armistice zone",
+        "text": "Weapons are locked around %{name}."
+      },
+      "group": {
+        "title": {
+          "one": "%{count} more place here",
+          "other": "%{count} more places here"
+        },
+        "more": "and %{count} more",
+        "hint": "Click to zoom in until they stand apart."
+      },
+      "groups": {
+        "system": "Systems",
+        "star": "Stars",
+        "planet": "Planets",
+        "moon": "Moons",
+        "city": "Cities",
+        "spaceport": "Spaceports",
+        "station": "Stations",
+        "outpost": "Outposts",
+        "clinic": "Clinics",
+        "district": "Districts",
+        "asteroid": "Asteroids",
+        "anomaly": "Anomalies",
+        "jump_point": "Jump points",
+        "point_of_interest": "Points of interest",
+        "nav_point": "Nav points",
+        "other": "Other"
+      }
+    }
+  }
+}
