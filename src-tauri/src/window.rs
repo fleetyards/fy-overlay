@@ -44,7 +44,11 @@ fn open_now(app: &AppHandle, page: Option<&str>) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     place::restore(&w);
     w.show().map_err(|e| e.to_string())?;
-    w.set_focus().map_err(|e| e.to_string())
+    let focused = w.set_focus().map_err(|e| e.to_string());
+    // Windows may leave the game in front.
+    #[cfg(windows)]
+    crate::focus::refresh(app);
+    focused
 }
 
 pub fn open(app: &AppHandle, page: Option<&'static str>) {
@@ -75,6 +79,8 @@ pub struct Settings {
     hud_squad: bool,
     hud_squad_scale: f64,
     dashboard_with_game: bool,
+    /// Only on Windows, see [`crate::focus`].
+    game_keeps_focus: bool,
 }
 
 fn settings(app: &AppHandle) -> Settings {
@@ -89,6 +95,10 @@ fn settings(app: &AppHandle) -> Settings {
         hud_squad: vitals::squad_shown(),
         hud_squad_scale: vitals::scale(vitals::Part::Squad),
         dashboard_with_game: dashboard::opens_with_game(),
+        #[cfg(windows)]
+        game_keeps_focus: crate::focus::game_keeps(),
+        #[cfg(not(windows))]
+        game_keeps_focus: false,
     }
 }
 
@@ -141,6 +151,13 @@ pub fn app_set_hud_squad(app: AppHandle, on: bool) -> Settings {
 #[tauri::command(async)]
 pub fn app_set_dashboard_with_game(app: AppHandle, on: bool) -> Result<Settings, String> {
     dashboard::set_opens_with_game(&app, on)?;
+    Ok(settings(&app))
+}
+
+#[cfg(windows)]
+#[tauri::command(async)]
+pub fn app_set_game_keeps_focus(app: AppHandle, on: bool) -> Result<Settings, String> {
+    crate::focus::set_game_keeps(&app, on)?;
     Ok(settings(&app))
 }
 

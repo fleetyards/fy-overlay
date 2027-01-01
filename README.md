@@ -206,6 +206,8 @@ In a wide window, **Squad**, **Beacons**, **Markers**, **KOS** and **Targets** u
 
 ![The KOS tab on a Xeneon Edge](docs/images/edge-kos.png)
 
+On Windows, the game keeps the keyboard while you tap or click in the main window, the dashboard or the map, so you can keep flying. Only a text field, a list or the recording of a hotkey takes it, and gives it back after Enter, Esc, your choice or a tap elsewhere. Switch this off in the settings under **Game connection** with **Taps leave the keyboard to the game**. On Linux, a tap takes the keyboard as usual.
+
 ![The Dash tab on a Xeneon Edge](docs/images/edge.png)
 
 ![A quantum jump on a Xeneon Edge](docs/images/edge-jump.png)

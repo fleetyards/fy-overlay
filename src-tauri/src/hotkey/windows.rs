@@ -83,7 +83,7 @@ fn exe_name(pid: u32) -> Option<String> {
     (ok != 0).then(|| path.rsplit('\\').next().unwrap_or_default().to_string())
 }
 
-fn is_game(hwnd: HWND) -> bool {
+pub fn is_game(hwnd: HWND) -> bool {
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
     exe_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("StarCitizen.exe"))
@@ -210,7 +210,7 @@ pub fn take_focus(window: &WebviewWindow) {
 
 /// Windows refuses SetForegroundWindow from a background process, so join the
 /// foreground window's input queue for the call, as its thread is the one with focus.
-fn focus(hwnd: HWND) {
+pub fn focus(hwnd: HWND) {
     unsafe {
         let fg = GetForegroundWindow();
         if fg == hwnd {

@@ -6,6 +6,8 @@ mod contracts;
 mod dashboard;
 mod data;
 mod enemies;
+#[cfg(windows)]
+mod focus;
 mod hangar;
 mod holo;
 mod hotkey;
@@ -274,6 +276,12 @@ pub fn run() {
             window::app_set_hud_place,
             window::app_set_hud_squad,
             window::app_set_dashboard_with_game,
+            #[cfg(windows)]
+            window::app_set_game_keeps_focus,
+            #[cfg(windows)]
+            focus::focus_take,
+            #[cfg(windows)]
+            focus::focus_give,
             window::app_quit,
             place::app_to_screen,
             window::app_transparent,
@@ -302,6 +310,8 @@ pub fn run() {
             linux::watch_transparent(app.handle());
             only.listen(app.handle());
             theme::start(app.handle());
+            #[cfg(windows)]
+            focus::start(app.handle());
             // FY_OVERLAY_DASHBOARD=1 opens the telemetry inspector at start.
             let inspect = std::env::var("FY_OVERLAY_DASHBOARD").is_ok_and(|v| v == "1");
             if inspect || !startup::quiet() {
