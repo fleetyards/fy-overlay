@@ -471,6 +471,8 @@ pnpm web-shared --update    # take its files; lists adapted ones to look through
 pnpm web-shared --seen      # those are done
 ```
 
+CI fails if a file in `src/web` was edited here. The **Web app drift** workflow compares with the web app every day and fails when it has changed.
+
 ### Releasing
 
 [release-please](https://github.com/googleapis/release-please) keeps a release pull
