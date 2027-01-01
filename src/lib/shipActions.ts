@@ -10,10 +10,10 @@ const assist = (on: string, off: string, name: string) => ({ On: to(off, `Switch
 
 /** The tiles of the Ship panel, as its options list them. The player picks and orders them. */
 export const TILES = [
-  "Gear", "Doors", "Door lock", "Unlock ports", "Lock ports", "Lights", "Night vision", "VTOL", "Wings", "Mode",
+  "Gear", "Doors", "Door lock", "Unlock ports", "Lock ports", "ATC", "Loading area", "Lights", "Night vision", "VTOL", "Wings", "Mode",
   "Coupled", "G-safe", "Cruise", "Limiter", "Gravity", "Wind", "Proximity", "Stability",
 ] as const satisfies readonly TileName[];
-export const DEFAULT_TILES: readonly TileName[] = ["Gear", "Doors", "Unlock ports", "Lights", "VTOL", "Coupled", "G-safe", "Cruise", "Limiter"];
+export const DEFAULT_TILES: readonly TileName[] = ["Gear", "Doors", "Unlock ports", "ATC", "Lights", "VTOL", "Coupled", "G-safe", "Cruise", "Limiter"];
 
 /** What a tap on a tile does, by what the tile says. The game has no action for cruise. */
 const ACTIONS: Partial<Record<TileName, Record<string, ShipAction>>> = {
@@ -24,6 +24,9 @@ const ACTIONS: Partial<Record<TileName, Record<string, ShipAction>>> = {
   // The game doesn't tell whether the ports are locked, so each way has its own button and no state.
   "Unlock ports": { "": to("v_unlock_all_ports", "Unlock all ports") },
   "Lock ports": { "": to("v_lock_all_ports", "Lock all ports") },
+  // One request for both, as on the game's own key: ATC knows whether the ship is docked.
+  ATC: { "": to("v_atc_request", "Ask ATC to land or take off") },
+  "Loading area": { "": to("v_atc_loading_area_request", "Ask ATC for a loading area") },
   Lights: assist("v_lights_on", "v_lights_off", "the lights"),
   VTOL: assist("v_vtol_on", "v_vtol_off", "VTOL"),
   "Night vision": assist("v_light_amplification_on", "v_light_amplification_off", "night vision"),

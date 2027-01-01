@@ -48,7 +48,7 @@ export type View = (typeof VIEWS)[number]["view"];
 export const PANELS = [
   { id: "flight", title: "Flight", x: 4, items: ["Heading", "Speed", "Height", "Vertical", "G-force", "Boost"], empty: SHIP },
   { id: "lights", title: "Warnings", x: 8, items: [], empty: GAME },
-  { id: "holo", title: "Hologram", x: 0, items: ["Shield ring", "Hull and shields"], empty: PICTURE },
+  { id: "holo", title: "Hologram", x: 0, items: ["Shield ring", "Hull and shields", "Follow the flight"], empty: PICTURE },
   { id: "body", title: "Body", x: 0, items: [], empty: "Shows up while you're out of a ship." },
   { id: "ship", title: "Ship", x: 0, items: ["Hull", "Shields", "Shield sides"], empty: SHIP },
   { id: "power", title: "Power", x: 0, items: [], empty: SHIP },

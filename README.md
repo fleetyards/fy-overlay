@@ -123,7 +123,7 @@ The first tab of the overlay's window, laid out like a cockpit: flight instrumen
 weapons, your vitals, location and contract, and how the game runs. The arrow button moves it to a window of its own for a second screen, where the pin
 keeps it on top; **Bring it back here** on the page, or closing that window, moves it back. It reads the same telemetry as the HUD, needs no Fleetyards account except for the fleet contracts and the names of your ships, and nothing on it is uploaded; for a contract you accept, it looks up on Fleetyards what it can bring, without your account. Move, size and hide its
 panels, and choose what each one shows, with the sliders button. While you do, the panels are filled with example data and stand where they do in game, so you can
-arrange them without it running. Switch between **In a ship**, **Route set** and **On foot** to see them all: they share one layout. A panel that
+arrange them without it running. Switch between **In a ship**, **Route set**, **Quantum jump** and **On foot** to see them all: they share one layout. A panel that
 has something to show in both can be kept to one of them in its options.
 
 The flight instruments, the hologram, the warnings and your body stand without a frame, as they show what they are. The square button on them gives them one while you customize.
@@ -137,9 +137,11 @@ there is neither. The game tells no pitch or roll, so there is no artificial hor
 ![The compass with a Carrack from above](docs/images/compass-ship.png)
 
 **Warnings** is the annunciator panel from the ships: ten lamps in two rows, each always in its place. Outlined in the look's colour is normal, filled orange a caution, filled red a warning, grey off. What can't wait blinks: a hit, or on foot health at 30 % or less. Shields that are down and weapons that are offline don't. Nothing blinks if Windows' animation effects are off. A missile or a hit
-also takes the place of the ship's name beside the tabs. In the **Hologram**, the ship is orange or red when its hull is low. So is each part of the ring around it when the shields are at 30 % or 5 %, and the bubble with all of them; shields that are off are grey. **Ship** shows what is out or switched on: gear, doors, lights, VTOL and the flight assists. Its tiles are buttons: tap one to raise the gear, close the doors or switch the lights. For that, switch on **Game Telemetry Actions** in the game's options, under
-**Comms, FOIP, VR & Head Tracking**; it is off by default. The game does it itself, without any of your keys. A tile pulses until the ship has followed, and the panel says why if the game refuses. Locked doors take two taps, and **Cruise** only shows, as the game offers no action for it. **Unlock ports** opens the locks of all ports; the game doesn't tell whether they are locked, so the button only says that it was sent. Pick the buttons and their order in the panel's options while you customize: there are also door lock, lock ports, night vision, wings, SCM or navigation mode, and the gravity, wind, proximity and stability assists.
-**Fuel** makes way for **Quantum travel** while a route is set, which has the fuel too.
+also takes the place of the ship's name beside the tabs. In the **Hologram**, the ship turns with your heading: north is away from you, or up in the top view. The game tells no pitch or roll, so how far the nose points up or down is estimated from speed and climb: right when you fly forward, not when you slide sideways or lift straight up, and left out at low speed. **Follow the flight** in its options switches both off, and the views of one side only tilt. In a quantum jump you see the ship from above and behind. Drag it to look around: it holds still until a few seconds after you let go, then turns back. The ship is orange or red when its hull is low. So is each part of the ring around it when the shields are at 30 % or 5 %, and the bubble with all of them; shields that are off are grey. **Ship** shows what is out or switched on: gear, doors, lights, VTOL and the flight assists. Its tiles are buttons: tap one to raise the gear, close the doors or switch the lights. For that, switch on **Game Telemetry Actions** in the game's options, under
+**Comms, FOIP, VR & Head Tracking**; it is off by default. The game does it itself, without any of your keys. A tile pulses until the ship has followed, and the panel says why if the game refuses. Locked doors take two taps, and **Cruise** only shows, as the game offers no action for it. **Unlock ports** opens the locks of all ports; the game doesn't tell whether they are locked, so the button only says that it was sent. **ATC** asks for permission to land, or to take off when you are docked or on a pad, like the game's own key; the answer comes in the game. Pick the buttons and their order in the panel's options while you customize: there are also door lock, lock ports, a loading area from ATC, night vision, wings, SCM or navigation mode, and the gravity, wind, proximity and stability assists.
+**Fuel** makes way for **Quantum travel** while a route is set, which has the fuel too. During the jump, stars rush along the ship in the **Hologram**, from nose to tail, with the destination, the time left and the way covered under it; no panel moves for it.
+
+![A quantum jump on the dashboard](docs/images/dashboard-jump.png)
 
 ![Customizing the dashboard with example data in a ship](docs/images/dashboard-customize.png)
 
@@ -189,7 +191,7 @@ game; if the overlay's window is already open on that screen, it shows its Dash 
 Xeneon Edge (2560×720), wide or tall, and fill it if it's connected. With an Edge connected, the dashboard
 offers this by itself until you answer or arrange it yourself. On an Edge, a layout you never changed becomes the one for that screen, and **Reset** goes back to it. Wide, the hologram or the
 body stands on the left at the screen's full height, with the flight instruments next to it; tall, the instruments are on top
-with the rest in two columns under them. Both use **Fit to screen**. If you used one of them, or the usual layout, without moving anything, it becomes the new one by itself; one you arranged keeps its places and gets the **Flight** and **Warnings** panels added. The holograms hold still until dragged; **Turn by
+with the rest in two columns under them. Both use **Fit to screen**. If you used one of them, or the usual layout, without moving anything, it becomes the new one by itself; one you arranged keeps its places and gets the **Flight** and **Warnings** panels added. The body, and a ship that doesn't follow the flight, hold still until dragged; **Turn by
 itself** in their options makes them turn. On a touch screen, two fingers zoom them, and the map too.
 
 On an Edge, the tabs, buttons and other things to tap are larger in every tab, to fit a finger.
@@ -205,6 +207,8 @@ In a wide window, **Squad**, **Beacons**, **Markers**, **KOS** and **Targets** u
 ![The KOS tab on a Xeneon Edge](docs/images/edge-kos.png)
 
 ![The Dash tab on a Xeneon Edge](docs/images/edge.png)
+
+![A quantum jump on a Xeneon Edge](docs/images/edge-jump.png)
 
 ![Under fire, close to the ground](docs/images/edge-fight.png)
 

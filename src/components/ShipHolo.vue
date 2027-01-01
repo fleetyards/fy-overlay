@@ -25,6 +25,7 @@ import {
   Scene,
   ShaderMaterial,
   SphereGeometry,
+  Spherical,
   Vector3,
   WebGLRenderer,
   type BufferGeometry,
@@ -32,6 +33,7 @@ import {
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { BUILD_SECONDS, buildUp, type BuildUp } from "../lib/materialize";
 import { pinchZoom } from "../lib/pinch";
+import { starRush } from "../lib/rush";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import dracoJs from "three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url";
@@ -40,7 +42,7 @@ import type { View } from "../lib/board";
 import { shieldLevel, type Level } from "../lib/ship";
 import { paint } from "../lib/theme";
 
-const props = defineProps<{ slug: string; name: string; image: string | null; landed: boolean; hull: Level; shields: number | null; hit: boolean; view: View | null; spin?: boolean }>();
+const props = defineProps<{ slug: string; name: string; image: string | null; landed: boolean; hull: Level; shields: number | null; hit: boolean; view: View | null; spin?: boolean; /** Where the nose points, in degrees from north; null: it stays as the view shows it. */ heading?: number | null; /** How far the nose points up, in degrees. */ climb?: number; /** Seen from above and behind, as in a quantum jump. */ chase?: boolean }>();
 
 const FRAME_MS = 1000 / 30;
 /** Colours and glows this close to where they are going have got there. */
@@ -64,6 +66,14 @@ const FROM: Record<View, [number, number, number]> = {
   rear: [0, 0, 1],
 };
 const DISTANCE = 3.27;
+/** After the player turned it by hand, the ship holds still this long. */
+const PAUSE_MS = 8000;
+/** Above and behind: the nose points away, to where the ship is going. */
+const CHASE: [number, number, number] = [0, 1.35, 2.2];
+/** How far up the ship stands then, as a share of the height: the jump's text is under it. */
+const CHASE_LIFT = 0.13;
+/** From above, in front and to its right, so the nose points to the bottom right. */
+const DEFAULT_FROM: [number, number, number] = [1.9, 1.5, -2.2];
 
 const canvas = useTemplateRef<HTMLCanvasElement>("canvas");
 const state = ref<"loading" | "ready" | "failed">("loading");
@@ -84,12 +94,46 @@ function start(el: HTMLCanvasElement) {
   controls.enableDamping = true;
   controls.autoRotateSpeed = 1.2;
 
+  const stand = () => new Vector3(...(props.chase ? CHASE : props.view ? FROM[props.view] : DEFAULT_FROM)).setLength(DISTANCE);
   const look = () => {
-    // By default from above, in front and to its right, so the nose points to the bottom right.
-    camera.position.fromArray(props.view ? FROM[props.view] : [1.9, 1.5, -2.2]).setLength(DISTANCE);
+    gliding = false;
+    camera.position.copy(stand());
     controls.update();
   };
+  /** The camera is on its way to where it stands now, around the ship. */
+  let gliding = false;
+  const spot = new Spherical();
+  const goal = new Spherical();
+  const glide = (ease: number) => {
+    spot.setFromVector3(camera.position);
+    goal.setFromVector3(stand());
+    const around = Math.atan2(Math.sin(goal.theta - spot.theta), Math.cos(goal.theta - spot.theta));
+    gliding = !still.matches && Math.max(Math.abs(around), Math.abs(goal.phi - spot.phi)) > NEAR;
+    const share = gliding ? ease : 1;
+    // As near as the player zoomed.
+    spot.set(spot.radius, spot.phi + (goal.phi - spot.phi) * share, spot.theta + around * share);
+    camera.position.setFromSpherical(spot);
+  };
   look();
+  /** In the player's hand, or just let go: nothing else turns it. */
+  let paused = false;
+  let resume: ReturnType<typeof setTimeout> | undefined;
+  const take = () => {
+    clearTimeout(resume);
+    paused = true;
+    gliding = false;
+  };
+  const letGo = () => {
+    clearTimeout(resume);
+    resume = setTimeout(() => {
+      paused = false;
+      // What follows the flight only tells the way from its own place.
+      gliding = props.chase || (props.heading != null && !props.spin);
+      draw();
+    }, PAUSE_MS);
+  };
+  controls.addEventListener("start", take);
+  controls.addEventListener("end", letGo);
   const unpinch = pinchZoom(controls, el);
   const unwatchView = watch(() => props.view, look);
 
@@ -114,7 +158,21 @@ function start(el: HTMLCanvasElement) {
   const shield = new Mesh(new SphereGeometry(1, 48, 32), bubble);
   shield.renderOrder = 3;
   shield.visible = false;
-  scene.add(shield);
+  const stars = starRush();
+  // After the hull's depth, so the ship hides those behind it.
+  stars.lines.renderOrder = 0.5;
+  stars.lines.visible = false;
+  let rushing = 0;
+  /** The ship with its shields and the stars, turned to the heading. */
+  const turned = new Group().add(shield, stars.lines);
+  turned.rotation.order = "YXZ";
+  scene.add(turned);
+  /** North is away from where the camera first stands. A view of one side would no longer show it, so those hold still. */
+  const bearing = () => {
+    if (props.heading == null || props.chase || props.spin || (props.view && props.view !== "top")) return 0;
+    const [x, , z] = props.view ? FROM[props.view] : DEFAULT_FROM;
+    return Math.atan2(x, z) - (props.heading * Math.PI) / 180;
+  };
 
   const draco = new DRACOLoader().setWorkerLimit(1);
   draco.setDecoderPath({ js: dracoJs, wasm: dracoWasm });
@@ -132,7 +190,7 @@ function start(el: HTMLCanvasElement) {
 
   function clear() {
     endBuild();
-    if (ship) scene.remove(ship);
+    if (ship) turned.remove(ship);
     for (const g of geometries) g.dispose();
     ship = null;
     geometries = [];
@@ -175,11 +233,13 @@ function start(el: HTMLCanvasElement) {
       model.position.sub(box.getCenter(new Vector3()));
       ship = new Group().add(model);
       ship.scale.setScalar(scale);
-      scene.add(ship);
+      turned.add(ship);
       shield.scale.copy(size).multiplyScalar(scale * 0.72);
       shield.visible = true;
       if (!built.has(props.slug) && !still.matches) {
         since = 0;
+        // The scan runs from nose to tail as the model lies; then the ship turns to its heading.
+        turned.rotation.set(0, 0, 0);
         renderer.localClippingEnabled = true;
         build = buildUp(ship, meshes, paint.value[props.hull], getComputedStyle(el).colorScheme === "light");
         scene.add(build.root);
@@ -195,6 +255,12 @@ function start(el: HTMLCanvasElement) {
     }
   }
 
+  let lift = props.chase ? CHASE_LIFT : 0;
+  /** Sets the camera up for the canvas as it is now. */
+  const frame = () => {
+    const { clientWidth: w, clientHeight: h } = el.parentElement!;
+    camera.setViewOffset(w, h, 0, lift * h, w, h);
+  };
   const resize = new ResizeObserver(() => {
     const { clientWidth: w, clientHeight: h } = el.parentElement!;
     if (!w || !h) return;
@@ -202,9 +268,9 @@ function start(el: HTMLCanvasElement) {
     camera.aspect = w / h;
     // A narrow panel sees as much of the ship's length as a wide one.
     camera.fov = Math.min(70, camera.aspect < 1.4 ? 32 * (1.4 / camera.aspect) : 32);
-    camera.updateProjectionMatrix();
+    frame();
     // At once: another size empties the canvas.
-    if (ship) renderer.render(scene, camera);
+    if (ship || props.chase) renderer.render(scene, camera);
   });
   resize.observe(el.parentElement!);
 
@@ -233,18 +299,20 @@ function start(el: HTMLCanvasElement) {
   let flash = 0;
   const step = (now: number) => {
     raf = 0;
-    if (!onScreen || !ship) {
+    // A jump has its stars without a model too.
+    if (!onScreen || (!ship && !props.chase)) {
       moving = false;
       return;
     }
     if (now - last < FRAME_MS - 2) return draw();
     const passed = moving ? Math.min(0.1, (now - last) / 1000) : FRAME_MS / 1000;
     last = now;
-    controls.autoRotate = !!props.spin && !still.matches;
+    const ease = 1 - Math.exp(-passed * 5);
+    controls.autoRotate = !!props.spin && !props.chase && !paused && !still.matches;
+    if (gliding) glide(ease);
     // Tells when it moved the camera, and so asks for the next frame.
     controls.update(passed);
-    const ease = 1 - Math.exp(-passed * 5);
-    let more = go(color, target.set(paint.value[props.hull]), ease);
+    let more = go(color, target.set(paint.value[props.hull]), ease) || gliding;
     const low = shieldLevel(props.shields);
     // Weak shields glow less, but still enough to show their colour.
     const shine = props.shields ? Math.max(props.shields * 0.55, low ? 0.35 : 0) : 0;
@@ -269,17 +337,49 @@ function start(el: HTMLCanvasElement) {
       else endBuild();
       more = true;
     }
+    const rush = props.chase ? 1 : 0;
+    rushing = still.matches || Math.abs(rush - rushing) < NEAR ? rush : rushing + (rush - rushing) * ease;
+    stars.lines.visible = rushing > 0;
+    if (rushing) {
+      stars.update(still.matches ? 0 : passed, rushing, paint.value.strong, paint.value.tint);
+      more ||= !still.matches;
+    }
+    const high = props.chase ? CHASE_LIFT : 0;
+    if (lift !== high) {
+      if (Math.abs(high - lift) > NEAR && !still.matches) {
+        lift += (high - lift) * ease;
+        more = true;
+      } else lift = high;
+      frame();
+    }
+    if (!build && !paused) {
+      // The short way round, also past north.
+      const way = bearing() - turned.rotation.y;
+      const left = Math.atan2(Math.sin(way), Math.cos(way));
+      if (Math.abs(left) > NEAR && !still.matches) {
+        turned.rotation.y += left * ease;
+        more = true;
+      } else turned.rotation.y += left;
+      const tilt = (props.chase || props.spin ? 0 : ((props.climb ?? 0) * Math.PI) / 180) - turned.rotation.x;
+      if (Math.abs(tilt) > NEAR && !still.matches) {
+        turned.rotation.x += tilt * ease;
+        more = true;
+      } else turned.rotation.x += tilt;
+    }
     renderer.render(scene, camera);
     if (more) draw();
     moving = !!raf;
   };
   controls.addEventListener("change", draw);
-  // Turning by itself goes on once it is let go.
-  controls.addEventListener("end", draw);
   still.addEventListener("change", draw);
   // The graphics driver may start anew under a game.
   el.addEventListener("webglcontextrestored", draw);
-  const unwatchLooks = watch(() => [props.hull, props.shields, props.hit, props.spin, paint.value], draw);
+  const unwatchLooks = watch(() => [props.hull, props.shields, props.hit, props.spin, props.view, props.heading, props.climb, paint.value], draw);
+
+  const unwatchChase = watch(() => props.chase, () => {
+    gliding = !paused;
+    draw();
+  });
 
   const unwatch = watch(() => [props.slug, props.landed] as const, ([slug], [before]) => {
     // Another ship; landing only swaps the model once the new one is there.
@@ -287,18 +387,24 @@ function start(el: HTMLCanvasElement) {
     show();
   });
   show();
+  if (props.chase) draw();
 
   return () => {
     request++;
     unwatch();
     unwatchView();
     unwatchLooks();
+    unwatchChase();
+    clearTimeout(resume);
+    controls.removeEventListener("start", take);
+    controls.removeEventListener("end", letGo);
     still.removeEventListener("change", draw);
     cancelAnimationFrame(raf);
     resize.disconnect();
     seen.disconnect();
     clear();
     unpinch();
+    stars.dispose();
     controls.removeEventListener("change", draw);
     controls.dispose();
     draco.dispose();
@@ -322,7 +428,7 @@ onUnmounted(() => stop?.());
 
 <template>
   <div class="holo">
-    <canvas v-show="state === 'ready'" ref="canvas" class="holo__canvas" role="img" :aria-label="`Hologram of the ${name}`" />
+    <canvas v-show="state === 'ready' || chase" ref="canvas" class="holo__canvas" role="img" :aria-label="`Hologram of the ${name}`" />
     <img v-if="state === 'failed' && image" :src="image" :alt="name" class="holo__image" />
     <LoadingCubes v-else-if="state === 'loading'">Loading the hologram…</LoadingCubes>
     <p v-else-if="state !== 'ready'" class="holo__note">No hologram of this ship.</p>

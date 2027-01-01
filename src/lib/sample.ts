@@ -8,6 +8,7 @@ import type { Actor, DashboardSnapshot, OutfitPiece, Vehicle } from "./telemetry
 export const SCENES = [
   { id: "ship", title: "In a ship" },
   { id: "route", title: "Route set" },
+  { id: "jump", title: "Quantum jump" },
   { id: "foot", title: "On foot" },
 ] as const;
 export type Scene = (typeof SCENES)[number]["id"];
@@ -19,7 +20,10 @@ const spot = (display_name: string) => ({ id: display_name, display_name });
 const active = { enabled: true, active: true };
 const idle = { enabled: true, active: false };
 
-const vehicle = (className: string, route: boolean): Vehicle => ({
+/** The whole way, as the route shows it. */
+const JUMP = { eta_seconds: 194, remaining_distance_m: 22_460_000_000 };
+
+const vehicle = (className: string, scene: Scene): Vehicle => ({
   name: className,
   class_name: className,
   lights_enabled: true,
@@ -45,10 +49,11 @@ const vehicle = (className: string, route: boolean): Vehicle => ({
   health: 0.96,
   master_mode: { mode: "VEHICLE_MASTER_MODE_NAVIGATION", spooled: true },
   quantum_travel: {
-    state: route ? "QUANTUM_TRAVEL_STATE_ALIGNING" : "QUANTUM_TRAVEL_STATE_IDLE",
+    state: `QUANTUM_TRAVEL_STATE_${scene === "jump" ? "TRAVELING" : scene === "route" ? "ALIGNING" : "IDLE"}`,
     spool_ratio: 1,
-    calibration_ratio: route ? 0.64 : 0,
-    ...(route && { destination: spot("Hurston"), eta_seconds: 194, remaining_distance_m: 22_460_000_000 }),
+    calibration_ratio: scene === "route" ? 0.64 : 0,
+    ...(scene === "route" && { destination: spot("Hurston"), ...JUMP }),
+    ...(scene === "jump" && { destination: spot("Hurston"), eta_seconds: 74, remaining_distance_m: 8_560_000_000 }),
   },
 });
 
@@ -96,11 +101,11 @@ export function sampleSnapshot(scene: Scene, own: { ship?: string; outfit?: Outf
   const ship = scene !== "foot";
   return {
     status: { state: "connected", detail: null, port: null, gameVersion: null, channel: null, ship: null },
-    jump: null,
+    jump: scene === "jump" ? { distanceM: JUMP.remaining_distance_m, etaSeconds: JUMP.eta_seconds } : null,
     actions: ALL_ACTIONS,
     sections: {
       ...(ship && {
-        vehicle: { state: vehicle(own.ship ?? "ANVL_Carrack", scene === "route") },
+        vehicle: { state: vehicle(own.ship ?? "ANVL_Carrack", scene) },
         weapons: {
           preset_name: "",
           weapons: [

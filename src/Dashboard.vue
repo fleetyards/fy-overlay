@@ -21,14 +21,13 @@ import ScaleBar from "./components/ScaleBar.vue";
 import ShieldRing from "./components/ShieldRing.vue";
 import ShipTile from "./components/ShipTile.vue";
 import type { TileName } from "./components/TileIcon.vue";
-import WarpField from "./components/WarpField.vue";
 import logo from "./assets/logo.png";
 import { PANELS, PRESETS, VIEWS, isUntouched, presetBoard, readBoard, startBoard, type Board, type PanelId, type Preset } from "./lib/board";
 import { shipLamps, type Lamp } from "./lib/annunciator";
 import { useContracts } from "./lib/contracts";
 import { edge as edgeShape } from "./lib/edge";
 import { vFade } from "./lib/fade";
-import { heightOf } from "./lib/flight";
+import { climbAngle, heightOf } from "./lib/flight";
 import { popOut, useLive } from "./lib/live";
 import { labelOf, useOwnShip } from "./lib/ownShip";
 import { isCommand, shipAction } from "./lib/shipActions";
@@ -351,8 +350,8 @@ const fuel = computed(() => {
   if (i.boost) bars.push({ ...amount("Boost", i.boost.reserves), level: i.boost.critical ? "bad" : "" });
   return bars;
 });
-/** The game names no destination while no route is set. */
-const routed = computed(() => !!quantum.value && (!!quantum.value.destination || quantum.value.state === "Aligning"));
+/** The game names no destination while no route is set. A jump counts even without one, so the panels stay as they are. */
+const routed = computed(() => !!quantum.value && (!!jump.value || !!quantum.value.destination || quantum.value.state === "Aligning"));
 const onRoute = computed(() => routed.value && !board.value.cells.find((c) => c.id === "quantum")?.hidden);
 const routeFuel = computed(() => (on("quantum", "Fuel") ? fuel.value.filter((b) => b.label !== "Boost") : []));
 const fuelShown = computed(() => fuel.value.filter((b) => on("fuel", b.label)));
@@ -552,10 +551,9 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
   ship: { shown: !!vehicle.value, meta: condition.value },
   power: { shown: systems.value.length > 0 },
   weapons: { shown: !!(vehicle.value && (weapons.value?.weapons.length || weapons.value?.countermeasures.length)), meta: weapons.value?.preset_name },
-  // The jump has the quantum travel's values in its own place.
-  quantum: { shown: routed.value && !jump.value, keep: !!jump.value, meta: quantum.value?.state },
+  quantum: { shown: routed.value, meta: quantum.value?.state },
   // A route takes its place, and has the fuel too.
-  fuel: { shown: fuel.value.length > 0 && (!onRoute.value || !!jump.value) },
+  fuel: { shown: fuel.value.length > 0 && !onRoute.value },
   flight: { shown: !!instruments.value, meta: mode.value },
   lights: { shown: lamps.value.length > 0 },
   surroundings: { shown: !!actor.value, meta: env.value ? (env.value.breathable_atmosphere ? "Air is breathable" : "No air to breathe") : null },
@@ -601,10 +599,7 @@ onUnmounted(() => {
 
 <template>
   <!-- The main window itself only takes the look's lettering. -->
-  <div class="board" :class="{ 'board--jump': jump, 'board--fit': !board.free, 'board--tabs': inTabs }" :style="{ '--bar': `${barHeight}px` }" :data-shape="page ? look.shape : undefined">
-    <Transition name="fade">
-      <div v-if="jump" class="board__stars"><WarpField /></div>
-    </Transition>
+  <div class="board" :class="{ 'board--fit': !board.free, 'board--tabs': inTabs }" :style="{ '--bar': `${barHeight}px` }" :data-shape="page ? look.shape : undefined">
     <!-- Beside the tabs it takes no height from the panels. -->
     <Teleport to="#tab-tools" :disabled="!inTabs">
       <header class="board__head" :class="{ 'board__head--tabs': inTabs }" :data-shape="page ? look.shape : undefined">
@@ -650,26 +645,6 @@ onUnmounted(() => {
       <div v-if="hint && !editing" class="notice" role="status"><FaIcon :icon="faTriangleExclamation" class="notice__icon" /> {{ hint }}</div>
       <p v-else-if="waiting && !editing" class="board__empty">{{ waiting }}</p>
 
-      <section v-if="jump && quantum" class="jump" aria-label="Quantum travel">
-        <div class="jump__label">Quantum travel to</div>
-        <div class="jump__name">{{ quantum.destination ?? "Unknown destination" }}</div>
-        <div class="jump__eta">{{ quantum.eta }}</div>
-        <div
-          v-if="jump.done !== null"
-          class="jump__track"
-          role="progressbar"
-          aria-label="Way covered"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          :aria-valuenow="Math.round(jump.done * 100)"
-        >
-          <div class="jump__fill" :style="{ width: `${jump.done * 100}%` }" />
-        </div>
-        <div class="jump__foot">
-          <span>{{ jump.done === null ? "" : `${Math.floor(jump.done * 100)} %` }}</span><span>{{ quantum.distance }} to go</span>
-        </div>
-      </section>
-
       <PanelBoard v-model="board.cells" :panels="panels" :editing="editing" :fit="!board.free" :in-ship="!!vehicle">
         <template #flight>
           <FlightDeck
@@ -700,11 +675,35 @@ onUnmounted(() => {
                 :landed="landed"
                 :view="holoView"
                 :spin="spins('holo')"
+                :heading="instruments && on('holo', 'Follow the flight') ? Math.round(instruments.heading) : null"
+                :climb="instruments && !landed && on('holo', 'Follow the flight') ? climbAngle(instruments) : 0"
+                :chase="!!jump"
                 :hull="level(fraction(vehicle.health))"
                 :shields="shieldsOff ? 0 : fraction(vehicle.shields?.level)"
                 :hit="/_M(AJ|IN)OR_/.test(vehicle.annunciators?.hit ?? '')"
               />
               <ShieldRing v-if="vehicle.shields?.faces.length && on('holo', 'Shield ring')" :faces="vehicle.shields.faces" :off="shieldsOff" />
+              <Transition name="fade">
+                <section v-if="jump && quantum" class="jump" aria-label="Quantum travel">
+                  <div class="jump__label">Quantum travel to</div>
+                  <div class="jump__name">{{ quantum.destination ?? "Unknown destination" }}</div>
+                  <div class="jump__eta">{{ quantum.eta }}</div>
+                  <div
+                    v-if="jump.done !== null"
+                    class="jump__track"
+                    role="progressbar"
+                    aria-label="Way covered"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    :aria-valuenow="Math.round(jump.done * 100)"
+                  >
+                    <div class="jump__fill" :style="{ width: `${jump.done * 100}%` }" />
+                  </div>
+                  <div class="jump__foot">
+                    <span>{{ jump.done === null ? "" : `${Math.round(jump.done * 100)} %` }}</span><span>{{ quantum.distance }} to go</span>
+                  </div>
+                </section>
+              </Transition>
             </div>
             <div v-if="on('holo', 'Hull and shields')" class="under slot-more">
               <DashBar label="Hull" :value="fraction(vehicle.health)" :level="level(fraction(vehicle.health))" />
@@ -751,13 +750,14 @@ onUnmounted(() => {
         </template>
         <template #quantum>
           <template v-if="quantum">
-            <p class="lead">{{ quantum.destination ?? "No destination" }}</p>
-            <template v-if="quantum.destination">
+            <p class="lead">{{ quantum.destination ?? (jump ? "Unknown destination" : "No destination") }}</p>
+            <template v-if="quantum.destination || jump">
               <div v-if="on('quantum', 'Arrival in') || on('quantum', 'Distance')" class="list slot-cols">
                 <div v-if="on('quantum', 'Arrival in')" class="row"><span class="row__label">Arrival in</span><span class="row__value">{{ quantum.eta }}</span></div>
                 <div v-if="on('quantum', 'Distance')" class="row"><span class="row__label">Distance</span><span class="row__value">{{ quantum.distance }}</span></div>
               </div>
-              <div class="pair">
+              <div v-if="jump" class="pair"><DashBar label="Way covered" :value="jump.done" /></div>
+              <div v-else class="pair">
                 <DashBar v-if="on('quantum', 'Spool')" label="Spool" :value="quantum.spool" />
                 <DashBar v-if="on('quantum', 'Calibration')" label="Calibration" :value="quantum.calibration" />
               </div>
@@ -879,7 +879,6 @@ html.dashboard #app {
 <style scoped>
 .board { position: relative; display: flex; flex-direction: column; height: 100%; color: var(--color-text); background: var(--color-background); }
 .board p { margin: 0; }
-.board__stars { position: absolute; top: 0; left: 0; right: 0; height: min(560px, 100%); }
 .board__head,
 .board__body { position: relative; }
 .board__head { display: flex; align-items: center; gap: 12px; padding: 12px 21px; }
@@ -914,45 +913,45 @@ button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 /* Fit to the screen: the panels get what the rest leaves. */
 .board--fit .board__body { display: flex; flex-direction: column; }
 .board--fit .board__body > :not(.cells) { flex: none; }
-.board--fit .jump { display: grid; grid-template-columns: minmax(0, auto) auto minmax(120px, 1fr); column-gap: 24px; align-items: center; padding: 12px 21px; text-align: left; }
-.board--fit .jump__label { align-self: end; }
-.board--fit .jump__name { grid-row: 2; margin: 0; }
-.board--fit .jump__eta { grid-area: 1 / 2 / span 2; margin: 0; }
-.board--fit .jump__track { grid-area: 1 / 3; align-self: end; }
-.board--fit .jump__foot { grid-area: 2 / 3; margin-top: 6px; }
-
-/* The one thing on the page with a glow, in the middle of the stars. */
+/* The quantum jump, in the hologram: over the picture, so nothing moves when it starts. */
 .jump {
-  margin-bottom: 21px;
-  padding: 21px;
-  text-align: center;
-  background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--color-primary) 26%, transparent), color-mix(in srgb, var(--color-surface) 45%, transparent) 70%);
-  border: 1px solid color-mix(in srgb, var(--color-primary-tint) 55%, transparent);
-  border-radius: 12px;
-  box-shadow: 0 0 42px -6px color-mix(in srgb, var(--color-primary) 60%, transparent), inset 0 0 36px -12px color-mix(in srgb, var(--color-primary-tint) 50%, transparent);
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 14px;
+  align-items: end;
+  padding: 28px 16px 12px;
+  pointer-events: none;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--color-background) 82%, transparent) 45%);
 }
 .jump__label { font-family: var(--display); font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-primary-tint); }
-.jump__name { margin-top: 4px; overflow: hidden; font-size: 1.125rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; color: var(--color-strong); }
+.jump__name { overflow: hidden; font-size: 1rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; color: var(--color-strong); }
 .jump__eta {
-  margin: 10px 0 18px;
+  grid-area: 1 / 2 / span 2;
   font-family: var(--display);
-  font-size: 44px;
+  font-size: 32px;
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--color-strong);
   text-shadow: 0 0 24px color-mix(in srgb, var(--color-primary) 90%, transparent);
 }
-.jump__track { height: 10px; background: color-mix(in srgb, var(--color-primary-tint) 18%, transparent); border-radius: 5px; }
+.jump__track { grid-column: 1 / -1; height: 6px; margin-top: 8px; background: color-mix(in srgb, var(--color-primary-tint) 18%, transparent); border-radius: 3px; }
 .jump__fill {
   height: 100%;
-  min-width: 10px;
+  min-width: 6px;
   background: linear-gradient(90deg, color-mix(in srgb, var(--color-primary) 35%, transparent), var(--color-primary) 60%, var(--color-strong));
-  border-radius: 5px;
+  border-radius: 3px;
   box-shadow: 0 0 16px color-mix(in srgb, var(--color-primary) 90%, transparent);
   transition: width 0.15s linear;
 }
-.jump__foot { display: flex; justify-content: space-between; margin-top: 10px; font-size: 0.8125rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-primary-tint); }
+.jump__foot { display: flex; grid-column: 1 / -1; justify-content: space-between; margin-top: 6px; font-size: 0.8125rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-primary-tint); }
+@container slot (max-height: 330px) {
+  .jump { padding: 18px 14px 8px; }
+  .jump__label, .jump__foot { display: none; }
+  .jump__eta { grid-row: 1; font-size: 22px; }
+}
 
 /* As high as the picture, or as large as fits a height the player chose. */
 .picture { flex: 1 1 auto; width: 100%; min-height: 0; padding: 14px; object-fit: contain; }

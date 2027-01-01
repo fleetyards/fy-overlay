@@ -170,7 +170,7 @@ def assist(on):
     return {"enabled": True, "active": on}
 
 
-# What each action changes in the vehicle's state, at once. The game tells no state of the ports.
+# What each action changes in the vehicle's state, at once. The game tells no state of the ports or ATC.
 ACTIONS = {
     "v_deploy_landing_system": ("flight.state.gear", deployed(True)),
     "v_retract_landing_system": ("flight.state.gear", deployed(False)),
@@ -190,6 +190,8 @@ ACTIONS = {
     "v_lock_all_doors": ("doors.lock_state", "DOOR_LOCK_STATE_LOCKED"),
     "v_unlock_all_ports": None,
     "v_lock_all_ports": None,
+    "v_atc_request": None,
+    "v_atc_loading_area_request": None,
     "v_light_amplification_on": ("flight.settings.flight_light_amplification", True),
     "v_light_amplification_off": ("flight.settings.flight_light_amplification", False),
     "v_transform_deploy": ("flight.state.transformation", deployed(True)),
