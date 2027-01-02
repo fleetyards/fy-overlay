@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.22.0](https://github.com/fleetyards/fy-overlay/compare/v0.21.0...v0.22.0) (2027-01-02)
+
+
+### Features
+
+* **dashboard:** add buttons for what you do on foot ([#142](https://github.com/fleetyards/fy-overlay/issues/142)) ([cae67ff](https://github.com/fleetyards/fy-overlay/commit/cae67ff38eefc23633ac6cd6357172a46a7e4a93))
+* **dashboard:** join You and the heartbeat, slim down surroundings and performance ([#141](https://github.com/fleetyards/fy-overlay/issues/141)) ([74cd2ff](https://github.com/fleetyards/fy-overlay/commit/74cd2ff520970952c7c6feb89e8b570543702eee))
+* **hud:** let the notifications be moved ([#140](https://github.com/fleetyards/fy-overlay/issues/140)) ([b20add9](https://github.com/fleetyards/fy-overlay/commit/b20add951f6b7ba0c4feec821f50393fa753fe5d))
+
 ## [0.21.0](https://github.com/fleetyards/fy-overlay/compare/v0.20.0...v0.21.0) (2027-01-02)
 
 
