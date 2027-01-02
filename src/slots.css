@@ -3,7 +3,7 @@
  * together and the less of it. On a wide Xeneon Edge a half is about 256 pixels
  * high and a third 164. What is still too long scrolls in its panel.
  *
- * slot-large: only where there is plenty of room. slot-more: not in a third.
+ * slot-large, slot-tall: only where there is plenty of room. slot-more: not in a third.
  * slot-cols and slot-few: rows become columns, in a half or only in a third.
  */
 .slot { container: slot / size; }
@@ -14,7 +14,7 @@
   .slot .dpanel__head { padding-block: 8px; }
   .slot .dpanel__body:where(:not(.dpanel__body--flush)) { gap: 8px; padding: 10px 16px 12px; }
   .dpanel .list .row { padding-block: 4px; }
-  .dpanel .slot-large, .dpanel .injuries > .row__label { display: none; }
+  .dpanel .slot-tall, .dpanel .slot-large, .dpanel .injuries > .row__label { display: none; }
   .dpanel .ring { width: 96px; height: 96px; }
   .dpanel .pair { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 16px; }
   .dpanel .slot-cols { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 12px; }

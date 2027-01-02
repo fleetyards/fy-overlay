@@ -23,7 +23,7 @@ import ShieldRing from "./components/ShieldRing.vue";
 import ShipTile from "./components/ShipTile.vue";
 import type { TileName } from "./components/TileIcon.vue";
 import logo from "./assets/logo.png";
-import { PANELS, PRESETS, VIEWS, isUntouched, presetBoard, readBoard, startBoard, type Board, type PanelId, type Preset } from "./lib/board";
+import { PANELS, PRESETS, VIEWS, isNow, isUntouched, presetBoard, readBoard, startBoard, type Board, type PanelId, type Preset } from "./lib/board";
 import { shipLamps, type Lamp } from "./lib/annunciator";
 import { useContracts } from "./lib/contracts";
 import { edge as edgeShape } from "./lib/edge";
@@ -527,6 +527,8 @@ const dead = computed(() => {
 });
 const intoxication = computed(() => actor.value?.vitals?.intoxication_level ?? 0);
 
+/** What has a panel of its own right now, You leaves to that. */
+const apart = (id: PanelId) => board.value.cells.some((c) => c.id === id && !c.hidden && isNow(c, !!vehicle.value));
 const heart = computed(() => {
   const v = actor.value?.vitals;
   const health = share(v?.health);
@@ -550,8 +552,7 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
   body: { shown: onFoot.value, meta: dead.value ? "Dead" : injuries.value.length ? `${injuries.value.length} injured` : "Unhurt" },
   you: {
     shown: !!actor.value,
-    // On foot the pulse has a panel of its own.
-    meta: onFoot.value ? stance.value : actor.value?.vitals ? `${Math.round(actor.value.vitals.heart_rate)} bpm` : null,
+    meta: actor.value?.vitals ? `${Math.round(actor.value.vitals.heart_rate)} bpm` : null,
   },
   location: { shown: !!actor.value },
   contract: { shown: contractsShown.value, meta: accepted.value > 1 ? `${accepted.value} accepted` : contract.value?.giver_name },
@@ -770,6 +771,7 @@ onUnmounted(() => {
                 <DashBar v-for="b in vitals" :key="b.label" v-bind="b" />
               </div>
             </div>
+            <HeartTrace v-if="heart && on('you', 'Heartbeat') && !apart('pulse')" v-bind="heart" class="slot-tall" line-only />
             <p v-if="noAir" class="sub warn">The air outside is not breathable.</p>
             <div v-if="on('you', 'Injuries')" class="injuries" :class="{ 'slot-large': !injuries.length }">
               <span class="row__label">Injuries</span>
@@ -783,8 +785,7 @@ onUnmounted(() => {
               </TransitionGroup>
             </div>
             <div v-if="on('you', 'Outside') || on('you', 'Intoxication') || on('you', 'Crime stat')" class="list slot-more">
-              <!-- On foot the surroundings say it. -->
-              <div v-if="actor.environment && !onFoot && on('you', 'Outside')" class="row">
+              <div v-if="actor.environment && !apart('surroundings') && on('you', 'Outside')" class="row">
                 <span class="row__label">Outside</span>
                 <span class="row__value">{{ actor.environment.external_temperature.toFixed(0) }} °C, {{ actor.environment.breathable_atmosphere ? "breathable" : "no air" }}</span>
               </div>

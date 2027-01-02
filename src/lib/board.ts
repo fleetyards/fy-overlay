@@ -58,10 +58,10 @@ export const PANELS = [
   { id: "weapons", title: "Weapons", x: 0, items: ["Guns", "Countermeasures"], empty: "Shows up in a ship with weapons." },
   { id: "quantum", title: "Quantum travel", x: 4, items: ["Arrival in", "Distance", "Spool", "Calibration", "Fuel"], empty: "Takes the place of the fuel while a route is set." },
   { id: "fuel", title: "Fuel", x: 4, items: ["Hydrogen", "Quantum fuel", "Boost"], empty: "Shows up while you're in a ship. A route takes its place if Quantum travel is on the board." },
-  { id: "pulse", title: "Heartbeat", x: 4, items: [], empty: GAME },
+  { id: "pulse", title: "Heartbeat", x: 4, items: [], empty: "Shows up while you're in game. Without it, your heartbeat is in the You panel." },
   { id: "surroundings", title: "Surroundings", x: 0, items: ["Air", "Body", "Outside", "Pressure", "Gravity", "Radiation"], empty: GAME },
   { id: "location", title: "Location", x: 4, items: ["Path", "Jurisdiction", "Armistice zone"], empty: GAME },
-  { id: "you", title: "You", x: 8, items: ["Health", "Oxygen", "Food", "Water", "Injuries", "Outside", "Intoxication", "Crime stat"], empty: GAME },
+  { id: "you", title: "You", x: 4, items: ["Health", "Oxygen", "Food", "Water", "Heartbeat", "Injuries", "Outside", "Intoxication", "Crime stat"], empty: GAME },
   { id: "contract", title: "Contracts", x: 8, items: ["Current objective", "Objectives", "Time left", "Rewards", "Other contracts", "Finished"], empty: "Shows up once you accept a contract in the game." },
   { id: "fleet-contracts", title: "Fleet contracts", x: 8, items: ["Yours", "Open"], empty: "Shows up while your fleets on Fleetyards have contracts. Needs a connected account with up-to-date permissions." },
   { id: "markers", title: "Markers", x: 8, items: ["New marker", "Your markers"], empty: "Your markers, and a form for a new one." },
@@ -163,13 +163,12 @@ export const defaultBoard = (): Board =>
     ["ship", 0, 4, 6, STATES_ONLY],
     ["performance", 0, 4, 4, FOOT],
     ["flight", 4, 4, 6],
-    ["pulse", 4, 4, 6, FOOT],
-    ["location", 4, 4, 6, FOOT],
+    ["you", 4, 4, 4],
+    ["location", 4, 4, 2, FOOT],
     ["quantum", 4, 4, 4],
     ["fuel", 4, 4, 4, TANKS_ONLY],
-    ["weapons", 4, 4, 4],
     ["lights", 8, 4, 4],
-    ["you", 8, 4, 4],
+    ["weapons", 8, 4, 4],
     ["contract", 8, 4, 4],
     ["fleet-contracts", 8, 4, 4],
   ]);
@@ -283,8 +282,7 @@ export type Preset = (typeof PRESETS)[number]["id"];
 
 /**
  * A layout for a CORSAIR Xeneon Edge, 2560×720, that fills it without scrolling.
- * Wide, the flight instruments stand between the hologram or the body and the
- * warning lights. Tall, they are on top and the rest
+ * Wide, the flight instruments stand between the hologram and the warning lights. Tall, they are on top and the rest
  * stand in two columns under them.
  */
 export function presetBoard(preset: Preset): Board {
@@ -295,22 +293,20 @@ export function presetBoard(preset: Preset): Board {
           ["holo", 0, 2, 12],
           ["body", 0, 2, 12],
           ["flight", 2, 4, 12],
-          ["pulse", 2, 4, 6, FOOT],
-          ["location", 2, 4, 6, FOOT],
           ["lights", 6, 2, 4],
           ["ship", 6, 2, 8, STATES_ONLY],
+          ["location", 6, 2, 4, FOOT],
           ["performance", 6, 2, 4, FOOT],
-          ["quantum", 8, 2, 6],
-          ["fuel", 8, 2, 6, TANKS_ONLY],
-          ["weapons", 8, 2, 6],
-          ["you", 10, 2, 6],
-          ["contract", 10, 2, 6],
+          ["quantum", 8, 2, 4],
+          ["fuel", 8, 2, 4, TANKS_ONLY],
+          ["weapons", 8, 2, 4],
+          ["contract", 8, 2, 4],
+          ["you", 10, 2, 8],
           ["fleet-contracts", 10, 2, 4],
         ]
       : [
           ["flight", 0, 12, 3],
           ["surroundings", 0, 12, 2],
-          ["pulse", 0, 12, 2, FOOT],
           ["holo", 0, 6, 3],
           ["body", 0, 6, 4],
           ["ship", 6, 6, 3, STATES_ONLY],
@@ -319,7 +315,7 @@ export function presetBoard(preset: Preset): Board {
           ["fuel", 0, 6, 2, TANKS_ONLY],
           ["lights", 6, 6, 2],
           ["weapons", 6, 6, 2],
-          ["you", 0, 6, 2],
+          ["you", 0, 6, 3],
           ["contract", 6, 6, 2],
           ["fleet-contracts", 0, 6, 2],
         ],

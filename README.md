@@ -163,9 +163,9 @@ It is on unless you pulled a panel to a height of your own in an earlier version
 
 ![The Dash tab while the dashboard is in a window of its own](docs/images/dashboard-moved.png)
 
-Out of a ship, the lamps are about you: health, oxygen, food, water, body heat, air, radiation, injuries, armistice zones and your crime stat. **Surroundings** shows the
-temperatures, pressure, gravity and radiation, and the Heartbeat panel traces your pulse, in orange or red when your
-health is low or your pulse is too high. The Body panel shows you as a hologram in
+Out of a ship, the lamps are about you: health, oxygen, food, water, body heat, air, radiation, injuries, armistice zones and your crime stat. Where there is
+room, the You panel also traces your heartbeat, in orange or red when your
+health is low or your pulse is too high. Under **Customize** it can have a panel of its own. The Body panel shows you as a hologram in
 the armour you wear, with the parts the game reports as injured in orange or red;
 the You panel lists those injuries with their treatment tier. The game notes injuries in its
 `Game.log` but not their treatment, so they stay until you die or start the game again. What you

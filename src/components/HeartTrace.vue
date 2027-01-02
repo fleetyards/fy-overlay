@@ -5,7 +5,7 @@
 import { computed, onBeforeUnmount, useTemplateRef, watch } from "vue";
 import type { Level } from "../lib/ship";
 
-const props = defineProps<{ bpm: number | null; health: number | null; level?: Level }>();
+const props = defineProps<{ bpm: number | null; health: number | null; level?: Level; /** The figures are around it already. */ lineOnly?: boolean }>();
 
 /** How far the trace runs in a second, and how much of it the screen shows: 4 seconds. */
 const SPEED = 100;
@@ -86,7 +86,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
       <svg v-if="beating" ref="line" class="trace__line" :viewBox="`0 0 ${SCREEN * 2} 80`" preserveAspectRatio="none"><path /></svg>
       <svg v-else class="trace__flat" viewBox="0 0 100 80" preserveAspectRatio="none"><path d="M0 50 L100 50" /></svg>
     </div>
-    <div class="trace__read">
+    <div v-if="!lineOnly" class="trace__read">
       <span class="trace__bpm">{{ beating ? Math.round(bpm!) : "–" }}<span class="unit">bpm</span></span>
       <span class="trace__health">{{ health === null ? "" : `Health ${Math.round(health * 100)} %` }}</span>
     </div>
