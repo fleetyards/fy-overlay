@@ -1,3 +1,4 @@
+import { ALL_FOOT_ACTIONS } from "./footActions";
 import { ALL_ACTIONS } from "./shipActions";
 // Made-up data for the dashboard while it is being customized, so every panel
 // can be seen and placed without the game.
@@ -102,7 +103,7 @@ export function sampleSnapshot(scene: Scene, own: { ship?: string; outfit?: Outf
   return {
     status: { state: "connected", detail: null, port: null, gameVersion: null, channel: null, ship: null },
     jump: scene === "jump" ? { distanceM: JUMP.remaining_distance_m, etaSeconds: JUMP.eta_seconds } : null,
-    actions: ALL_ACTIONS,
+    actions: [...ALL_ACTIONS, ...ALL_FOOT_ACTIONS],
     sections: {
       ...(ship && {
         vehicle: { state: vehicle(own.ship ?? "ANVL_Carrack", scene) },

@@ -133,6 +133,7 @@ The flight instruments, the hologram, the warnings, your body and the surroundin
 
 **Surroundings** is a strip of small gauges above the hologram: the air, your body heat, and the temperature, pressure, gravity and radiation outside. Orange is a warning.
 **Performance** has the frame rate with its last minute, and beside it the server's frame rate, ping, packet loss and video memory, in orange or red once they are slow or full. Both stay low and leave the room to the others.
+**Actions** has buttons for you on foot: flashlight, helmet, wiping the visor, mobiGlas, inventory and emotes. They work like the ones of the Ship panel and need the same **Game Telemetry Actions**. The game doesn't tell whether your helmet is on, so without air to breathe its button takes two taps. Pick from 40, the starmap and 34 emotes among them, in the panel's options while you customize. There are none for combat or healing.
 
 ![The dashboard on foot, with the surroundings at the top left and the performance below](docs/images/dashboard-foot.png)
 

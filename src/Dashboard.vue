@@ -31,6 +31,7 @@ import { vFade } from "./lib/fade";
 import { climbAngle, heightOf } from "./lib/flight";
 import { popOut, useLive } from "./lib/live";
 import { labelOf, useOwnShip } from "./lib/ownShip";
+import { footAction } from "./lib/footActions";
 import { isCommand, shipAction } from "./lib/shipActions";
 import { SCENES, sampleFleets, sampleSnapshot, type Scene } from "./lib/sample";
 import { DASHBOARD_SCREEN, loadScreens, screenName, type Screen } from "./lib/screens";
@@ -411,7 +412,7 @@ const parts = computed(() => {
     Stability: assist("ifcs_stability"),
   };
   const offered = shownData.value?.actions ?? [];
-  return (board.value.cells.find((c) => c.id === "ship")?.tiles ?? []).flatMap((label) => {
+  return ((board.value.cells.find((c) => c.id === "ship")?.tiles ?? []) as TileName[]).flatMap((label) => {
     const now = isCommand(label) ? { value: "", tone: "" } : known[label];
     if (!now) return [];
     const action = shipAction(label, now.value, offered);
@@ -419,12 +420,22 @@ const parts = computed(() => {
   });
 });
 
-/** Why the game didn't do what a tile asked for. */
-const refused = ref<string | null>(null);
+/** What the player picked to do themselves, as far as the game offers it. */
+const doings = computed(() => {
+  // The helmet's button takes it off just the same, and the game doesn't tell whether it is on.
+  const risky = env.value?.breathable_atmosphere ? null : "No air! OK?";
+  return (board.value.cells.find((c) => c.id === "actions")?.tiles ?? []).flatMap((label) => {
+    const action = footAction(label, shownData.value?.actions ?? []);
+    return action ? [{ label, action, icon: action.icon, value: "", tone: "", confirm: label === "Helmet" ? risky : null }] : [];
+  });
+});
+
+/** Why the game didn't do what a tile asked for, and in which panel. */
+const refused = ref<{ by: PanelId; why: string } | null>(null);
 let refusedTimer: ReturnType<typeof setTimeout> | undefined;
-function tell(problem: string | null) {
+function tell(by: PanelId, problem: string | null) {
   clearTimeout(refusedTimer);
-  refused.value = problem;
+  refused.value = problem ? { by, why: problem } : null;
   if (problem) refusedTimer = setTimeout(() => (refused.value = null), 10_000);
 }
 onUnmounted(() => clearTimeout(refusedTimer));
@@ -540,6 +551,7 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
   ...(Object.fromEntries(VIEWS.map((v) => [v.id, { shown: !!vehicle.value && !!views.value[v.view], missing: editing.value && !!vehicle.value, meta: ship.value?.name }])) as Record<(typeof VIEWS)[number]["id"], PanelState>),
   holo: { shown: !!vehicle.value && !!ship.value, missing: editing.value && !!vehicle.value, meta: ship.value?.name },
   ship: { shown: !!vehicle.value, meta: condition.value },
+  actions: { shown: !!actor.value && doings.value.length > 0, missing: editing.value && !!actor.value },
   power: { shown: systems.value.length > 0 },
   weapons: { shown: !!(vehicle.value && (weapons.value?.weapons.length || weapons.value?.countermeasures.length)), meta: weapons.value?.preset_name },
   quantum: { shown: routed.value, meta: quantum.value?.state },
@@ -715,10 +727,16 @@ onUnmounted(() => {
               <DashBar v-for="(f, i) in vehicle.shields!.faces" :key="i" :label="`${i + 1}`" :value="fraction(f)" :level="shieldLevel(fraction(f))" />
             </div>
             <div v-if="parts.length" class="switches">
-              <ShipTile v-for="r in parts" :key="r.label" v-bind="r" :inert="editing" @problem="tell" />
+              <ShipTile v-for="r in parts" :key="r.label" v-bind="r" :inert="editing" @problem="tell('ship', $event)" />
             </div>
-            <p v-if="refused && !editing" class="warn refused" role="alert">{{ refused }}</p>
+            <p v-if="refused?.by === 'ship' && !editing" class="warn refused" role="alert">{{ refused.why }}</p>
           </template>
+        </template>
+        <template #actions>
+          <div class="switches">
+            <ShipTile v-for="d in doings" :key="d.label" v-bind="d" :inert="editing" @problem="tell('actions', $event)" />
+          </div>
+          <p v-if="refused?.by === 'actions' && !editing" class="warn refused" role="alert">{{ refused.why }}</p>
         </template>
         <template #power>
           <div class="chips">
