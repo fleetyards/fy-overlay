@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/fleetyards/fy-overlay/compare/v0.20.0...v0.21.0) (2027-01-02)
+
+
+### Features
+
+* **dashboard:** show the ship's painted picture in the compass ([#138](https://github.com/fleetyards/fy-overlay/issues/138)) ([cf831b1](https://github.com/fleetyards/fy-overlay/commit/cf831b17d18f491acd2d12584811b4ef6fe762a6))
+
 ## [0.20.0](https://github.com/fleetyards/fy-overlay/compare/v0.19.0...v0.20.0) (2027-01-01)
 
 
