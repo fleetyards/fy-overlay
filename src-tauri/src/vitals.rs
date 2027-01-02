@@ -9,13 +9,14 @@
 //! its own. The vitals are as big as their content; the squad list has a frame
 //! the player sizes, and shows as much as fits.
 //!
-//! What needs saying right now is in a third one, see [`toasts`].
+//! What needs saying right now is in a third one, see [`toasts`]. It is sized with
+//! the vitals, and stays at the top of their screen until the player moves it.
 //!
 //! Window settings (shown, position, size) live in `<config>/vitals.json`.
 //!
-//! The HUD hotkey unlocks both and gives them the keyboard, so they can be moved
+//! The HUD hotkey unlocks them and gives them the keyboard, so they can be moved
 //! and sized in game without a mouse cursor (arrow keys, + and −, Tab for the
-//! other one); pressed again, it locks them and gives the keyboard back to the game.
+//! next one); pressed again, it locks them and gives the keyboard back to the game.
 
 pub mod toasts;
 
@@ -152,20 +153,22 @@ pub struct Own {
     pub shard: Option<String>,
 }
 
-/// One of the HUD's two windows that can be moved and sized.
+/// One of the HUD's windows. Each can be moved, and all but the notifications sized.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Part {
     Vitals,
     Squad,
+    Toasts,
 }
 
 impl Part {
-    const ALL: [Part; 2] = [Part::Vitals, Part::Squad];
+    const ALL: [Part; 3] = [Part::Vitals, Part::Squad, Part::Toasts];
 
     fn label(self) -> &'static str {
         match self {
             Part::Vitals => WINDOW,
             Part::Squad => SQUAD_WINDOW,
+            Part::Toasts => toasts::WINDOW,
         }
     }
 
@@ -221,12 +224,15 @@ struct Settings {
     hide_squad: bool,
     #[serde(default)]
     squad: SquadFrame,
+    /// Where the notifications are; `None` until the player moves them.
+    #[serde(default)]
+    toasts: Option<Anchor>,
 }
 
 impl Settings {
     fn scale_of(&mut self, part: Part) -> &mut Option<f64> {
         match part {
-            Part::Vitals => &mut self.scale,
+            Part::Vitals | Part::Toasts => &mut self.scale,
             Part::Squad => &mut self.squad.scale,
         }
     }
@@ -251,6 +257,8 @@ struct Frame {
     pull: Option<Pull>,
     /// The page's content height in CSS pixels, as it last said.
     content: f64,
+    /// Where it was last put. Anywhere else, the player moved it.
+    put: Option<(i32, i32)>,
 }
 
 #[derive(Default)]
@@ -266,9 +274,7 @@ struct State {
     hull_max: f32,
     shield_max: f32,
     locked: bool,
-    frames: [Frame; 2],
-    /// How tall the notifications are, in CSS pixels.
-    toasts: f64,
+    frames: [Frame; 3],
     /// The innermost named place the player is in. Not part of [`Vitals`]:
     /// it only leaves this module for a squad the player shares it with.
     place: Option<LocName>,
@@ -310,7 +316,7 @@ impl State {
     /// Whether the window belongs on the screen.
     fn wants(&self, part: Part) -> bool {
         let on = self.settings.shown && (self.game || !self.locked);
-        on && (part == Part::Vitals || (!self.settings.hide_squad && (self.mates || !self.locked)))
+        on && (part != Part::Squad || (!self.settings.hide_squad && (self.mates || !self.locked)))
     }
 
     fn hud(&self) -> Hud {
@@ -416,8 +422,9 @@ impl State {
 
 /// The edge of the HUD that stays put while its content grows and shrinks:
 /// the bottom one, or the top one in the upper half of the screen.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 struct Anchor {
+    /// The left edge; the middle of the notifications, which stays when they are scaled.
     x: i32,
     /// In physical pixels, like `x`.
     edge: i32,
@@ -488,20 +495,31 @@ fn span(m: &Monitor) -> (i32, i32) {
 }
 
 fn from_top(part: Part) -> bool {
-    with(|s| s.frame(part).anchor.is_some_and(|a| a.from_top)).unwrap_or(false)
+    // Until they are moved, the notifications are at the top.
+    with(|s| s.frame(part).anchor.map_or(part == Part::Toasts, |a| a.from_top)).unwrap_or(false)
+}
+
+/// From the left edge of a window `width` wide to the `x` of its anchor.
+fn lead(part: Part, width: i32) -> i32 {
+    if part == Part::Toasts { width / 2 } else { 0 }
 }
 
 /// The anchor for where the window is right now.
-fn current_anchor(w: &WebviewWindow, from_top: bool) -> Option<Anchor> {
+fn current_anchor(w: &WebviewWindow, part: Part, from_top: bool) -> Option<Anchor> {
     let p = w.outer_position().ok()?;
-    let height = w.outer_size().ok()?.height as i32;
-    Some(Anchor { x: p.x, edge: if from_top { p.y } else { p.y + height }, from_top })
+    let size = w.outer_size().ok()?;
+    let height = size.height as i32;
+    Some(Anchor { x: p.x + lead(part, size.width as i32), edge: if from_top { p.y } else { p.y + height }, from_top })
 }
 
 /// Where the window belongs. While it is being moved, it says so itself.
 fn anchor(app: &AppHandle, part: Part) -> Option<Anchor> {
     let known = with(|s| s.frame(part).anchor).flatten();
-    let here = || part.window(app).and_then(|w| current_anchor(&w, from_top(part)));
+    // Not moved yet, they go where the vitals are.
+    if part == Part::Toasts && known.is_none() {
+        return saved_anchor(app, part);
+    }
+    let here = || part.window(app).and_then(|w| current_anchor(&w, part, from_top(part)));
     if locked() { known } else { here().or(known) }.or_else(|| saved_anchor(app, part))
 }
 
@@ -515,6 +533,7 @@ fn monitor(app: &AppHandle, anchor: Anchor) -> Option<Monitor> {
 fn width(part: Part) -> f64 {
     match part {
         Part::Vitals => WIDTH,
+        Part::Toasts => toasts::WIDTH,
         Part::Squad => within(with(|s| s.settings.squad.width).flatten().unwrap_or(SQUAD_WIDTH), SQUAD_WIDTHS),
     }
 }
@@ -551,7 +570,10 @@ fn place(w: &WebviewWindow, part: Part, anchor: Anchor, height: f64) -> Option<(
     let factor = monitor.scale_factor() * scale(part);
     let px = |css: f64| (css * factor).round() as i32;
     let top = anchor.top(px(height), span(&monitor));
-    put(w, anchor.x, top, px(width(part)), px(height))
+    let width = px(width(part));
+    let x = anchor.x - lead(part, width);
+    with(|s| s.frame(part).put = Some((x, top)));
+    put(w, x, top, width, px(height))
 }
 
 /// Size and position in one step, or the HUD would jump for a moment.
@@ -583,11 +605,25 @@ pub fn moved(app: &AppHandle, part: Part) {
     let (Ok(p), Ok(size), Ok(Some(m))) = (w.outer_position(), w.outer_size(), w.current_monitor()) else { return };
     let (top, bottom) = span(&m);
     let upper = p.y + size.height as i32 / 2 < (top + bottom) / 2;
-    if upper != from_top(part) {
-        let anchor = current_anchor(&w, upper);
+    let turned = upper != from_top(part);
+    if part == Part::Toasts {
+        let put = with(|s| s.frame(part).put).flatten();
+        if put.is_some_and(|put| !elsewhere(put, (p.x, p.y))) {
+            return;
+        }
+        let anchor = current_anchor(&w, part, upper);
+        with(|s| s.frame(part).anchor = anchor);
+    }
+    if turned {
+        let anchor = current_anchor(&w, part, upper);
         with(|s| s.frame(part).anchor = anchor);
         let _ = app.emit_to(part.label(), "vitals-from-top", upper);
     }
+}
+
+/// Whether a window isn't where it was put, give or take what rounding makes of it.
+fn elsewhere(put: (i32, i32), now: (i32, i32)) -> bool {
+    (put.0 - now.0).abs() > 2 || (put.1 - now.1).abs() > 2
 }
 
 struct Window {
@@ -628,7 +664,7 @@ pub fn start(app: &AppHandle) {
         state: Mutex::new(State {
             locked: true,
             settings,
-            frames: Part::ALL.map(|_| Frame { content: HEIGHT, ..Default::default() }),
+            frames: Part::ALL.map(|p| Frame { content: if p == Part::Toasts { 1.0 } else { HEIGHT }, ..Default::default() }),
             ..Default::default()
         }),
     });
@@ -799,6 +835,9 @@ fn scale_at(app: &AppHandle, x: i32, y: i32) -> f64 {
 
 fn saved_anchor(app: &AppHandle, part: Part) -> Option<Anchor> {
     let settings = with(|s| s.settings.clone())?;
+    if part == Part::Toasts {
+        return toasts::saved(app).or_else(|| toasts::usual(app));
+    }
     if part == Part::Squad {
         let f = &settings.squad;
         if let (Some(x), Some(edge)) = (f.x, f.edge) {
@@ -844,21 +883,27 @@ fn keep_anchor(app: &AppHandle, part: Part, a: Anchor) {
                 s.settings.squad.edge = Some(a.edge);
                 s.settings.squad.from_top = a.from_top;
             }
+            Part::Toasts => s.settings.toasts = Some(a),
         }
     });
 }
 
 fn open(app: &AppHandle, part: Part) -> Result<(), String> {
     if let Some(w) = part.window(app) {
+        if part == Part::Toasts {
+            toasts::follow(app);
+        }
         return w.show().map_err(|e| e.to_string());
     }
     let title = match part {
         Part::Vitals => "Fleetyards Overlay · Vitals",
         Part::Squad => "Fleetyards Overlay · Squad",
+        Part::Toasts => "Fleetyards Overlay · Notifications",
     };
+    let content = with(|s| s.frame(part).content).unwrap_or(HEIGHT);
     let w = WebviewWindowBuilder::new(app, part.label(), WebviewUrl::App("index.html".into()))
         .title(title)
-        .inner_size(width(part), HEIGHT)
+        .inner_size(width(part), content)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -874,9 +919,11 @@ fn open(app: &AppHandle, part: Part) -> Result<(), String> {
     // Zoom scales everything on the page alike; the window is sized to match.
     let _ = w.set_zoom(scale(part));
     let anchor = saved_anchor(app, part);
-    with(|s| s.frame(part).anchor = anchor);
+    // Only the player's own place for the notifications: they follow the vitals otherwise.
+    let known = if part == Part::Toasts { toasts::saved(app) } else { anchor };
+    with(|s| s.frame(part).anchor = known);
     if let Some(anchor) = anchor {
-        place(&w, part, anchor, HEIGHT);
+        place(&w, part, anchor, content);
     }
     // Locked: clicks pass through to the game.
     let locked = with(|s| s.locked).unwrap_or(true);
@@ -995,7 +1042,6 @@ fn sync_window(app: &AppHandle) {
             let _ = w.hide();
         }
     }
-    toasts::sync(app);
     crate::update_tray_vitals(app);
 }
 
@@ -1063,7 +1109,8 @@ pub fn set_locked(app: &AppHandle, locked: bool) {
         let _ = w.set_ignore_cursor_events(locked);
         // Hidden, it wasn't moved.
         if locked && !was_locked && w.is_visible().unwrap_or(false) {
-            if let Some(anchor) = current_anchor(&w, from_top(part)) {
+            let moved = part != Part::Toasts || with(|s| s.frame(part).anchor.is_some()).unwrap_or(false);
+            if let Some(anchor) = current_anchor(&w, part, from_top(part)).filter(|_| moved) {
                 keep_anchor(app, part, anchor);
             }
         }
@@ -1082,7 +1129,6 @@ pub fn set_locked(app: &AppHandle, locked: bool) {
     for part in Part::ALL {
         let _ = app.emit_to(part.label(), "vitals-locked", locked);
     }
-    toasts::tell_locked(app);
     sync_window(app);
 }
 
@@ -1130,7 +1176,7 @@ pub fn vitals_set_scale(app: AppHandle, squad: bool, scale: f64) -> Size {
 /// A corner of the unlocked window was grabbed with the mouse.
 #[tauri::command(async)]
 pub fn vitals_pull_start(app: AppHandle, window: WebviewWindow, left: bool, top: bool) {
-    let Some(part) = Part::of(window.label()).filter(|_| !locked()) else { return };
+    let Some(part) = Part::of(window.label()).filter(|p| *p != Part::Toasts && !locked()) else { return };
     let (Ok(p), Ok(size), Ok(cursor)) = (window.outer_position(), window.outer_size(), app.cursor_position()) else { return };
     let (width, height) = (size.width as i32, size.height as i32);
     let pull = Pull {
@@ -1155,7 +1201,8 @@ pub fn vitals_pull(app: AppHandle, window: WebviewWindow) -> Size {
     let cursor = (cursor.x, cursor.y);
     let unit = factor * scale(part);
     let content = with(|s| match part {
-        Part::Vitals => {
+        // The notifications have no corners to pull.
+        Part::Vitals | Part::Toasts => {
             s.settings.scale = Some(pull.scale(cursor));
             s.frame(part).content
         }
@@ -1208,11 +1255,12 @@ pub fn vitals_widen(app: AppHandle, dx: f64, dy: f64) {
     let _ = app.emit_to(part.label(), "vitals-size", size);
 }
 
-/// Hands the keyboard from the calling window to the other one.
+/// Hands the keyboard from the calling window to the next one on screen.
 #[tauri::command(async)]
 pub fn vitals_other(app: AppHandle, window: WebviewWindow) {
-    let other = if window.label() == WINDOW { Part::Squad } else { Part::Vitals };
-    if let Some(w) = other.window(&app).filter(|w| !locked() && w.is_visible().unwrap_or(false)) {
+    let Some(part) = Part::of(window.label()).filter(|_| !locked()) else { return };
+    let others = (1..Part::ALL.len()).map(|i| Part::ALL[(part as usize + i) % Part::ALL.len()]);
+    if let Some(w) = others.filter_map(|p| p.window(&app)).find(|w| w.is_visible().unwrap_or(false)) {
         crate::hotkey::take_focus(&w);
         let _ = w.set_focus();
     }
@@ -1305,6 +1353,35 @@ mod tests {
         assert!(s.wants(Part::Squad));
         s.settings.hide_squad = true;
         assert_eq!((s.wants(Part::Vitals), s.wants(Part::Squad)), (true, false));
+    }
+
+    #[test]
+    fn the_notifications_come_and_go_with_the_vitals() {
+        let mut s = State { locked: true, game: true, ..Default::default() };
+        assert!(!s.wants(Part::Toasts));
+        s.settings.shown = true;
+        assert!(s.wants(Part::Toasts));
+        s.game = false;
+        assert!(!s.wants(Part::Toasts));
+        s.locked = false;
+        assert!(s.wants(Part::Toasts));
+    }
+
+    #[test]
+    fn keeps_where_the_notifications_were_moved() {
+        let old: Settings = serde_json::from_str(r#"{"shown":true,"x":1,"y":2}"#).unwrap();
+        assert_eq!(old.toasts, None);
+        let at = Anchor { x: -960, edge: 700, from_top: false };
+        let saved = serde_json::to_string(&Settings { toasts: Some(at), ..old }).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&saved).unwrap().toasts, Some(at));
+    }
+
+    #[test]
+    fn a_rounded_place_is_not_moved() {
+        assert!(!elsewhere((790, 10), (790, 10)));
+        assert!(!elsewhere((790, 10), (791, 9)));
+        assert!(elsewhere((790, 10), (800, 10)));
+        assert!(elsewhere((790, 10), (790, 0)));
     }
 
     #[test]

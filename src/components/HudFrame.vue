@@ -18,8 +18,10 @@ const props = defineProps<{
   roomy?: boolean;
   /** Nothing to show: no plate either. */
   empty?: boolean;
+  /** The notifications: no plate, and only to be moved. */
+  bare?: boolean;
 }>();
-const { locked, fromTop, focused, size, setScale, resizeBy, lock, pull, drag } = props.hud;
+const { locked, fromTop, focused, size, setScale, resizeBy, lock, reset, pull, drag } = props.hud;
 
 const root = useTemplateRef<HTMLElement>("root");
 const bar = useTemplateRef<HTMLElement>("bar");
@@ -36,11 +38,12 @@ const CORNERS = [
 </script>
 
 <template>
-  <div ref="root" class="hud" :class="{ 'hud--unlocked': !locked, 'hud--focused': !locked && focused, 'hud--from-top': fromTop }" :style="{ height }" @mousedown="drag">
+  <div ref="root" class="hud" :class="{ 'hud--unlocked': !locked, 'hud--bare': bare, 'hud--focused': !locked && focused, 'hud--from-top': fromTop }" :style="{ height }" @mousedown="drag">
     <div v-if="!locked" ref="bar" class="hud__move">
       <div class="hud__bar">
         <span class="caps">{{ title }}</span>
-        <span class="hud__size">
+        <button v-if="bare" class="hud__pct" title="Back to the top centre of the screen (0)" @click="reset">Top centre</button>
+        <span v-else class="hud__size">
           <button class="hud__step" title="Smaller (−)" :disabled="size.scale <= 0.6" @click="resizeBy(-STEP)"><FaIcon :icon="faMinus" /></button>
           <button class="hud__pct" title="Own size (0)" @click="setScale(1)">{{ Math.round(size.scale * 100) }}%</button>
           <button class="hud__step" title="Bigger (+)" :disabled="size.scale >= 2" @click="resizeBy(STEP)"><FaIcon :icon="faPlus" /></button>
@@ -49,11 +52,12 @@ const CORNERS = [
       </div>
       <p class="hud__keys">{{ hint }}</p>
     </div>
-    <template v-if="!locked">
+    <template v-if="!locked && !bare">
       <div v-for="c in CORNERS" :key="c.name" class="hud__corner" :class="`hud__corner--${c.name}`" title="Pull to size" @pointerdown="pull($event, c.left, c.top)" />
     </template>
 
-    <HudPlate v-if="!empty" :level="level" :list="roomy"><slot /></HudPlate>
+    <slot v-if="bare" />
+    <HudPlate v-else-if="!empty" :level="level" :list="roomy"><slot /></HudPlate>
   </div>
 </template>
 
@@ -73,6 +77,9 @@ const CORNERS = [
 .hud--focused { border-color: var(--hud-bar); }
 /* No see-through windows on this desktop: square, and no black gap around the frame. */
 .opaque .hud { border-radius: 0; background: rgb(18 20 23); }
+/* Only the toasts themselves, and nothing at all without any. */
+.hud--bare:not(.hud--unlocked) { padding: 0; border: 0; }
+.opaque .hud--bare:not(.hud--unlocked) { background: none; }
 .hud__move { flex: none; display: grid; gap: 4px; padding: 7px 18px; }
 .hud__corner { position: absolute; z-index: 1; width: 18px; height: 18px; touch-action: none; }
 .hud__corner::after { content: ""; position: absolute; inset: -1px; border: 0 solid var(--hud-ink); }

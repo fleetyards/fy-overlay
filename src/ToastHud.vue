@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The HUD's notifications, at the top centre of the screen
+// The HUD's notifications, at the top centre of the screen until they are moved
 // (src-tauri/src/vitals/toasts.rs). A warning stays for as long as it is true,
 // an event until a while after its start, a beacon for as long as the beacon key
 // answers it.
@@ -8,8 +8,9 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import HudFrame from "./components/HudFrame.vue";
 import { kindOf, money, placeName, useBeacons } from "./lib/beacons";
+import { useHudWindow } from "./lib/hudWindow";
 import type { Hotkey, HotkeyChange } from "./lib/settings";
 import type { Level } from "./lib/ship";
 import { elapsed, eventViews, type SquadStatus } from "./lib/squad";
@@ -40,9 +41,9 @@ interface Toast {
 
 const EXAMPLE: Toast = { key: "example", level: "", title: "Notifications", note: "Warnings, beacons and your fleet events show up here", lasts: true };
 
-const root = useTemplateRef<HTMLElement>("root");
-const locked = ref(true);
-const now = ref(Date.now());
+const frame = useTemplateRef<{ root: HTMLElement | null }>("frame");
+const hud = useHudWindow(computed(() => frame.value?.root), "toasts");
+const { locked, now } = hud;
 const vitals = shallowRef<Vitals | null>(null);
 const squad = shallowRef<SquadStatus | null>(null);
 const { status: beacons } = useBeacons();
@@ -117,48 +118,35 @@ const toasts = computed(() => {
   return shown.length || locked.value ? shown : [EXAMPLE];
 });
 
-const resize = new ResizeObserver(() => {
-  if (root.value) invoke("toasts_fit", { height: root.value.offsetHeight });
-});
 const unlisten: UnlistenFn[] = [];
-let timer = 0;
 
 onMounted(async () => {
-  document.documentElement.classList.add("hud");
-  if (root.value) resize.observe(root.value);
-  timer = window.setInterval(() => (now.value = Date.now()), 1000);
   unlisten.push(await listen<Vitals>("vitals", (e) => (vitals.value = e.payload)));
   unlisten.push(await listen<SquadStatus>("squad-status", (e) => (squad.value = e.payload)));
-  unlisten.push(await getCurrentWindow().listen<boolean>("vitals-locked", (e) => (locked.value = e.payload)));
   unlisten.push(await listen<HotkeyChange>("hotkey", (e) => e.payload.action === "beacon" && (beaconKey.value = e.payload.hotkey?.label ?? null)));
   beaconKey.value = (await invoke<Hotkey | null>("get_hotkey", { action: "beacon" }))?.label ?? null;
   squad.value = await invoke<SquadStatus>("squad_status");
   vitals.value = await invoke<Vitals>("vitals_snapshot");
-  locked.value = await invoke<boolean>("vitals_locked");
 });
-onUnmounted(() => {
-  unlisten.forEach((u) => u());
-  clearInterval(timer);
-  resize.disconnect();
-});
+onUnmounted(() => unlisten.forEach((u) => u()));
 </script>
 
 <template>
-  <div ref="root" class="hud toasts">
-    <TransitionGroup name="toast">
+  <HudFrame ref="frame" :hud="hud" title="Notifications" hint="Drag them. Keys: arrows, 0 for the top centre, Tab for the next window, Enter when done" level="" bare>
+    <div class="toasts"><TransitionGroup name="toast">
       <div v-for="t in toasts" :key="t.key" class="toast" :class="t.level && `toast--${t.level}`" role="status">
         <span class="toast__title">{{ t.title }}</span>
         <span v-if="t.value" class="toast__value">{{ t.value }}</span>
         <span v-if="t.note" class="toast__note">{{ t.note }}</span>
         <span v-if="!t.lasts" class="toast__progress" :style="{ animationDuration: `${t.ms ?? SHOWN_MS}ms` }" />
       </div>
-    </TransitionGroup>
-  </div>
+    </TransitionGroup></div>
+  </HudFrame>
 </template>
 
 <style scoped>
 /* Without toasts it has no height, and the window next to none. */
-.toasts { position: absolute; inset: 0 0 auto; display: flow-root; }
+.toasts { display: flow-root; }
 .toast {
   position: relative;
   display: grid;

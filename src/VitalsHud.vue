@@ -41,7 +41,7 @@ const EXAMPLE: Vitals = {
 };
 
 const frame = useTemplateRef<{ root: HTMLElement | null }>("frame");
-const hud = useHudWindow(computed(() => frame.value?.root), false);
+const hud = useHudWindow(computed(() => frame.value?.root), "vitals");
 const { locked, now } = hud;
 
 const latest = shallowRef<Vitals | null>(null);
@@ -110,7 +110,7 @@ onUnmounted(() => unlisten.forEach((u) => u()));
 </script>
 
 <template>
-  <HudFrame ref="frame" :hud="hud" title="Vitals" hint="Drag it, or pull a corner to size it. Keys: arrows, + and −, Tab for the squad, Enter when done" :level="trouble">
+  <HudFrame ref="frame" :hud="hud" title="Vitals" hint="Drag it, or pull a corner to size it. Keys: arrows, + and −, Tab for the next window, Enter when done" :level="trouble">
     <HudBeacon v-if="!waiting" :now="now" />
     <HudGuide v-if="!waiting" :now="now" />
 
