@@ -17,7 +17,8 @@ import FlightDeck from "./components/FlightDeck.vue";
 import MarkersTile from "./components/MarkersTile.vue";
 import HeartTrace from "./components/HeartTrace.vue";
 import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
-import ScaleBar from "./components/ScaleBar.vue";
+import GamePerformance from "./components/GamePerformance.vue";
+import SurroundingsStrip, { type Reading } from "./components/SurroundingsStrip.vue";
 import ShieldRing from "./components/ShieldRing.vue";
 import ShipTile from "./components/ShipTile.vue";
 import type { TileName } from "./components/TileIcon.vue";
@@ -293,8 +294,10 @@ const surroundings = computed(() => {
   const v = actor.value?.vitals;
   const outside = env.value?.external_temperature;
   const radiation = env.value?.ambient_radiation_rate;
-  const reading = (label: string, value: number | undefined, digits: number, unit: string, min: number, max: number) => ({ label, value: value ?? null, text: fixed(value, digits), unit, min, max });
+  const air = env.value?.breathable_atmosphere;
+  const reading = (label: string, value: number | undefined, digits: number, unit: string, min: number, max: number): Reading => ({ label, value: value ?? null, text: fixed(value, digits), unit, min, max });
   return [
+    { ...reading("Air", air === undefined ? undefined : Number(air), 0, "", 0, 1), text: air === undefined ? "–" : air ? "Good" : "None", lamp: true, warn: air === false },
     { ...reading("Body", bodyHeat.value, 1, "°C", 33, 41), good: FINE_HEAT, warn: offHeat.value },
     reading("Outside", outside, 0, "°C", -100, 100),
     reading("Pressure", v?.pressure, 2, "atm", 0, 2),
@@ -531,20 +534,6 @@ const heart = computed(() => {
   return v ? { bpm, health, level: worse(level(health), pulseLevel(bpm)) } : null;
 });
 
-const performance = computed(() => {
-  const d = debug.value;
-  if (!d) return [];
-  return [
-    { label: "FPS", value: d.fps.toFixed(0) },
-    { label: "Frame time", value: `${d.frame_time_ms.toFixed(1)} ms` },
-    d.server && { label: "Server FPS", value: d.server.fps.toFixed(0) },
-    d.network && { label: "Ping", value: `${d.network.ping_ms.toFixed(0)} ms` },
-    d.network && { label: "Packet loss", value: `${d.network.packet_loss_percent.toFixed(1)} %` },
-    d.vram && { label: "Video memory", value: `${(d.vram.used_mb / 1024).toFixed(1)} of ${(d.vram.budget_mb / 1024).toFixed(1)} GB` },
-  ].filter((r) => !!r);
-});
-const performanceShown = computed(() => performance.value.filter((r) => on("performance", r.label)));
-
 const panels = computed<Record<PanelId, PanelState>>(() => ({
   ...(Object.fromEntries(VIEWS.map((v) => [v.id, { shown: !!vehicle.value && !!views.value[v.view], missing: editing.value && !!vehicle.value, meta: ship.value?.name }])) as Record<(typeof VIEWS)[number]["id"], PanelState>),
   holo: { shown: !!vehicle.value && !!ship.value, missing: editing.value && !!vehicle.value, meta: ship.value?.name },
@@ -556,7 +545,7 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
   fuel: { shown: fuel.value.length > 0 && !onRoute.value },
   flight: { shown: !!instruments.value, meta: mode.value },
   lights: { shown: lamps.value.length > 0 },
-  surroundings: { shown: !!actor.value, meta: env.value ? (env.value.breathable_atmosphere ? "Air is breathable" : "No air to breathe") : null },
+  surroundings: { shown: !!actor.value, meta: env.value && !on("surroundings", "Air") ? (env.value.breathable_atmosphere ? "Air is breathable" : "No air to breathe") : null },
   pulse: { shown: !!heart.value },
   body: { shown: onFoot.value, meta: dead.value ? "Dead" : injuries.value.length ? `${injuries.value.length} injured` : "Unhurt" },
   you: {
@@ -568,7 +557,7 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
   contract: { shown: contractsShown.value, meta: accepted.value > 1 ? `${accepted.value} accepted` : contract.value?.giver_name },
   "fleet-contracts": { shown: jobs.value.length > 0 || (!editing.value && !!contractsProblem.value), missing: editing.value, meta: jobs.value.length === 1 ? jobs.value[0].name : null },
   markers: { shown: true },
-  performance: { shown: performance.value.length > 0 },
+  performance: { shown: !!debug.value },
 }));
 
 async function toggleTop() {
@@ -665,7 +654,7 @@ onUnmounted(() => {
           <AnnunciatorPanel :lamps="lamps" />
         </template>
         <template #surroundings>
-          <div class="scales"><ScaleBar v-for="r in surroundings" :key="r.label" v-bind="r" /></div>
+          <SurroundingsStrip :readings="surroundings" />
         </template>
         <template #holo>
           <template v-if="ship && vehicle">
@@ -829,9 +818,8 @@ onUnmounted(() => {
           <MarkersTile :form="on('markers', 'New marker')" :list="on('markers', 'Your markers')" />
         </template>
         <template #performance>
-          <div class="list slot-few">
-            <div v-for="r in performanceShown" :key="r.label" class="row"><span class="row__label">{{ r.label }}</span><span class="row__value">{{ r.value }}</span></div>
-          </div>
+          <!-- While it loads, slow is normal. -->
+          <GamePerformance v-if="debug" :debug="debug" :judge="!!actor" :on="(item) => on('performance', item)" />
         </template>
       </PanelBoard>
     </component>
@@ -960,7 +948,6 @@ button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 
 .stage { position: relative; }
 .under { display: grid; flex: none; gap: 10px; padding: 4px 16px 14px; }
-.scales { display: grid; flex: 1; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-content: space-evenly; gap: 14px 24px; }
 .switches { display: grid; flex: 1; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); grid-auto-rows: minmax(36px, 84px); gap: 8px; min-height: 0; }
 .tanks { display: flex; flex: 1; gap: 12px; min-height: 0; }
 @container slot (max-height: 200px) { .tanks { flex-direction: column; justify-content: space-evenly; gap: 4px; } }

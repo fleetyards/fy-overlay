@@ -126,7 +126,12 @@ panels, and choose what each one shows, with the sliders button. While you do, t
 arrange them without it running. Switch between **In a ship**, **Route set**, **Quantum jump** and **On foot** to see them all: they share one layout. A panel that
 has something to show in both can be kept to one of them in its options.
 
-The flight instruments, the hologram, the warnings and your body stand without a frame, as they show what they are. The square button on them gives them one while you customize.
+The flight instruments, the hologram, the warnings, your body and the surroundings stand without a frame, as they show what they are. The square button on them gives them one while you customize.
+
+**Surroundings** is a strip of small gauges above the hologram: the air, your body heat, and the temperature, pressure, gravity and radiation outside. Orange is a warning.
+**Performance** has the frame rate with its last minute, and beside it the server's frame rate, ping, packet loss and video memory, in orange or red once they are slow or full. Both stay low and leave the room to the others.
+
+![The dashboard on foot, with the surroundings at the top left and the performance below](docs/images/dashboard-foot.png)
 
 With a connected Fleetyards account, the dashboard shows the name and serial your ship has in your hangar while you fly it. The game only tells the model, so if you have several of one, it asks once which it is. The button with the two arrows beside the name changes that. Your flights are logged on the same ship.
 
