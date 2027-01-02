@@ -5,9 +5,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, useTemplateRef, watch 
 import { faChevronDown, faChevronUp, faEyeSlash, faListCheck, faSquare, faUpDownLeftRight } from "@fortawesome/free-solid-svg-icons";
 import DashPanel from "./DashPanel.vue";
 import FaIcon from "./FaIcon.vue";
-import type { TileName } from "./TileIcon.vue";
-import { COLUMNS, GAP, MIN_HEIGHT, PANELS, VIEWS, WHENS, drop, fit, hasFrameChoice, isBoth, isHolo, isLow, isNow, isPicture, minColumns, place, placeSlots, shift, sizeOf, slotsFor, squeeze, type Cell, type PanelId } from "../lib/board";
-import { TILES } from "../lib/shipActions";
+import { COLUMNS, GAP, MIN_HEIGHT, PANELS, VIEWS, WHENS, buttonsOf, drop, fit, hasFrameChoice, isBoth, isHolo, isLow, isNow, isPicture, minColumns, place, placeSlots, shift, sizeOf, slotsFor, squeeze, type Cell, type PanelId, type Tile } from "../lib/board";
 
 export interface PanelState {
   shown: boolean;
@@ -85,11 +83,11 @@ function toggleItem(cell: Cell, item: string) {
 }
 
 /** The chosen ones in their order, then the rest. */
-const tileRows = (cell: Cell): TileName[] => [...cell.tiles, ...TILES.filter((t) => !cell.tiles.includes(t))];
-function toggleTile(cell: Cell, tile: TileName) {
+const tileRows = (cell: Cell): Tile[] => [...cell.tiles, ...buttonsOf(cell.id).filter((t) => !cell.tiles.includes(t))];
+function toggleTile(cell: Cell, tile: Tile) {
   change(cell.id, { tiles: cell.tiles.includes(tile) ? cell.tiles.filter((t) => t !== tile) : [...cell.tiles, tile] });
 }
-function moveTile(cell: Cell, tile: TileName, by: -1 | 1) {
+function moveTile(cell: Cell, tile: Tile, by: -1 | 1) {
   const tiles = [...cell.tiles];
   const from = tiles.indexOf(tile);
   if (from < 0 || !tiles[from + by]) return;
@@ -266,8 +264,8 @@ onUnmounted(() => watcher.disconnect());
           </template>
           <label v-if="isHolo(panel.id)"><input type="checkbox" :checked="cell.spin" @change="change(panel.id, { spin: !cell.spin })" /> Turn by itself</label>
           <label v-for="item in panel.items" :key="item"><input type="checkbox" :checked="!cell.off.includes(item)" @change="toggleItem(cell, item)" /> {{ item }}</label>
-          <div v-if="panel.id === 'ship'" class="tiles" role="group" aria-label="Buttons, in their order">
-            <p class="cell__when">Buttons, in their order. Your ship or the game may not have all of them.</p>
+          <div v-if="buttonsOf(panel.id).length" class="tiles" role="group" aria-label="Buttons, in their order">
+            <p class="cell__when">Buttons, in their order. {{ panel.id === "ship" ? "Your ship or the game" : "The game" }} may not have all of them.</p>
             <div v-for="t in tileRows(cell)" :key="t" class="tiles__row">
               <label><input type="checkbox" :checked="cell.tiles.includes(t)" @change="toggleTile(cell, t)" /> {{ t }}</label>
               <template v-if="cell.tiles.includes(t)">

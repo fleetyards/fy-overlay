@@ -1,4 +1,4 @@
-//! Switches parts of the ship from the dashboard, through the game's own
+//! Switches parts of the ship from the dashboard, and plays emotes and the like on foot, through the game's own
 //! `TriggerGameAction` (5.0+). No keys are pressed. The game only takes part once the player
 //! allows it with **Game Telemetry Actions** in its options, and offers no combat actions.
 
@@ -49,6 +49,55 @@ const ALLOWED: [&str; 34] = [
     "v_atc_loading_area_request",
 ];
 
+/// What the player does themselves. The game only has toggles for the helmet and the flashlight, and tells
+/// no state of them: the dashboard asks twice before the helmet where there is no air.
+const ON_FOOT: [&str; 40] = [
+    "toggle_flashlight",
+    "toggleEquipHelmet",
+    "visor_wipe",
+    "mobiglas",
+    "v_starmap",
+    "pc_pit_inventory",
+    "emote_wave",
+    "emote_salute",
+    "emote_agree",
+    "emote_disagree",
+    "emote_point",
+    "emote_come",
+    "emote_greet",
+    "emote_wait",
+    "emote_clap",
+    "emote_cheer",
+    "emote_dance",
+    "emote_laugh",
+    "emote_sit",
+    "emote_sleep",
+    "emote_bow",
+    "emote_attention",
+    "emote_atease",
+    "emote_launch",
+    "emote_whistle",
+    "emote_flex",
+    "emote_flirt",
+    "emote_gasp",
+    "emote_gloat",
+    "emote_taunt",
+    "emote_threaten",
+    "emote_angry",
+    "emote_rude",
+    "emote_chicken",
+    "emote_blah",
+    "emote_bored",
+    "emote_burp",
+    "emote_cry",
+    "emote_failure",
+    "emote_smell",
+];
+
+fn allowed(action: &str) -> bool {
+    ALLOWED.contains(&action) || ON_FOOT.contains(&action)
+}
+
 const ANSWERS_WITHIN: Duration = Duration::from_secs(3);
 const SWITCHED_OFF: &str = "The game doesn't allow it yet. Switch on Game Telemetry Actions in its options, under Comms, FOIP, VR & Head Tracking.";
 
@@ -73,15 +122,16 @@ pub(crate) fn disconnected() {
 
 /// Of what the game offers, what the dashboard has a use for.
 pub(crate) fn usable(list: &pb::ListTriggerableActionsResponse) -> Vec<String> {
-    list.actions.iter().map(|a| &a.action_name).filter(|n| ALLOWED.contains(&n.as_str())).cloned().collect()
+    list.actions.iter().map(|a| &a.action_name).filter(|n| allowed(n)).cloned().collect()
 }
 
 /// What to tell the player, if anything.
-fn verdict(status: pb::TriggerGameActionStatus) -> Result<(), String> {
+fn verdict(status: pb::TriggerGameActionStatus, on_foot: bool) -> Result<(), String> {
     use pb::TriggerGameActionStatus as S;
     match status {
         S::Ok => Ok(()),
         S::RateLimited => Err("That was too fast for the game. Try again in a moment.".into()),
+        S::MapInactive if on_foot => Err("The game doesn't take that right now.".into()),
         S::MapInactive => Err("The game doesn't take that right now. Are you in the pilot's seat?".into()),
         S::Filtered => Err("The game blocks this right now.".into()),
         S::UnknownAction => Err("This version of the game doesn't know this action.".into()),
@@ -102,14 +152,15 @@ fn refusal(code: Code) -> String {
 
 #[tauri::command]
 pub async fn ship_action(action: String) -> Result<(), String> {
-    if !ALLOWED.contains(&action.as_str()) {
+    if !allowed(&action) {
         return Err("The overlay doesn't use this action.".into());
     }
     let link = LINK.lock().ok().and_then(|l| l.as_ref().map(|l| (l.client.clone(), l.pass.clone())));
     let Some((mut client, pass)) = link else { return Err("The game isn't connected.".into()) };
+    let on_foot = ON_FOOT.contains(&action.as_str());
     let call = client.trigger_game_action(request(pb::TriggerGameActionRequest { action_name: action, hold_ms: None }, pass.as_deref()));
     match tokio::time::timeout(ANSWERS_WITHIN, call).await {
-        Ok(Ok(answer)) => verdict(answer.get_ref().status()),
+        Ok(Ok(answer)) => verdict(answer.get_ref().status(), on_foot),
         Ok(Err(e)) => Err(refusal(e.code())),
         Err(_) => Err("The game didn't answer.".into()),
     }
@@ -127,13 +178,15 @@ mod tests {
     #[test]
     fn only_harmless_actions_are_used() {
         assert_eq!(usable(&offer(&["v_eject", "v_lights_on", "v_self_destruct"])), ["v_lights_on"]);
+        assert_eq!(usable(&offer(&["emote_wave", "v_emergency_exit", "toggleEquipHelmet"])), ["emote_wave", "toggleEquipHelmet"]);
     }
 
     #[test]
     fn says_what_to_switch_on() {
         assert!(refusal(Code::PermissionDenied).contains("Game Telemetry Actions"));
-        assert!(verdict(pb::TriggerGameActionStatus::Ok).is_ok());
-        assert!(verdict(pb::TriggerGameActionStatus::MapInactive).is_err());
+        assert!(verdict(pb::TriggerGameActionStatus::Ok, false).is_ok());
+        assert!(verdict(pb::TriggerGameActionStatus::MapInactive, false).unwrap_err().contains("pilot"));
+        assert!(!verdict(pb::TriggerGameActionStatus::MapInactive, true).unwrap_err().contains("pilot"));
     }
 
     #[tokio::test]

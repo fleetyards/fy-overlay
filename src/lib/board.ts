@@ -9,6 +9,7 @@
 // so nothing has to scroll.
 
 import type { TileName } from "../components/TileIcon.vue";
+import { DEFAULT_FOOT_TILES, FOOT_TILES, type FootTile } from "./footActions";
 import { DEFAULT_TILES, TILES } from "./shipActions";
 
 export const COLUMNS = 12;
@@ -54,6 +55,7 @@ export const PANELS = [
   { id: "holo", title: "Hologram", x: 0, items: ["Shield ring", "Hull and shields", "Follow the flight"], empty: PICTURE },
   { id: "body", title: "Body", x: 0, items: [], empty: "Shows up while you're out of a ship." },
   { id: "ship", title: "Ship", x: 0, items: ["Hull", "Shields", "Shield sides"], empty: SHIP },
+  { id: "actions", title: "Actions", x: 0, items: [], empty: "Shows up while you're in game and it offers any of the buttons you picked." },
   { id: "power", title: "Power", x: 0, items: [], empty: SHIP },
   { id: "weapons", title: "Weapons", x: 0, items: ["Guns", "Countermeasures"], empty: "Shows up in a ship with weapons." },
   { id: "quantum", title: "Quantum travel", x: 4, items: ["Arrival in", "Distance", "Spool", "Calibration", "Fuel"], empty: "Takes the place of the fuel while a route is set." },
@@ -88,12 +90,20 @@ export const WHENS = [
 ] as const;
 export type When = (typeof WHENS)[number]["id"];
 /** The panels that have something to show in a ship and out of one. */
-const BOTH: readonly PanelId[] = ["pulse", "surroundings", "location", "you", "contract", "fleet-contracts", "markers", "performance"];
+const BOTH: readonly PanelId[] = ["pulse", "surroundings", "location", "you", "contract", "fleet-contracts", "markers", "performance", "actions"];
 export const isBoth = (id: PanelId) => BOTH.includes(id);
 export const isNow = (c: Pick<Cell, "when">, inShip: boolean) => c.when === "always" || (c.when === "ship") === inShip;
 
 /** Panels that take turns in one place. */
 const TURNS: readonly (readonly PanelId[])[] = [["holo", "body"], ["quantum", "fuel"]];
+
+export type Tile = TileName | FootTile;
+/** The panels with buttons to pick from. */
+const BUTTONS: Partial<Record<PanelId, { all: readonly Tile[]; usual: readonly Tile[] }>> = {
+  ship: { all: TILES, usual: DEFAULT_TILES },
+  actions: { all: FOOT_TILES, usual: DEFAULT_FOOT_TILES },
+};
+export const buttonsOf = (id: PanelId): readonly Tile[] => BUTTONS[id]?.all ?? [];
 
 export interface Cell {
   id: PanelId;
@@ -113,8 +123,8 @@ export interface Cell {
   spin: boolean;
   /** The items that are switched off. */
   off: string[];
-  /** The tiles of the ship panel, in their order; none in the others. */
-  tiles: TileName[];
+  /** The buttons of the ship and the actions panel, in their order; none in the others. */
+  tiles: Tile[];
 }
 
 export interface Board {
@@ -132,13 +142,12 @@ const whole = (v: unknown, fallback: number) => (typeof v === "number" && Number
 
 type Row = [id: PanelId, x: number, w: number, share: number, more?: Partial<Cell>];
 
-const tilesOf = (id: PanelId) => (id === "ship" ? [...DEFAULT_TILES] : []);
+const tilesOf = (id: PanelId): Tile[] => [...(BUTTONS[id]?.usual ?? [])];
 
 /** A saved choice of tiles. Up to 0.19 they were items like the others, and only the ones switched off were kept. */
-function readTiles(id: PanelId, tiles: unknown, off: unknown): TileName[] {
-  if (id !== "ship") return [];
+function readTiles(id: PanelId, tiles: unknown, off: unknown): Tile[] {
   if (!Array.isArray(tiles)) return tilesOf(id).filter((t) => !(Array.isArray(off) && off.includes(t)));
-  return [...new Set(tiles)].filter((t): t is TileName => TILES.includes(t));
+  return [...new Set(tiles)].filter((t): t is Tile => buttonsOf(id).includes(t));
 }
 
 /** The panels of a layout from top to bottom; the ones it doesn't name are hidden, last. */
@@ -161,6 +170,7 @@ export const defaultBoard = (): Board =>
     ["holo", 0, 4, 6],
     ["body", 0, 4, 6],
     ["ship", 0, 4, 6, STATES_ONLY],
+    ["actions", 0, 4, 4, FOOT],
     ["performance", 0, 4, 4, FOOT],
     ["flight", 4, 4, 6],
     ["you", 4, 4, 4],
@@ -195,7 +205,8 @@ const SINCE_FLIGHT: typeof FORMER = {
 
 /** Which of the layouts it still is, if nobody arranged it. */
 function formerOf(cells: Cell[], layouts: typeof FORMER) {
-  const print = cells.filter((c) => !c.hidden).map((c) => `${c.id}:${c.x}+${c.w}/${c.share}`).join(" ");
+  // The actions came later, and were added to what was saved.
+  const print = cells.filter((c) => !c.hidden && c.id !== "actions").map((c) => `${c.id}:${c.x}+${c.w}/${c.share}`).join(" ");
   return (Object.keys(layouts) as (keyof typeof FORMER)[]).find((k) => layouts[k] === print);
 }
 const layoutNow = (former: keyof typeof FORMER) => (former === "default" ? defaultBoard() : presetBoard(former));
@@ -295,8 +306,9 @@ export function presetBoard(preset: Preset): Board {
           ["flight", 2, 4, 12],
           ["lights", 6, 2, 4],
           ["ship", 6, 2, 8, STATES_ONLY],
-          ["location", 6, 2, 4, FOOT],
+          ["actions", 6, 2, 8, FOOT],
           ["performance", 6, 2, 4, FOOT],
+          ["location", 8, 2, 4, FOOT],
           ["quantum", 8, 2, 4],
           ["fuel", 8, 2, 4, TANKS_ONLY],
           ["weapons", 8, 2, 4],
@@ -310,7 +322,8 @@ export function presetBoard(preset: Preset): Board {
           ["holo", 0, 6, 3],
           ["body", 0, 6, 4],
           ["ship", 6, 6, 3, STATES_ONLY],
-          ["location", 6, 6, 4, FOOT],
+          ["actions", 6, 6, 3, FOOT],
+          ["location", 6, 6, 2, FOOT],
           ["quantum", 0, 6, 2],
           ["fuel", 0, 6, 2, TANKS_ONLY],
           ["lights", 6, 6, 2],
