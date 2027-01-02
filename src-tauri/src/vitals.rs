@@ -1176,7 +1176,7 @@ pub fn vitals_set_scale(app: AppHandle, squad: bool, scale: f64) -> Size {
 /// A corner of the unlocked window was grabbed with the mouse.
 #[tauri::command(async)]
 pub fn vitals_pull_start(app: AppHandle, window: WebviewWindow, left: bool, top: bool) {
-    let Some(part) = Part::of(window.label()).filter(|_| !locked()) else { return };
+    let Some(part) = Part::of(window.label()).filter(|p| *p != Part::Toasts && !locked()) else { return };
     let (Ok(p), Ok(size), Ok(cursor)) = (window.outer_position(), window.outer_size(), app.cursor_position()) else { return };
     let (width, height) = (size.width as i32, size.height as i32);
     let pull = Pull {
@@ -1201,7 +1201,8 @@ pub fn vitals_pull(app: AppHandle, window: WebviewWindow) -> Size {
     let cursor = (cursor.x, cursor.y);
     let unit = factor * scale(part);
     let content = with(|s| match part {
-        Part::Vitals => {
+        // The notifications have no corners to pull.
+        Part::Vitals | Part::Toasts => {
             s.settings.scale = Some(pull.scale(cursor));
             s.frame(part).content
         }
