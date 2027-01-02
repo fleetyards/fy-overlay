@@ -1,0 +1,51 @@
+Package: fleetyards-overlay
+Architecture: amd64
+Version: 0.20.0
+Priority: optional
+Maintainer: Fleetyards
+Installed-Size: 42179
+Depends: libayatana-appindicator3-1, libwebkit2gtk-4.1-0, libgtk-3-0
+Filename: ./fleetyards-overlay_0.20.0_amd64.deb
+Size: 14024286
+MD5sum: 0ca82cd8e0f010e70f22bea63ff5ffa0
+SHA1: aeaa4cb51a669ff39b0dcc299a2d302d3d687aaf
+SHA256: ef10dec7ea605f9be88cd136682644fc0cf36353569f62a8168399ac8fb1ff34
+SHA512: 349a9ae06fb8dc82c2a09888588151a169654a60889db44453b9430e0821c0add5e7a698633c917e10f158725114efd44385a9bd001a29ad4b380b0d251d3e52
+Homepage: https://fleetyards.net/overlay/
+Description: Star Citizen overlay by Fleetyards
+ (none)
+
+Package: fleetyards-overlay
+Architecture: amd64
+Version: 0.21.0
+Priority: optional
+Maintainer: Fleetyards
+Installed-Size: 42136
+Depends: libayatana-appindicator3-1, libwebkit2gtk-4.1-0, libgtk-3-0
+Filename: ./fleetyards-overlay_0.21.0_amd64.deb
+Size: 14001808
+MD5sum: 8046e6b0153c30130250db448139b075
+SHA1: 9e7fbba6f5092cbd790e88f8ac1cfe8f86bdcd09
+SHA256: 3bbd2adaa81e693846d4b7c126fbe70c545e8f554cd7bf59682acbdd0bc9d6b9
+SHA512: 24f24b35b72dca6daf1048a2dfce7d1669e2489bace8a13d9b7d9056a3d313565f333310824f96e7b32de298703d7a6b2d1739c54fb80d520729267f12a95319
+Homepage: https://fleetyards.net/overlay/
+Description: Star Citizen overlay by Fleetyards
+ (none)
+
+Package: fleetyards-overlay
+Architecture: amd64
+Version: 0.22.0
+Priority: optional
+Maintainer: Fleetyards
+Installed-Size: 42199
+Depends: libayatana-appindicator3-1, libwebkit2gtk-4.1-0, libgtk-3-0
+Filename: ./fleetyards-overlay_0.22.0_amd64.deb
+Size: 14026826
+MD5sum: f686f53002b298b17fa97b035a97ba57
+SHA1: 2868efc672d421cdc5919223ac0ea1dd7dc1587d
+SHA256: 774a9f2c56948c9fb1b15a0a42e59b6b2dee705399cb201d050ab9d5690ff693
+SHA512: 39529619b27d4b61c4d573bd061a74a18949da8925252c60b695b8d78cb26417bcdd89f6451c2715d89095dd3ec6a023d77cee7acffb96f465627e2df5c24f12
+Homepage: https://fleetyards.net/overlay/
+Description: Star Citizen overlay by Fleetyards
+ (none)
+

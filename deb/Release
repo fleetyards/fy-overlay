@@ -1,0 +1,19 @@
+Date: Sat, 02 Jan 2027 15:38:08 +0000
+Label: Fleetyards Overlay
+Origin: Fleetyards
+MD5Sum:
+ c8842663247b82c7f2af80a8759fe084             1971 Packages
+ 918dda10f8819c5bf6a12fe70e969bdb              841 Packages.gz
+ 4fc5e534f079e1fc0fea70e50c004bec               83 Release
+SHA1:
+ 09892cd3945e6b16fe2376db49197b148a1525f5             1971 Packages
+ 9d1296634e5b6ff888fa97da889beb31618ee150              841 Packages.gz
+ faf7062c56f90a126dd8439a2d72a96e1141f232               83 Release
+SHA256:
+ 906cc4cd84b3efd25414f710e6f4d9f00780173fe1c5c52b2efdb09ef298d051             1971 Packages
+ 9c44bbc8d3b1191853e74316ca6990172036af8e3dc3668bfaadc975809f07c7              841 Packages.gz
+ c87f017edbc408af79171741b55fac097d725f901ac495478df4f7d440c28f08               83 Release
+SHA512:
+ 28059e79070a3c926a1adc86b887d184ffee3307ca98687bcad9b71f12ab2c4ef884c50c17e26659673ae23ee0b452bb0962c15f3c8616d6072b6e29b26f3b1e             1971 Packages
+ 66a462ea111c90740702bfff9105a598790074ed51f35d9e166406fad4a3f4683d1fb9443077b385a38a05b84ebd1ed35b12a363ffc82e822397da078203a59a              841 Packages.gz
+ d44ebedbbb6e9ae65f6f57f542d0d0424b67e97ae6f3d3040964d41289feeabc89282fd2b8fe1e013cba5e4297399e50f8c7419bdb1ac4f391d8693bddb0da96               83 Release
