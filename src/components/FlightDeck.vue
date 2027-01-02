@@ -146,13 +146,13 @@ const figures = computed(() =>
   <div ref="root" class="deck" role="img" :aria-label="spoken">
     <svg v-if="full" :width="w" :height="h" :viewBox="`0 0 ${w} ${h}`" aria-hidden="true">
       <defs>
-        <!-- The picture is grey clay, which takes the look's colour and keeps its shading. -->
+        <!-- As on the web app's ship page: the painted picture, its colours laid over with the look's. -->
         <filter :id="`${id}-tint`" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
-          <feColorMatrix type="saturate" values="0" />
-          <feComponentTransfer result="clay"><feFuncR type="linear" slope="1.3" /><feFuncG type="linear" slope="1.3" /><feFuncB type="linear" slope="1.3" /></feComponentTransfer>
+          <feColorMatrix type="saturate" values="0" result="grey" />
           <feFlood class="tint" />
-          <feBlend in2="clay" mode="multiply" />
-          <feComposite in2="clay" operator="in" />
+          <!-- Multiplies the two. feBlend would leave a pale rim around the ship. -->
+          <feComposite in2="grey" operator="arithmetic" k1="1" />
+          <feComponentTransfer><feFuncR type="linear" slope="2.56" /><feFuncG type="linear" slope="2.56" /><feFuncB type="linear" slope="2.56" /></feComponentTransfer>
         </filter>
         <clipPath :id="`${id}-tape`"><rect :width="box.tape" :height="box.tapeH" rx="7" /></clipPath>
       </defs>
@@ -252,8 +252,13 @@ svg { display: block; overflow: visible; }
 .fill { fill: var(--tone); }
 .pointer { fill: var(--color-primary); }
 .craft { fill: none; stroke: var(--color-primary-tint); stroke-width: 2; stroke-linejoin: round; }
-/* The light looks have a softer one: their own colour is dark, for lettering. */
-.tint { flood-color: var(--craft, var(--color-primary)); }
+/* The look's colour, a little lighter and as bright in every look. At most 1 fits in a colour, so the filter brings it up. */
+.tint {
+  --hue: color-mix(in srgb, var(--color-primary) 85%, white);
+  --even: calc(var(--craft, 0.5) / (0.2126 * r + 0.7152 * g + 0.0722 * b));
+  flood-color: color(from var(--hue) srgb calc(r * var(--even)) calc(g * var(--even)) calc(b * var(--even)));
+}
+.ship { opacity: 0.9; }
 .readout { fill: var(--color-background); stroke: var(--color-primary); stroke-width: 2; }
 text { fill: var(--color-text); font-size: 16px; font-variant-numeric: tabular-nums; text-anchor: middle; dominant-baseline: central; }
 .num { font-weight: 600; }

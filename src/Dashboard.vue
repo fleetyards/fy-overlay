@@ -657,7 +657,7 @@ onUnmounted(() => {
             :boost="fraction(instruments.boost?.reserves)"
             :boost-low="instruments.boost?.critical"
             :mode="mode"
-            :picture="views.clay"
+            :picture="views.top"
             :on="(item) => on('flight', item)"
           />
         </template>

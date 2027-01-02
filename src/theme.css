@@ -369,7 +369,8 @@
   --color-lifted: #14171a;
   --color-text-dim: #525a61;
   --color-primary: #80602a;
-  --craft: color-mix(in srgb, var(--color-primary) 45%, white);
+  /* Darker than in the dark looks, to stand out from the light compass. */
+  --craft: 0.36;
   --color-on-primary: #ffffff;
   --color-success: #22693a;
   --color-danger: #ab1d2c;
@@ -404,7 +405,8 @@
   --color-lifted: #0a2542;
   --color-text-dim: #2f4c67;
   --color-primary: #0b5ca5;
-  --craft: color-mix(in srgb, var(--color-primary) 45%, white);
+  /* Darker than in the dark looks, to stand out from the light compass. */
+  --craft: 0.36;
   --color-on-primary: #ffffff;
   --color-success: #125c30;
   --color-danger: #a3142a;
