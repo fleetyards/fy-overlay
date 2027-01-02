@@ -17,12 +17,13 @@ import FlightDeck from "./components/FlightDeck.vue";
 import MarkersTile from "./components/MarkersTile.vue";
 import HeartTrace from "./components/HeartTrace.vue";
 import PanelBoard, { type PanelState } from "./components/PanelBoard.vue";
-import ScaleBar from "./components/ScaleBar.vue";
+import GamePerformance from "./components/GamePerformance.vue";
+import SurroundingsStrip, { type Reading } from "./components/SurroundingsStrip.vue";
 import ShieldRing from "./components/ShieldRing.vue";
 import ShipTile from "./components/ShipTile.vue";
 import type { TileName } from "./components/TileIcon.vue";
 import logo from "./assets/logo.png";
-import { PANELS, PRESETS, VIEWS, isUntouched, presetBoard, readBoard, startBoard, type Board, type PanelId, type Preset } from "./lib/board";
+import { PANELS, PRESETS, VIEWS, isNow, isUntouched, presetBoard, readBoard, startBoard, type Board, type PanelId, type Preset } from "./lib/board";
 import { shipLamps, type Lamp } from "./lib/annunciator";
 import { useContracts } from "./lib/contracts";
 import { edge as edgeShape } from "./lib/edge";
@@ -293,8 +294,10 @@ const surroundings = computed(() => {
   const v = actor.value?.vitals;
   const outside = env.value?.external_temperature;
   const radiation = env.value?.ambient_radiation_rate;
-  const reading = (label: string, value: number | undefined, digits: number, unit: string, min: number, max: number) => ({ label, value: value ?? null, text: fixed(value, digits), unit, min, max });
+  const air = env.value?.breathable_atmosphere;
+  const reading = (label: string, value: number | undefined, digits: number, unit: string, min: number, max: number): Reading => ({ label, value: value ?? null, text: fixed(value, digits), unit, min, max });
   return [
+    { ...reading("Air", air === undefined ? undefined : Number(air), 0, "", 0, 1), text: air === undefined ? "–" : air ? "Good" : "None", lamp: true, warn: air === false },
     { ...reading("Body", bodyHeat.value, 1, "°C", 33, 41), good: FINE_HEAT, warn: offHeat.value },
     reading("Outside", outside, 0, "°C", -100, 100),
     reading("Pressure", v?.pressure, 2, "atm", 0, 2),
@@ -524,26 +527,14 @@ const dead = computed(() => {
 });
 const intoxication = computed(() => actor.value?.vitals?.intoxication_level ?? 0);
 
+/** What has a panel of its own right now, You leaves to that. */
+const apart = (id: PanelId) => board.value.cells.some((c) => c.id === id && !c.hidden && isNow(c, !!vehicle.value));
 const heart = computed(() => {
   const v = actor.value?.vitals;
   const health = share(v?.health);
   const bpm = v?.heart_rate || null;
   return v ? { bpm, health, level: worse(level(health), pulseLevel(bpm)) } : null;
 });
-
-const performance = computed(() => {
-  const d = debug.value;
-  if (!d) return [];
-  return [
-    { label: "FPS", value: d.fps.toFixed(0) },
-    { label: "Frame time", value: `${d.frame_time_ms.toFixed(1)} ms` },
-    d.server && { label: "Server FPS", value: d.server.fps.toFixed(0) },
-    d.network && { label: "Ping", value: `${d.network.ping_ms.toFixed(0)} ms` },
-    d.network && { label: "Packet loss", value: `${d.network.packet_loss_percent.toFixed(1)} %` },
-    d.vram && { label: "Video memory", value: `${(d.vram.used_mb / 1024).toFixed(1)} of ${(d.vram.budget_mb / 1024).toFixed(1)} GB` },
-  ].filter((r) => !!r);
-});
-const performanceShown = computed(() => performance.value.filter((r) => on("performance", r.label)));
 
 const panels = computed<Record<PanelId, PanelState>>(() => ({
   ...(Object.fromEntries(VIEWS.map((v) => [v.id, { shown: !!vehicle.value && !!views.value[v.view], missing: editing.value && !!vehicle.value, meta: ship.value?.name }])) as Record<(typeof VIEWS)[number]["id"], PanelState>),
@@ -556,19 +547,18 @@ const panels = computed<Record<PanelId, PanelState>>(() => ({
   fuel: { shown: fuel.value.length > 0 && !onRoute.value },
   flight: { shown: !!instruments.value, meta: mode.value },
   lights: { shown: lamps.value.length > 0 },
-  surroundings: { shown: !!actor.value, meta: env.value ? (env.value.breathable_atmosphere ? "Air is breathable" : "No air to breathe") : null },
+  surroundings: { shown: !!actor.value, meta: env.value && !on("surroundings", "Air") ? (env.value.breathable_atmosphere ? "Air is breathable" : "No air to breathe") : null },
   pulse: { shown: !!heart.value },
   body: { shown: onFoot.value, meta: dead.value ? "Dead" : injuries.value.length ? `${injuries.value.length} injured` : "Unhurt" },
   you: {
     shown: !!actor.value,
-    // On foot the pulse has a panel of its own.
-    meta: onFoot.value ? stance.value : actor.value?.vitals ? `${Math.round(actor.value.vitals.heart_rate)} bpm` : null,
+    meta: actor.value?.vitals ? `${Math.round(actor.value.vitals.heart_rate)} bpm` : null,
   },
   location: { shown: !!actor.value },
   contract: { shown: contractsShown.value, meta: accepted.value > 1 ? `${accepted.value} accepted` : contract.value?.giver_name },
   "fleet-contracts": { shown: jobs.value.length > 0 || (!editing.value && !!contractsProblem.value), missing: editing.value, meta: jobs.value.length === 1 ? jobs.value[0].name : null },
   markers: { shown: true },
-  performance: { shown: performance.value.length > 0 },
+  performance: { shown: !!debug.value },
 }));
 
 async function toggleTop() {
@@ -665,7 +655,7 @@ onUnmounted(() => {
           <AnnunciatorPanel :lamps="lamps" />
         </template>
         <template #surroundings>
-          <div class="scales"><ScaleBar v-for="r in surroundings" :key="r.label" v-bind="r" /></div>
+          <SurroundingsStrip :readings="surroundings" />
         </template>
         <template #holo>
           <template v-if="ship && vehicle">
@@ -781,6 +771,7 @@ onUnmounted(() => {
                 <DashBar v-for="b in vitals" :key="b.label" v-bind="b" />
               </div>
             </div>
+            <HeartTrace v-if="heart && on('you', 'Heartbeat') && !apart('pulse')" v-bind="heart" class="slot-tall" line-only />
             <p v-if="noAir" class="sub warn">The air outside is not breathable.</p>
             <div v-if="on('you', 'Injuries')" class="injuries" :class="{ 'slot-large': !injuries.length }">
               <span class="row__label">Injuries</span>
@@ -794,8 +785,7 @@ onUnmounted(() => {
               </TransitionGroup>
             </div>
             <div v-if="on('you', 'Outside') || on('you', 'Intoxication') || on('you', 'Crime stat')" class="list slot-more">
-              <!-- On foot the surroundings say it. -->
-              <div v-if="actor.environment && !onFoot && on('you', 'Outside')" class="row">
+              <div v-if="actor.environment && !apart('surroundings') && on('you', 'Outside')" class="row">
                 <span class="row__label">Outside</span>
                 <span class="row__value">{{ actor.environment.external_temperature.toFixed(0) }} °C, {{ actor.environment.breathable_atmosphere ? "breathable" : "no air" }}</span>
               </div>
@@ -829,9 +819,8 @@ onUnmounted(() => {
           <MarkersTile :form="on('markers', 'New marker')" :list="on('markers', 'Your markers')" />
         </template>
         <template #performance>
-          <div class="list slot-few">
-            <div v-for="r in performanceShown" :key="r.label" class="row"><span class="row__label">{{ r.label }}</span><span class="row__value">{{ r.value }}</span></div>
-          </div>
+          <!-- While it loads, slow is normal. -->
+          <GamePerformance v-if="debug" :debug="debug" :judge="!!actor" :on="(item) => on('performance', item)" />
         </template>
       </PanelBoard>
     </component>
@@ -960,7 +949,6 @@ button.chip { font: inherit; font-size: 0.75rem; cursor: pointer; }
 
 .stage { position: relative; }
 .under { display: grid; flex: none; gap: 10px; padding: 4px 16px 14px; }
-.scales { display: grid; flex: 1; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-content: space-evenly; gap: 14px 24px; }
 .switches { display: grid; flex: 1; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); grid-auto-rows: minmax(36px, 84px); gap: 8px; min-height: 0; }
 .tanks { display: flex; flex: 1; gap: 12px; min-height: 0; }
 @container slot (max-height: 200px) { .tanks { flex-direction: column; justify-content: space-evenly; gap: 4px; } }

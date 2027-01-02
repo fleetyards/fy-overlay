@@ -6,7 +6,7 @@ import { faChevronDown, faChevronUp, faEyeSlash, faListCheck, faSquare, faUpDown
 import DashPanel from "./DashPanel.vue";
 import FaIcon from "./FaIcon.vue";
 import type { TileName } from "./TileIcon.vue";
-import { COLUMNS, GAP, MIN_HEIGHT, PANELS, VIEWS, WHENS, drop, fit, hasFrameChoice, isBoth, isHolo, isNow, isPicture, minColumns, place, placeSlots, shift, sizeOf, slotsFor, squeeze, type Cell, type PanelId } from "../lib/board";
+import { COLUMNS, GAP, MIN_HEIGHT, PANELS, VIEWS, WHENS, drop, fit, hasFrameChoice, isBoth, isHolo, isLow, isNow, isPicture, minColumns, place, placeSlots, shift, sizeOf, slotsFor, squeeze, type Cell, type PanelId } from "../lib/board";
 import { TILES } from "../lib/shipActions";
 
 export interface PanelState {
@@ -245,7 +245,7 @@ onUnmounted(() => watcher.disconnect());
             <button v-if="hasFrameChoice(panel.id)" class="btn btn--xs btn--bare" :class="{ active: cell.framed }" :aria-pressed="cell.framed" :aria-label="`Frame around ${panel.title}`" title="With or without the frame" @click="change(panel.id, { framed: !cell.framed })">
               <FaIcon :icon="faSquare" />
             </button>
-            <button v-if="panel.items.length || slots" class="btn btn--xs btn--bare" :class="{ active: options === panel.id }" :aria-expanded="options === panel.id" :aria-label="`Options of ${panel.title}`" :title="slots ? 'Height, and what it shows' : 'What it shows'" @click="options = options === panel.id ? null : panel.id">
+            <button v-if="panel.items.length || slots" class="btn btn--xs btn--bare" :class="{ active: options === panel.id }" :aria-expanded="options === panel.id" :aria-label="`Options of ${panel.title}`" :title="slots && !isLow(panel.id) ? 'Height, and what it shows' : 'What it shows'" @click="options = options === panel.id ? null : panel.id">
               <FaIcon :icon="faListCheck" />
             </button>
             <button class="btn btn--xs btn--bare" :aria-label="`Hide ${panel.title}`" title="Hide" @click="change(panel.id, { hidden: true })"><FaIcon :icon="faEyeSlash" /></button>
@@ -255,7 +255,7 @@ onUnmounted(() => watcher.disconnect());
         </DashPanel>
         <div v-if="editing && options === panel.id" class="cell__options arrive" role="group" :aria-label="`What ${panel.title} shows`">
           <p class="cell__when">{{ panel.empty }}</p>
-          <div v-if="slots" class="cell__slots" role="group" :aria-label="`Height of ${panel.title}`">
+          <div v-if="slots && !isLow(panel.id)" class="cell__slots" role="group" :aria-label="`Height of ${panel.title}`">
             <button v-for="s in slotSizes" :key="s.share" class="btn btn--xs" :class="{ active: cell.share === s.share }" :aria-pressed="cell.share === s.share" @click="change(panel.id, { share: s.share })">{{ s.title }}</button>
           </div>
           <div v-if="isBoth(panel.id)" class="cell__slots" role="group" :aria-label="`When ${panel.title} is there`">

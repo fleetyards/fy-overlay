@@ -126,7 +126,12 @@ panels, and choose what each one shows, with the sliders button. While you do, t
 arrange them without it running. Switch between **In a ship**, **Route set**, **Quantum jump** and **On foot** to see them all: they share one layout. A panel that
 has something to show in both can be kept to one of them in its options.
 
-The flight instruments, the hologram, the warnings and your body stand without a frame, as they show what they are. The square button on them gives them one while you customize.
+The flight instruments, the hologram, the warnings, your body and the surroundings stand without a frame, as they show what they are. The square button on them gives them one while you customize.
+
+**Surroundings** is a strip of small gauges above the hologram: the air, your body heat, and the temperature, pressure, gravity and radiation outside. Orange is a warning.
+**Performance** has the frame rate with its last minute, and beside it the server's frame rate, ping, packet loss and video memory, in orange or red once they are slow or full. Both stay low and leave the room to the others.
+
+![The dashboard on foot, with the surroundings at the top left and the performance below](docs/images/dashboard-foot.png)
 
 With a connected Fleetyards account, the dashboard shows the name and serial your ship has in your hangar while you fly it. The game only tells the model, so if you have several of one, it asks once which it is. The button with the two arrows beside the name changes that. Your flights are logged on the same ship.
 
@@ -158,9 +163,9 @@ It is on unless you pulled a panel to a height of your own in an earlier version
 
 ![The Dash tab while the dashboard is in a window of its own](docs/images/dashboard-moved.png)
 
-Out of a ship, the lamps are about you: health, oxygen, food, water, body heat, air, radiation, injuries, armistice zones and your crime stat. **Surroundings** shows the
-temperatures, pressure, gravity and radiation, and the Heartbeat panel traces your pulse, in orange or red when your
-health is low or your pulse is too high. The Body panel shows you as a hologram in
+Out of a ship, the lamps are about you: health, oxygen, food, water, body heat, air, radiation, injuries, armistice zones and your crime stat. Where there is
+room, the You panel also traces your heartbeat, in orange or red when your
+health is low or your pulse is too high. Under **Customize** it can have a panel of its own. The Body panel shows you as a hologram in
 the armour you wear, with the parts the game reports as injured in orange or red;
 the You panel lists those injuries with their treatment tier. The game notes injuries in its
 `Game.log` but not their treatment, so they stay until you die or start the game again. What you

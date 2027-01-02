@@ -24,6 +24,9 @@ export const SLOTS = [
   { share: 12, title: "Full" },
 ] as const;
 const SHARES = 12;
+/** Panels with a line or two of figures stay this low on a board that fits the screen, and leave the room to the others. */
+const LOW: Partial<Record<PanelId, number>> = { surroundings: 76, performance: 156 };
+export const isLow = (id: PanelId) => LOW[id] !== undefined;
 export const slotsFor = (height: number) => SLOTS.filter((s) => height > 1400 || s.share >= 4);
 const MIN_WIDTH = 220;
 
@@ -55,10 +58,10 @@ export const PANELS = [
   { id: "weapons", title: "Weapons", x: 0, items: ["Guns", "Countermeasures"], empty: "Shows up in a ship with weapons." },
   { id: "quantum", title: "Quantum travel", x: 4, items: ["Arrival in", "Distance", "Spool", "Calibration", "Fuel"], empty: "Takes the place of the fuel while a route is set." },
   { id: "fuel", title: "Fuel", x: 4, items: ["Hydrogen", "Quantum fuel", "Boost"], empty: "Shows up while you're in a ship. A route takes its place if Quantum travel is on the board." },
-  { id: "pulse", title: "Heartbeat", x: 4, items: [], empty: GAME },
-  { id: "surroundings", title: "Surroundings", x: 4, items: ["Body", "Outside", "Pressure", "Gravity", "Radiation"], empty: GAME },
+  { id: "pulse", title: "Heartbeat", x: 4, items: [], empty: "Shows up while you're in game. Without it, your heartbeat is in the You panel." },
+  { id: "surroundings", title: "Surroundings", x: 0, items: ["Air", "Body", "Outside", "Pressure", "Gravity", "Radiation"], empty: GAME },
   { id: "location", title: "Location", x: 4, items: ["Path", "Jurisdiction", "Armistice zone"], empty: GAME },
-  { id: "you", title: "You", x: 8, items: ["Health", "Oxygen", "Food", "Water", "Injuries", "Outside", "Intoxication", "Crime stat"], empty: GAME },
+  { id: "you", title: "You", x: 4, items: ["Health", "Oxygen", "Food", "Water", "Heartbeat", "Injuries", "Outside", "Intoxication", "Crime stat"], empty: GAME },
   { id: "contract", title: "Contracts", x: 8, items: ["Current objective", "Objectives", "Time left", "Rewards", "Other contracts", "Finished"], empty: "Shows up once you accept a contract in the game." },
   { id: "fleet-contracts", title: "Fleet contracts", x: 8, items: ["Yours", "Open"], empty: "Shows up while your fleets on Fleetyards have contracts. Needs a connected account with up-to-date permissions." },
   { id: "markers", title: "Markers", x: 8, items: ["New marker", "Your markers"], empty: "Your markers, and a form for a new one." },
@@ -72,7 +75,7 @@ const isView = (id: PanelId) => VIEWS.some((v) => v.id === id);
 /** A picture of the ship or the player. */
 export const isPicture = (id: PanelId) => id === "holo" || id === "body" || isView(id);
 /** Shows what it is without a frame and a heading, so it comes without. */
-const isPlain = (id: PanelId) => id === "flight" || id === "lights" || isHolo(id);
+const isPlain = (id: PanelId) => id === "flight" || id === "surroundings" || id === "lights" || isHolo(id);
 /** Can do without a frame. */
 export const hasFrameChoice = (id: PanelId) => isPlain(id) || isView(id);
 export const isHolo = (id: PanelId) => id === "holo" || id === "body";
@@ -115,6 +118,8 @@ export interface Cell {
 }
 
 export interface Board {
+  /** Which overlay saved it: 2 since 0.22, when the surroundings went on top without a frame. */
+  version: 2;
   /** The panels are as high as their content or as pulled. Otherwise they fill the height of the screen, by their shares. */
   free: boolean;
   cells: Cell[];
@@ -141,7 +146,7 @@ function build(rows: Row[]): Board {
   const cell = (id: PanelId, x: number, w = 4, share = 4): Cell => ({ id, x, w, h: null, share, hidden: false, when: "always", framed: !isPlain(id), view: null, spin: false, off: [], tiles: tilesOf(id) });
   const cells = rows.map(([id, x, w, share, more]) => ({ ...cell(id, x, w, share), ...more }));
   const rest = PANELS.filter((p) => !cells.some((c) => c.id === p.id)).map((p) => ({ ...cell(p.id, p.x), hidden: true }));
-  return { free: false, cells: [...cells, ...rest] };
+  return { version: 2, free: false, cells: [...cells, ...rest] };
 }
 
 /** The hologram has them already. */
@@ -152,19 +157,18 @@ const FOOT: Partial<Cell> = { when: "foot" };
 
 export const defaultBoard = (): Board =>
   build([
+    ["surroundings", 0, 4, 2],
     ["holo", 0, 4, 6],
     ["body", 0, 4, 6],
     ["ship", 0, 4, 6, STATES_ONLY],
-    ["location", 0, 4, 4, FOOT],
     ["performance", 0, 4, 4, FOOT],
     ["flight", 4, 4, 6],
-    ["pulse", 4, 4, 6, FOOT],
+    ["you", 4, 4, 4],
+    ["location", 4, 4, 2, FOOT],
     ["quantum", 4, 4, 4],
     ["fuel", 4, 4, 4, TANKS_ONLY],
-    ["weapons", 4, 4, 4],
-    ["surroundings", 4, 4, 6, FOOT],
     ["lights", 8, 4, 4],
-    ["you", 8, 4, 4],
+    ["weapons", 8, 4, 4],
     ["contract", 8, 4, 4],
     ["fleet-contracts", 8, 4, 4],
   ]);
@@ -179,15 +183,31 @@ const FORMER: Record<"default" | "edge-wide" | "edge-tall", string> = {
     "holo:0+12/6 body:0+12/6 ship:0+6/2 power:0+6/2 weapons:0+6/2 pulse:0+6/2 location:0+6/2 you:6+6/3 quantum:6+6/2 fuel:6+6/2 contract:6+6/3 fleet-contracts:6+6/2",
 };
 
+/** The ones from 0.17 to 0.21, with the surroundings in the middle column. */
+const SINCE_FLIGHT: typeof FORMER = {
+  default:
+    "holo:0+4/6 body:0+4/6 ship:0+4/6 location:0+4/4 performance:0+4/4 flight:4+4/6 pulse:4+4/6 quantum:4+4/4 fuel:4+4/4 weapons:4+4/4 surroundings:4+4/6 lights:8+4/4 you:8+4/4 contract:8+4/4 fleet-contracts:8+4/4",
+  "edge-wide":
+    "holo:0+2/12 body:0+2/12 flight:2+4/12 pulse:2+4/6 surroundings:2+4/6 lights:6+2/4 ship:6+2/8 location:6+2/4 performance:6+2/4 quantum:8+2/6 fuel:8+2/6 weapons:8+2/6 you:10+2/6 contract:10+2/6 fleet-contracts:10+2/4",
+  "edge-tall":
+    "flight:0+12/3 pulse:0+12/2 holo:0+6/3 body:0+6/4 ship:6+6/3 surroundings:6+6/4 quantum:0+6/2 fuel:0+6/2 lights:6+6/2 weapons:6+6/2 you:0+6/2 location:0+6/2 contract:6+6/2 fleet-contracts:0+6/2",
+};
+
+/** Which of the layouts it still is, if nobody arranged it. */
+function formerOf(cells: Cell[], layouts: typeof FORMER) {
+  const print = cells.filter((c) => !c.hidden).map((c) => `${c.id}:${c.x}+${c.w}/${c.share}`).join(" ");
+  return (Object.keys(layouts) as (keyof typeof FORMER)[]).find((k) => layouts[k] === print);
+}
+const layoutNow = (former: keyof typeof FORMER) => (former === "default" ? defaultBoard() : presetBoard(former));
+
 const NEW: readonly PanelId[] = ["flight", "lights", "surroundings"];
 
 /** Takes a layout from before the flight panel along: one nobody arranged becomes what it is now. */
 function renew(board: Board): Board {
   const old = board.cells.filter((c) => !NEW.includes(c.id));
-  const print = old.filter((c) => !c.hidden).map((c) => `${c.id}:${c.x}+${c.w}/${c.share}`).join(" ");
-  const former = (Object.keys(FORMER) as (keyof typeof FORMER)[]).find((k) => FORMER[k] === print);
+  const former = formerOf(old, FORMER);
   if (former && !board.free) {
-    const now = former === "default" ? defaultBoard() : presetBoard(former);
+    const now = layoutNow(former);
     // What they chose for the holograms stays.
     return { ...now, cells: now.cells.map((c) => { const o = old.find((p) => p.id === c.id); return o ? { ...c, view: o.view, spin: o.spin } : c; }) };
   }
@@ -199,10 +219,25 @@ function renew(board: Board): Board {
   };
 }
 
+/** Takes a layout from 0.17 to 0.21 along: in one nobody arranged, the surroundings go to the top. What the panels show stays as chosen. */
+function raise(board: Board): Board {
+  // They couldn't be without a frame, so that they have one tells nothing.
+  const cells = board.cells.map((c) => (c.id === "surroundings" ? { ...c, framed: false } : c));
+  const former = formerOf(cells, SINCE_FLIGHT);
+  if (!former || board.free) return { ...board, cells };
+  return {
+    ...board,
+    cells: layoutNow(former).cells.map((c) => {
+      const { framed, view, spin, off, tiles } = cells.find((o) => o.id === c.id)!;
+      return { ...c, framed, view, spin, off, tiles };
+    }),
+  };
+}
+
 /** A saved layout. What it doesn't know, such as a panel added since, is as in the default one. */
 export function readBoard(json: string | null): Board {
   const board = defaultBoard();
-  let saved: { free?: unknown; fit?: unknown; cells?: unknown } | null = null;
+  let saved: { version?: unknown; free?: unknown; fit?: unknown; cells?: unknown } | null = null;
   try {
     saved = JSON.parse(json ?? "null");
   } catch {
@@ -233,8 +268,9 @@ export function readBoard(json: string | null): Board {
   }
   // Up to 0.16.0, `fit` was off unless asked for: only heights the player pulled show that they want it so.
   const free = typeof saved.free === "boolean" ? saved.free : saved.fit !== true && cells.some((c) => c.h !== null);
-  const read: Board = { free, cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
-  return cells.length && !cells.some((c) => c.id === "flight") ? renew(read) : read;
+  const read: Board = { version: 2, free, cells: [...cells, ...board.cells.filter((c) => !cells.some((o) => o.id === c.id))] };
+  if (cells.length && !cells.some((c) => c.id === "flight")) return renew(read);
+  return saved.version === 2 ? read : raise(read);
 }
 
 /** Layouts made for one screen, picked in the customize bar. */
@@ -246,43 +282,40 @@ export type Preset = (typeof PRESETS)[number]["id"];
 
 /**
  * A layout for a CORSAIR Xeneon Edge, 2560×720, that fills it without scrolling.
- * Wide, the flight instruments stand between the hologram or the body and the
- * warning lights. Tall, they are on top and the rest
+ * Wide, the flight instruments stand between the hologram and the warning lights. Tall, they are on top and the rest
  * stand in two columns under them.
  */
 export function presetBoard(preset: Preset): Board {
   return build(
     preset === "edge-wide"
       ? [
+          ["surroundings", 0, 2, 2],
           ["holo", 0, 2, 12],
           ["body", 0, 2, 12],
           ["flight", 2, 4, 12],
-          ["pulse", 2, 4, 6, FOOT],
-          ["surroundings", 2, 4, 6, FOOT],
           ["lights", 6, 2, 4],
           ["ship", 6, 2, 8, STATES_ONLY],
           ["location", 6, 2, 4, FOOT],
           ["performance", 6, 2, 4, FOOT],
-          ["quantum", 8, 2, 6],
-          ["fuel", 8, 2, 6, TANKS_ONLY],
-          ["weapons", 8, 2, 6],
-          ["you", 10, 2, 6],
-          ["contract", 10, 2, 6],
+          ["quantum", 8, 2, 4],
+          ["fuel", 8, 2, 4, TANKS_ONLY],
+          ["weapons", 8, 2, 4],
+          ["contract", 8, 2, 4],
+          ["you", 10, 2, 8],
           ["fleet-contracts", 10, 2, 4],
         ]
       : [
           ["flight", 0, 12, 3],
-          ["pulse", 0, 12, 2, FOOT],
+          ["surroundings", 0, 12, 2],
           ["holo", 0, 6, 3],
           ["body", 0, 6, 4],
           ["ship", 6, 6, 3, STATES_ONLY],
-          ["surroundings", 6, 6, 4, FOOT],
+          ["location", 6, 6, 4, FOOT],
           ["quantum", 0, 6, 2],
           ["fuel", 0, 6, 2, TANKS_ONLY],
           ["lights", 6, 6, 2],
           ["weapons", 6, 6, 2],
-          ["you", 0, 6, 2],
-          ["location", 0, 6, 2, FOOT],
+          ["you", 0, 6, 3],
           ["contract", 6, 6, 2],
           ["fleet-contracts", 0, 6, 2],
         ],
@@ -341,7 +374,8 @@ export function place(cells: Cell[], height: (c: Cell) => number): Map<PanelId, 
 /**
  * The same on a board that fits the screen, `height` high. The panels over and
  * under each other share it: more than fits makes them all lower, and one that
- * isn't `there` right now leaves its share to the others. Lower than
+ * isn't `there` right now leaves its share to the others. The low ones only take
+ * what they need. Lower than
  * [`MIN_HEIGHT`] none gets, and the board scrolls after all.
  */
 export function placeSlots(cells: Cell[], height: number, there: (c: Cell) => boolean): Map<PanelId, Box> {
@@ -352,6 +386,18 @@ export function placeSlots(cells: Cell[], height: number, there: (c: Cell) => bo
     const next = by < 0 ? among.slice(0, among.indexOf(c)) : among.slice(among.indexOf(c) + 1);
     return next.reduce((most, o) => (meet(o, c) ? Math.max(most, o.share + pile(o, among, by)) : most), 0);
   };
+  /** The same for the ones that are there: the shares in that pile, and the pixels of the low ones in it. */
+  const under = (c: Cell): { shares: number; fixed: number } =>
+    present.slice(present.indexOf(c) + 1).reduce(
+      (most, o) => {
+        if (!meet(o, c)) return most;
+        const rest = under(o);
+        const low = LOW[o.id];
+        const all = low ? { shares: rest.shares, fixed: rest.fixed + low + GAP } : { shares: rest.shares + o.share, fixed: rest.fixed };
+        return all.shares * unit + all.fixed > most.shares * unit + most.fixed ? all : most;
+      },
+      { shares: 0, fixed: 0 },
+    );
   const present = all.filter(there);
   const unit = (height + GAP) / SHARES;
   const bottom = new Array<number>(COLUMNS).fill(0);
@@ -359,7 +405,8 @@ export function placeSlots(cells: Cell[], height: number, there: (c: Cell) => bo
   for (const c of present) {
     const y = Math.max(...bottom.slice(c.x, c.x + c.w));
     const end = Math.min(SHARES, pile(c, all, -1) + c.share + pile(c, all, 1)) * unit;
-    const h = Math.max(MIN_HEIGHT, Math.round(((end - y) * c.share) / (c.share + pile(c, present, 1))) - GAP);
+    const { shares, fixed } = under(c);
+    const h = LOW[c.id] ?? Math.max(MIN_HEIGHT, Math.round(((end - y - fixed) * c.share) / (c.share + shares)) - GAP);
     bottom.fill(y + h + GAP, c.x, c.x + c.w);
     boxes.set(c.id, { x: c.x, w: c.w, y, h });
   }
