@@ -20,13 +20,13 @@ const resize = async (squad: boolean, wanted: number) => {
   <section>
     <p class="intro">
       Your health and oxygen, your ship's hull and shields, and your squad, on top of the game. Plain white means all is well; amber and red don't.
-      Warnings, beacons and your fleet events pop up at the top centre of the screen.
+      Warnings, beacons and your fleet events pop up at the top centre of the screen, or where you move them.
       It needs no Fleetyards account, and clicks go through it.
     </p>
     <SettingRow title="Show the HUD" hint="While Star Citizen is running" :on="settings.hud" @change="set('app_set_hud', $event)" />
     <SettingRow
       title="Position"
-      :hint="settings.hudLocked ? 'Opens the vitals and the squad list so you can drag and size each, also without the game' : 'Drag each to its place and pull a corner to size it, then choose Done'"
+      :hint="settings.hudLocked ? 'Opens the vitals, the squad list and an example notification so you can drag each, also without the game' : 'Drag each to its place, pull a corner of the vitals or the squad list to size it, then choose Done'"
       :disabled="!settings.hud"
     >
       <button class="btn btn--xs" :class="{ active: !settings.hudLocked }" :disabled="!settings.hud" @click="set('app_move_hud', settings.hudLocked)">
@@ -53,7 +53,7 @@ const resize = async (squad: boolean, wanted: number) => {
     <HotkeyRow
       action="hud"
       title="Move key"
-      hint="In game: unlocks the HUD to move it with the arrow keys and size it with + and −; Tab switches to the squad list. Press it again, or Enter, when done."
+      hint="In game: unlocks the HUD to move it with the arrow keys and size it with + and −; Tab switches to the squad list and the notifications. Press it again, or Enter, when done."
     />
   </section>
 </template>

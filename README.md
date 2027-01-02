@@ -72,10 +72,13 @@ water, and your ship's hull and shields while you sit in one. Blue bars mean all
 red mean something is wrong, also on the bars at the frame's top and bottom edge.
 "Under fire" appears beside the ship's name.
 
-Notifications pop up at the top centre of the same screen: "Downed", "Dead", missing air and radiation for
+Notifications pop up at the top centre of the same screen, or where you move them: "Downed", "Dead", missing air and radiation for
 as long as they apply, a missing helmet for 30 seconds after you leave a seat, or until you put it on where there is
 no air, new [beacons](#beacons-preview) for 30 seconds, and your fleet events from 15 minutes before the start until
-2 minutes after it. They are sized with the vitals.
+2 minutes after it. They are sized with the vitals. **Move** unlocks them too, with an example to drag;
+**Top centre** on it puts them back.
+
+<img src="docs/images/hud-toasts-move.png" alt="The example notification while the HUD is being moved" width="345">
 
 <img src="docs/images/hud-toasts.png" alt="Notifications: downed, no helmet where there is no air, radiation, a fleet event, and no helmet after leaving a seat" width="690">
 
@@ -90,7 +93,7 @@ upper half of the screen it grows downwards. Clicks go through it.
 
 In game, the **move key** (Home, changeable under **Vitals HUD**) unlocks it without a mouse
 cursor: the arrow keys move it, Shift for bigger steps, and + and − or the mouse wheel size it
-from 60 to 200 %. Tab switches to the squad list. Enter or the key again locks both and hands the keyboard back to the game.
+from 60 to 200 %. Tab switches to the squad list and the notifications. Enter or the key again locks them and hands the keyboard back to the game.
 The HUD reads the same telemetry as the game sync and needs no Fleetyards account.
 
 The game has no event for being revived or hit: the HUD treats a clear rise in

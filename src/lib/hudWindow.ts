@@ -1,4 +1,4 @@
-// What the HUD's two windows (src-tauri/src/vitals.rs) have in common: locked,
+// What the HUD's windows (src-tauri/src/vitals.rs) have in common: locked,
 // clicks go to the game; unlocked, each can be dragged and pulled at its corners,
 // or moved and sized from the keyboard, as there is no cursor in game.
 import { onMounted, onUnmounted, ref, type Ref } from "vue";
@@ -14,8 +14,10 @@ export const STEP = 0.05;
 const ROOM = 20;
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
-/** `root` is as tall as the window should be. `squad`: the squad list, else the vitals. */
-export function useHudWindow(root: Readonly<Ref<HTMLElement | null | undefined>>, squad: boolean) {
+/** `root` is as tall as the window should be. The notifications can only be moved: they are sized with the vitals. */
+export function useHudWindow(root: Readonly<Ref<HTMLElement | null | undefined>>, part: "vitals" | "squad" | "toasts") {
+  const squad = part === "squad";
+  const sized = part !== "toasts";
   const locked = ref(true);
   const fromTop = ref(false);
   const focused = ref(false);
@@ -27,6 +29,8 @@ export function useHudWindow(root: Readonly<Ref<HTMLElement | null | undefined>>
   const setScale = async (scale: number) => (size.value = await invoke<HudSize>("vitals_set_scale", { squad, scale }));
   const resizeBy = (by: number) => setScale(size.value.scale + by);
   const lock = () => invoke("vitals_lock");
+  /** The notifications back to the top centre. */
+  const reset = () => invoke("toasts_reset");
 
   /** Pulled at a corner, the window follows the cursor; the opposite corner stays put. */
   function pull(e: PointerEvent, left: boolean, top: boolean) {
@@ -71,16 +75,17 @@ export function useHudWindow(root: Readonly<Ref<HTMLElement | null | undefined>>
     } else if (arrow) {
       const step = e.shiftKey ? 50 : 10;
       invoke("vitals_nudge", { dx: arrow[0] * step, dy: arrow[1] * step });
-    } else if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") resizeBy(STEP);
-    else if (e.key === "-" || e.code === "NumpadSubtract") resizeBy(-STEP);
-    else if (e.key === "0" || e.code === "Numpad0") setScale(1);
-    else if (e.key === "Tab") invoke("vitals_other");
+    } else if (e.key === "Tab") invoke("vitals_other");
     else if (e.key === "Enter" || e.key === "Escape") lock();
+    else if (e.key === "0" || e.code === "Numpad0") sized ? setScale(1) : reset();
+    else if (!sized) return;
+    else if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") resizeBy(STEP);
+    else if (e.key === "-" || e.code === "NumpadSubtract") resizeBy(-STEP);
     else return;
     e.preventDefault();
   }
   function onWheel(e: WheelEvent) {
-    if (locked.value || !e.deltaY) return;
+    if (!sized || locked.value || !e.deltaY) return;
     e.preventDefault();
     resizeBy(e.deltaY < 0 ? STEP : -STEP);
   }
@@ -126,5 +131,5 @@ export function useHudWindow(root: Readonly<Ref<HTMLElement | null | undefined>>
     resize.disconnect();
   });
 
-  return { locked, fromTop, focused, size, now, setScale, resizeBy, lock, pull, drag };
+  return { locked, fromTop, focused, size, now, setScale, resizeBy, lock, reset, pull, drag };
 }

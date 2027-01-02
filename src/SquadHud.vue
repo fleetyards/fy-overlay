@@ -15,7 +15,7 @@ import "./hud.css";
 const AROUND = { width: 34, height: 37 };
 
 const frame = useTemplateRef<{ root: HTMLElement | null; bar: HTMLElement | null }>("frame");
-const hud = useHudWindow(computed(() => frame.value?.root), true);
+const hud = useHudWindow(computed(() => frame.value?.root), "squad");
 const { locked, now, size } = hud;
 
 const squad = shallowRef<SquadStatus | null>(null);
@@ -78,7 +78,7 @@ onUnmounted(() => unlisten?.());
     ref="frame"
     :hud="hud"
     title="Squad"
-    hint="Drag it, or pull a corner: a bigger list has room for more members. Keys: arrows, Ctrl and arrows to size, + and − for the text, Tab for the vitals, Enter when done"
+    hint="Drag it, or pull a corner: a bigger list has room for more members. Keys: arrows, Ctrl and arrows to size, + and − for the text, Tab for the next window, Enter when done"
     :level="trouble"
     :empty="!others.length"
     roomy
